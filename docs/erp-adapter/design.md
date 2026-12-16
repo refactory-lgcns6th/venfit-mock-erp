@@ -717,7 +717,7 @@ ERP Adapter 관련 데이터를 다음 네 영역으로 분리하는 것을 제�
 
 ## 16. 권장 프로젝트 구조
 
-기존 연구의 Python 구현체를 확장한다는 가정입니다.
+기존 연구의 Python 구현체를 확장한다는 가정입니다. D1(아래 결정 기록)에 따라 운영 조회·등록·검증은 VenFit_Backend의 Java 모듈로 옮기고, 이 구조는 설치 단계 탐색 도구(`discovery/`, `mapping/`, `templates/`)에만 남깁니다.
 
 ```text
 erp_adapter/
@@ -886,6 +886,36 @@ Ven:Fit ERP Adapter의 핵심은 세 가지입니다.
 프로젝트에서 기술적 차별점으로 강조할 부분은 **기존 ERP별 연결 템플릿을 재사용하면서 신규 ERP에서는 데이터 관계 분석으로 매핑 후보를 자동으로 찾아 설치 부담을 줄이는 것**입니다.
 
 그리고 12월 16일 요구사항 명세서까지 충족하려면 이 연구를 기반으로 구매요청 등록, 계약 조회, 견적·선정 결과 반영 및 장애 복구까지 확장해야 합니다.
+
+## 결정 기록
+
+설계를 진행하며 정한 내용입니다. 앞 절과 다르면 이 표가 우선합니다.
+
+| ID | 날짜 | 결정 | 이유 |
+| --- | --- | --- | --- |
+| D1 | 2026-12-16 | 운영 조회·등록·검증은 VenFit_Backend(Spring Boot)의 Java 모듈로 만든다. 설치 단계 탐색(OpenAPI·OData·DB 값 추론)은 Python 도구로 두고, 백엔드는 그 결과인 매핑 템플릿만 읽는다 | 수행계획서 v1.6 기술 구성표: ERP 어댑터는 백엔드 API에 있고, AI 에이전트는 ERP를 직접 부르지 않고 백엔드 도구 API를 거친다 |
+| D2 | 2026-12-16 | 첫 설계 범위는 FR-OPS-002 시연 경로 한 줄이다: 품목 조회 → PR 등록·승인 상태 → 이력·계약 → 최초·최종 견적·선정 반영 → 결과 검증. 단계마다 얇게 끝까지 | 시연으로 전 구간을 검증할 수 있는 최소 범위 |
+| D3 | 2026-12-16 | 가상 ERP(VDF·도담) 외부 API에 계약 조회, 견적 저장(최초·최종), 선정 결과 저장, 접수 결과 조회 경로를 새로 둔다. `venfit-integration.md` 규칙대로 계약 변경 Issue로 팀과 맞춘다 | 지금 외부 API에는 추천 견적 전송(`quote-handoffs`, `quote-inbox`) 하나뿐이라 FR-ERP-003·005·006, FR-SUP-006을 시연할 수 없다 |
+| D4 | 2026-12-16 | 백엔드 어댑터는 조회를 템플릿(YAML: 경로·필드 대응·상태표)으로 공통 엔진이 처리하고, PR 등록·견적·선정 쓰기는 회사별 클래스(`VdfWriter`, `DodamWriter`)를 같은 포트 뒤에 둔다 | 조회는 Python `Route`로 템플릿화가 검증됐고 탐색 도구 결과를 그대로 쓴다(D1). 쓰기는 본문 모양·멱등 키·재조회 방식이 ERP마다 달라 코드가 더 분명하다 |
+| D5 | 2026-12-16 | ERP 반영 상태(승인 스냅샷, 멱등 키, 접수번호, 재조회 이력)는 새 표 `erp_transfer`(업체·품목행별 줄)에 둔다. DB 통합 명세 v4.4 `award`의 `erp_send_status`·`erp_po_no`·`erp_sent_at`은 뺀다 | 12/16 명세는 발주를 만들지 않고 선정 결과만 기록한다. 최초·최종 견적·선정 세 유형과 FR-ERP-013의 "복수 승인 → 등록 한 건" 연결을 한 표로 담는다. DB 명세 변경은 팀 합의가 필요하다 |
+| D6 | 2026-12-16 | 첫 시연 경로에는 계약 조회 API와 FULL·PARTIAL·NONE·UNKNOWN 판단까지만 넣고, DN30 시연은 "계약 없음 → RFQ"로 간다. 계약 선택·무견적 선정은 다음 차수 | D2의 얇은 한 줄 원칙. 계약 경로는 가상 ERP에 계약 데이터와 화면까지 필요하다 |
+| D7 | 2026-12-16 | 가상 ERP의 기존 추천 견적 전송(VDF `quote-handoffs`, 도담 `quote-inbox`)은 그대로 두고 이전 방식으로 표시한다. 어댑터는 새 경로만 쓴다 | `venfit_mockup/server/vdf.ts`와 mock ERP 테스트(`test_vdf`, `test_vdf_rfq`, `test_dodam`)가 기존 경로를 쓴다 |
+| D8 | 2026-12-16 | 같은 견적의 중복 판단은 Ven:Fit이 한다. 견적 버전 ID를 ERP 멱등 키(VDF `external_id`, 도담 `interface_key`)로 보내고, ERP는 같은 키면 새로 만들지 않고 기존 번호에 승인 이력(`kind`)만 덧붙여 돌려준다 | FR-ERP-013: 같은 견적의 최초·최종 승인은 실제 등록 한 건을 함께 가리킨다. 기존 PR 등록의 `409` + 처음 번호 규칙과 같은 방식이라 ERP마다 비교 기준이 갈리지 않는다 |
+| D9 | 2026-12-16 | 가상 ERP의 계약은 물량계약 표로 새로 둔다: 계약번호, 거래처, 품목, 기간, 단가, 계약 수량, 잔량, 상태 | FR-SUP-006은 요청 전량을 충족하는 계약을 찾아야 한다. 기존 `prices`에는 계약 수량·잔량이 없어 PARTIAL을 판단할 수 없다. Odoo Blanket Order, SAP 수량 계약과 같은 모양 |
+
+### 가상 ERP 외부 API 추가안 (D3·D7~D9 초안)
+
+경로 이름과 필드는 초안입니다. 확정 전 `venfit-integration.md` 규칙대로 계약 변경 Issue로 맞춥니다.
+
+| 용도 | VDF (Odoo형) | 도담 (국산 ERP형) |
+| --- | --- | --- |
+| 계약 조회 | `GET /purchase/agreements?item=&supplier=&on=` | `GET /purchase/sites/IC/contracts?item=&vendor=&on=` |
+| 견적 저장 (최초·최종) | `POST /purchase/supplier-quotations` `{request_key, kind, approval_key, quotations[]}`, 견적마다 `external_id` | `POST /purchase/sites/IC/quotations` (같은 필드, 견적마다 `interface_key`) |
+| 선정 결과 저장 | `POST /purchase/supplier-selections` `{request_key, approval_key, lines[{request_line, supplier, quotation_no, selected_qty, reason}]}` | `POST /purchase/sites/IC/vendor-selections` |
+| 접수 결과 조회 | 위 두 경로의 `GET ?request_key=` → 줄마다 `receipt_no`, `kind`, `approvals[]` | 같음 |
+
+- 품목행마다 선정 업체는 한 곳이다. 이미 선정된 줄에 다른 업체를 보내면 `409`.
+- 견적·선정을 저장해도 발주는 만들지 않는다.
 
 ## 근거 자료
 
