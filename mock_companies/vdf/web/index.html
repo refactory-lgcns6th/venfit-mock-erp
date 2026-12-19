@@ -440,7 +440,9 @@ function nextStep(pr, offers, handoffs) {
   if (!handoffs.length) return "Ven:Fit이 추천 견적을 보내면 [Ven:Fit 추천] 탭에 순위대로 쌓입니다. 발주는 구매 담당자가 확정합니다.";
   return `다음 단계: 추천 견적을 보고 [견적 비교]에서 발주를 확정합니다. (남은 수량 ${left})`;
 }
-const offerCell = o => o.lines.map(l => `${esc(l.item_code || l.item_name)} ${l.offered} × ${won(l.unit_minor)} · ${esc(l.delivery_on)}${l.is_substitute ? ` · 대체품 ${esc(l.offered_product)}` : ""}`).join("<br>");
+const quoteAmount = (n, currency) => n == null ? "미확인" : currency === "KRW" ? won(n) : `${n.toLocaleString("ko-KR")} ${esc(currency)} (최소 단위)`;
+const quoteDelivery = l => l.delivery_on ? esc(l.delivery_on) : l.lead_days != null ? `${l.lead_days}일` : "미확인";
+const offerCell = o => o.lines.map(l => `${esc(l.item_code || l.item_name)} ${l.offered} × ${quoteAmount(l.unit_minor, o.currency)} · ${quoteDelivery(l)}${l.is_substitute ? ` · 대체품 ${esc(l.offered_product)}` : ""}`).join("<br>");
 async function prForm(v) {
   const pr = await api("GET", `/purchase/purchase-requests/${v.pr}`), isBuyer = me.role === "buyer", open = pr.lines.some(l => l.remaining > 0);
   v.label = pr.request_key;
@@ -565,7 +567,7 @@ async function rfqForm(v) {
   v.label = r.name; cache.rfq = r;
   const offers = r.suppliers.filter(s => s.offer && s.state !== "cancel"), at = a => attrText(p, a), drafts = r.suppliers.filter(s => s.state === "draft");
   const cell = (ln, s) => { const x = s.offer.lines.find(y => y.order_line === ln.line_no && y.offered_milli > 0);
-    return x ? `${x.offered} × ${won(x.unit_minor)}<br><small>납기 ${esc(x.delivery_on)}${x.moq_milli ? ` · MOQ ${x.moq_milli / 1000}` : ""}${x.maker || x.model_no ? ` · ${esc([x.maker, x.model_no].filter(Boolean).join(" "))}` : ""}</small>`
+    return x ? `${x.offered} × ${quoteAmount(x.unit_minor, s.offer.currency)}<br><small>납기 ${quoteDelivery(x)}${x.moq_milli ? ` · MOQ ${x.moq_milli / 1000}` : ""}${x.maker || x.model_no ? ` · ${esc([x.maker, x.model_no].filter(Boolean).join(" "))}` : ""}</small>`
       + (x.is_substitute ? `<br><span class="badge draft">대체품</span> ${esc(x.offered_product)}` : "") + (Object.keys(x.attrs).length ? `<br><small>${at(x.attrs)}</small>` : "")
       : '<span class="muted">공급 불가</span>'; };
   const pending = r.suppliers.filter(pendingReply);
@@ -573,7 +575,7 @@ async function rfqForm(v) {
     `<button class="link" data-register="${s.order_id}">${esc(s.supplier)} 등록</button>`).join(" · ")}</div>` : "";
   const cmp = offers.length ? `<table class="cmp"><thead><tr><th scope="col">품목</th>${offers.map(s => `<th scope="col">${esc(s.supplier)} <small>${esc(s.offer.external_number)} rev${s.offer.revision}</small></th>`).join("")}</tr></thead><tbody>
     ${r.lines.map(ln => `<tr><th scope="row">${ln.line_no}. ${esc(ln.item_name)} <small>${ln.qty} ${esc(ln.uom_code)} · ${esc(ln.need_by)}</small></th>${offers.map(s => `<td>${cell(ln, s)}</td>`).join("")}</tr>`).join("")}
-    <tr><th scope="row">공급가 + 부가세</th>${offers.map(s => `<td class="num">${won(s.offer.total.gross_minor)}</td>`).join("")}</tr>
+    <tr><th scope="row">공급가 + 부가세</th>${offers.map(s => `<td class="num">${quoteAmount(s.offer.total.gross_minor, s.offer.currency)}</td>`).join("")}</tr>
     <tr><th scope="row">배송비 · 부대비용</th>${offers.map(s => `<td class="num">${won(s.offer.total.charges_minor)}</td>`).join("")}</tr>
     <tr><th scope="row">조건</th>${offers.map(s => `<td><small>유효 ${esc(s.offer.valid_till)}${s.offer.payment_terms ? ` · ${esc(s.offer.payment_terms)}` : ""}${s.offer.tax_included ? " · 세금 포함 단가로 받음" : ""}</small>`
       + (s.offer.meets ? "" : `<br><span class="badge urgent">요구조건 미충족</span> ${esc(s.offer.exceptions)}`) + (Object.keys(s.offer.attrs).length ? `<br><small>${at(s.offer.attrs)}</small>` : "") + "</td>").join("")}</tr>
@@ -637,7 +639,7 @@ async function orderForm(v) {
           <div class="grand"><span>합계</span><span>${won(o.total.gross_minor)}</span></div></div>`
           : `<p class="muted noprint">단가는 [단가표로 발주] 때 거래처 단가표에서, 또는 회신 견적을 골라 발주할 때 채워집니다.</p>`)],
       [`회신 견적 (${mine.length})`, (mine.length ? table([["견적 번호", x => `${esc(x.external_number)} <small>rev${x.revision}</small>`], ["받은 일시", x => esc(x.received_at)],
-        ["품목별 단가 · 납기", offerCell], ["합계", x => won(x.total.gross_minor), "num"], ["배송비 · 부대비용", x => won(x.total.charges_minor), "num"], ["유효기한", x => esc(x.valid_till)],
+        ["품목별 단가 · 납기", offerCell], ["합계", x => quoteAmount(x.total.gross_minor, x.currency), "num"], ["배송비 · 부대비용", x => won(x.total.charges_minor), "num"], ["유효기한", x => esc(x.valid_till)],
         ["", x => isBuyer && live ? btn("award", "이 견적으로 발주", 0, `data-order="${o.order_id}" data-offer="${x.offer_id}"`) : ""]], mine)
         : `<p class="muted">공급사가 회신한 견적이 없습니다.</p>`) + (isBuyer && live ? offerForm(o, r, p) : "")],
       [`같은 견적요청의 다른 공급사 (${alts.length})`, alts.length ? listTable([["발송 건", d => `<b>${esc(d.name)}</b>`], ["공급사", d => esc(d.supplier)],

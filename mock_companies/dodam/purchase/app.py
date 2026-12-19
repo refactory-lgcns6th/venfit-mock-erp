@@ -11,6 +11,7 @@ from pathlib import Path
 from dodam.common import COMPANY, MST, PUR_ORD, PUR_REQ, QT_IN, RFQ, SEED_ENV, URLS, authorize, db_env, master
 from dodam.purchase import policy
 from kit.events import consume
+from kit.quote_receipts import get_receipt, quote_input, receive_quote
 from kit.web import App, HttpError, Store, call, fingerprint, need, one, qty, rows
 
 store = Store(db_env("purchase"), Path(__file__).parent, "dodam-purchase.sqlite3", SEED_ENV)
@@ -351,11 +352,11 @@ def response_view(c, rid: int) -> dict:
     supply = charges = 0
     for ln in lines:
         ln.update(offered=qty(ln["offered_qty_milli"]), is_substitute=bool(ln["is_substitute"]), attrs=attrs.get(ln["line_no"], {}),
-                  amount_minor=(ln["offered_qty_milli"] * ln["unit_price_minor"] + 500) // 1000)
+                  amount_minor=(ln["offered_qty_milli"] * ln["unit_price_minor"] + 500) // 1000 if ln["unit_price_minor"] is not None else None)
         ln.pop("response_id")
-        supply += ln["amount_minor"]
+        supply = supply + ln["amount_minor"] if supply is not None and ln["amount_minor"] is not None else None
         charges += sum(v for k, v in ln["attrs"].items() if k.endswith("_minor"))
-    return {**{k: h[k] for k in ("response_id", "rfq_no", "vendor_code", "revision", "quote_no", "valid_till", "currency", "payment_terms",
+    return {**{k: h[k] for k in ("response_id", "rfq_no", "vendor_code", "revision", "quote_no", "valid_till", "source_ref", "currency", "payment_terms",
                                  "shipping_minor", "exceptions", "received_by", "received_at")},
             "is_latest": h["revision"] == latest, "tax_included": bool(h["tax_included"]), "meets": bool(h["meets"]), "attrs": attrs.get(0, {}),
             "lines": lines, "supply_amount_minor": supply, "charges_minor": charges + h["shipping_minor"]}
@@ -385,7 +386,10 @@ def rfq_view(c, r: dict) -> dict:
 
 def add_vendors(c, site: str, no: str, vendors):
     for v in vendors or []:
-        if master(f"/internal/vendors/{v}")[0] != 200:
+        status, vendor = master(f"/internal/vendors/{v}")
+        if status >= 500:
+            raise HttpError(502, "기준정보 서비스 응답 오류")
+        if status != 200 or vendor["use_yn"] != "Y":
             raise HttpError(400, f"등록되지 않은 거래처입니다: {v}")
         c.execute("INSERT OR IGNORE INTO rfq_vendor(company_code,site_code,rfq_no,vendor_code) VALUES (?,?,?,?)", (COMPANY, site, no, v))
 
@@ -404,48 +408,52 @@ def create_rfq(req):
     site = req.params["site"]
     emp = authorize(req, RFQ, "create")
     data = req.json
+    with store.write() as c:
+        return 201, rfq_view(c, record_rfq(c, site, emp, data))
+
+
+def record_rfq(c, site, emp, data):
     rtype, title, due_at, lines = need(data, "rfq_type", "title", "due_at", "lines")
     datetime.fromisoformat(due_at)  # 틀리면 400
     st, me = call(URLS["master"], "GET", f"/sites/{site}/me", {"X-Emp-No": emp})
     site_name = next((s["name"] for s in master("/accounts")[1].get("sites", []) if s["site_code"] == site), site)
     today = date.today().isoformat()
-    with store.write() as c:
-        ver, require, _ = load_policy(c)  # 지금 정책으로 검사하고 그 버전을 남긴다(같은 트랜잭션이라 어긋나지 않음)
-        head = policy.check(rtype, require, "header", data.get("attrs"), data.get("applies", ()))
-        no = next_no(c, "rfq", "rfq_no", "RFQ", site, today, sep="-")
-        c.execute("INSERT INTO rfq(company_code,site_code,rfq_no,rfq_type,title,urgent,requested_on,buyer_emp,contact,due_at,currency,payment_terms,valid_days,delivery_terms,partial_ok,remark,policy_version) "
-                  "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                  (COMPANY, site, no, rtype, title, int(bool(data.get("urgent"))), today, emp,
-                   data.get("contact") or (f"{me.get('dept', '')} {me.get('name', '')}".strip() if st == 200 else emp), due_at,
-                   data.get("currency") or "KRW", data.get("payment_terms", ""), int(data["valid_days"]) if data.get("valid_days") else None,
-                   data.get("delivery_terms", ""), int(data.get("partial_ok", True)), data.get("remark", ""), ver))
-        put_attrs(c, "rfq_attr", {"company_code": COMPANY, "site_code": site, "rfq_no": no}, 0, head)
-        for i, ln in enumerate(lines, 1):
-            src, sline = ln.get("source_request", ""), int(ln.get("source_line") or 0)
-            r = load_request(c, site, src)
-            if r["approval_state"] != "approved" or r["closed_at"]:
-                raise HttpError(409, f"{src}: 승인되고 종결되지 않은 청구품의만 견적요청할 수 있습니다.")
-            rl = one(c.execute("SELECT * FROM approval_request_line WHERE company_code=? AND site_code=? AND request_no=? AND line_no=?", (COMPANY, site, src, sline)))
-            if not rl:
-                raise HttpError(400, f"{src}/{sline} 라인이 없습니다.")
-            left = rl["requested_qty_milli"] - ordered_milli(c, site, src, sline)
-            m = to_milli(ln, default=left)
-            if not 0 < m <= left:
-                raise HttpError(409, f"{src}/{sline} 잔량({qty(left)})까지만 견적요청할 수 있습니다.")
-            it = master(f"/internal/items/{rl['item_code']}")[1] if rl["item_code"] else {"name": rl["item_name"], "spec": rl["spec"], "uom_code": rl["uom_code"]}
-            line_no = int(ln.get("line_no") or i * 10)
-            c.execute("INSERT INTO rfq_line(company_code,site_code,rfq_no,line_no,source_request,source_line,item_code,item_name,category,spec,maker,model_no,"
-                      "qty_milli,uom_code,need_by,ship_to,substitute_ok,quality,note) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                      (COMPANY, site, no, line_no, src, sline, rl["item_code"], ln.get("item_name") or it["name"], ln.get("category", ""),
-                       ln.get("spec") or it["spec"], ln.get("maker", ""), ln.get("model_no", ""), m, it["uom_code"],
-                       ln.get("need_by") or rl["need_by"] or r["need_by"] or due_at[:10], ln.get("ship_to") or site_name,
-                       int(ln.get("substitute_ok", True)), ln.get("quality", ""), ln.get("note", "")))
-            put_attrs(c, "rfq_attr", {"company_code": COMPANY, "site_code": site, "rfq_no": no}, line_no,
-                      policy.check(rtype, require, "line", ln.get("attrs"), ln.get("applies", ())))
-            add_files(c, site, emp, "rfq", no, ln.get("attachments"), line_no)
-        add_files(c, site, emp, "rfq", no, data.get("attachments"))
-        add_vendors(c, site, no, data.get("vendors"))
-        return 201, rfq_view(c, load_rfq(c, site, no))
+    ver, require, _ = load_policy(c)  # 지금 정책으로 검사하고 그 버전을 남긴다(같은 트랜잭션이라 어긋나지 않음)
+    head = policy.check(rtype, require, "header", data.get("attrs"), data.get("applies", ()))
+    no = next_no(c, "rfq", "rfq_no", "RFQ", site, today, sep="-")
+    c.execute("INSERT INTO rfq(company_code,site_code,rfq_no,rfq_type,title,urgent,requested_on,buyer_emp,contact,due_at,currency,payment_terms,valid_days,delivery_terms,partial_ok,remark,policy_version) "
+              "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+              (COMPANY, site, no, rtype, title, int(bool(data.get("urgent"))), today, emp,
+               data.get("contact") or (f"{me.get('dept', '')} {me.get('name', '')}".strip() if st == 200 else emp), due_at,
+               data.get("currency") or "KRW", data.get("payment_terms", ""), int(data["valid_days"]) if data.get("valid_days") else None,
+               data.get("delivery_terms", ""), int(data.get("partial_ok", True)), data.get("remark", ""), ver))
+    put_attrs(c, "rfq_attr", {"company_code": COMPANY, "site_code": site, "rfq_no": no}, 0, head)
+    for i, ln in enumerate(lines, 1):
+        src, sline = ln.get("source_request", ""), int(ln.get("source_line") or 0)
+        r = load_request(c, site, src)
+        if r["approval_state"] != "approved" or r["closed_at"]:
+            raise HttpError(409, f"{src}: 승인되고 종결되지 않은 청구품의만 견적요청할 수 있습니다.")
+        rl = one(c.execute("SELECT * FROM approval_request_line WHERE company_code=? AND site_code=? AND request_no=? AND line_no=?", (COMPANY, site, src, sline)))
+        if not rl:
+            raise HttpError(400, f"{src}/{sline} 라인이 없습니다.")
+        left = rl["requested_qty_milli"] - ordered_milli(c, site, src, sline)
+        m = to_milli(ln, default=left)
+        if not 0 < m <= left:
+            raise HttpError(409, f"{src}/{sline} 잔량({qty(left)})까지만 견적요청할 수 있습니다.")
+        it = master(f"/internal/items/{rl['item_code']}")[1] if rl["item_code"] else {"name": rl["item_name"], "spec": rl["spec"], "uom_code": rl["uom_code"]}
+        line_no = int(ln.get("line_no") or i * 10)
+        c.execute("INSERT INTO rfq_line(company_code,site_code,rfq_no,line_no,source_request,source_line,item_code,item_name,category,spec,maker,model_no,"
+                  "qty_milli,uom_code,need_by,ship_to,substitute_ok,quality,note) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                  (COMPANY, site, no, line_no, src, sline, rl["item_code"], ln.get("item_name") or it["name"], ln.get("category", ""),
+                   ln.get("spec") or it["spec"], ln.get("maker", ""), ln.get("model_no", ""), m, it["uom_code"],
+                   ln.get("need_by") or rl["need_by"] or r["need_by"] or due_at[:10], ln.get("ship_to") or site_name,
+                   int(ln.get("substitute_ok", True)), ln.get("quality", ""), ln.get("note", "")))
+        put_attrs(c, "rfq_attr", {"company_code": COMPANY, "site_code": site, "rfq_no": no}, line_no,
+                  policy.check(rtype, require, "line", ln.get("attrs"), ln.get("applies", ())))
+        add_files(c, site, emp, "rfq", no, ln.get("attachments"), line_no)
+    add_files(c, site, emp, "rfq", no, data.get("attachments"))
+    add_vendors(c, site, no, data.get("vendors"))
+    return load_rfq(c, site, no)
 
 
 @app.route("GET", "/sites/{site}/rfqs")
@@ -504,48 +512,119 @@ def add_response(req):
     site, vendor = req.params["site"], req.params["vendor"]
     emp = authorize(req, RFQ, "create")
     data = req.json
-    quote_no, valid_till, lines = need(data, "quote_no", "valid_till", "lines")
+    with store.write() as c:
+        return 201, response_view(c, record_response(c, site, req.params["no"], vendor, emp, data))
+
+
+def record_response(c, site, no, vendor, emp, data, *, external=False):
+    lines = need(data, "lines")[0]
+    quote_no, valid_till = (data.get("quote_no"), data.get("valid_till")) if external else need(data, "quote_no", "valid_till")
     if not data.get("meets", True) and not str(data.get("exceptions", "")).strip():
         raise HttpError(400, "요구조건을 충족하지 않으면 예외 및 변경사항을 적어 주세요.")
-    with store.write() as c:
-        r = load_rfq(c, site, req.params["no"])
-        if not one(c.execute("SELECT 1 FROM rfq_vendor WHERE company_code=? AND site_code=? AND rfq_no=? AND vendor_code=?", (COMPANY, site, r["rfq_no"], vendor))):
-            raise HttpError(404, f"이 견적요청서의 발송 대상이 아닙니다: {vendor}")
-        asked = {ln["line_no"]: ln for ln in rfq_lines(c, site, r["rfq_no"])}
-        rattrs = attrs_of(c, "rfq_attr", "company_code=? AND site_code=? AND rfq_no=?", (COMPANY, site, r["rfq_no"]))
-        _, _, respond = load_policy(c, r["policy_version"])  # 견적요청서를 만든 때의 정책으로 받는다
-        head = policy.check(r["rfq_type"], respond, "header", data.get("attrs"), basis=rattrs.get(0, {}))
-        got = {}
-        for ln in lines:
-            n = int(ln["line_no"])
-            if n not in asked:
-                raise HttpError(400, f"{n}번 품목은 이 견적요청에 없습니다.")
-            if ln.get("is_substitute") and not asked[n]["substitute_ok"]:
-                raise HttpError(409, f"{n}번 품목은 대체품을 받지 않습니다.")
-            m = to_milli(ln, "offered_qty", "offered_qty_milli")
-            if m <= 0:
-                continue
-            unit = int(ln["unit_price_minor"])
-            got[n] = {"offered_qty_milli": m, "unit_price_minor": policy.excl_tax(unit, 1000) if data.get("tax_included") else unit,
-                      "delivery_on": ln["delivery_on"], "is_substitute": int(bool(ln.get("is_substitute"))), "offered_product": ln.get("offered_product", ""),
-                      "maker": ln.get("maker", ""), "model_no": ln.get("model_no", ""), "moq_milli": to_milli(ln, "moq", "moq_milli", None), "note": ln.get("note", ""),
-                      "attrs": policy.check(r["rfq_type"], respond, "line", ln.get("attrs"), basis=rattrs.get(n, {}))}
-        if not got:
-            raise HttpError(400, "공급 가능한 품목이 하나 이상 있어야 합니다.")
-        if not r["partial_ok"] and any(n not in got or got[n]["offered_qty_milli"] < a["qty_milli"] for n, a in asked.items()):
-            raise HttpError(409, "부분 견적을 받지 않는 견적요청입니다. 모든 품목을 요청 수량만큼 견적해야 합니다.")
-        rev = c.execute("SELECT COALESCE(MAX(revision),0)+1 FROM rfq_response WHERE company_code=? AND site_code=? AND rfq_no=? AND vendor_code=?",
-                        (COMPANY, site, r["rfq_no"], vendor)).fetchone()[0]
-        rid = c.execute("INSERT INTO rfq_response(company_code,site_code,rfq_no,vendor_code,revision,quote_no,valid_till,currency,payment_terms,shipping_minor,tax_included,meets,exceptions,received_by) "
-                        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                        (COMPANY, site, r["rfq_no"], vendor, rev, quote_no, valid_till, data.get("currency") or r["currency"], data.get("payment_terms", ""),
-                         int(data.get("shipping_minor") or 0), int(bool(data.get("tax_included"))), int(bool(data.get("meets", True))), data.get("exceptions", ""), emp)).lastrowid
-        put_attrs(c, "rfq_response_attr", {"response_id": rid}, 0, head)
-        for n, g in got.items():
-            put_attrs(c, "rfq_response_attr", {"response_id": rid}, n, g.pop("attrs"))
-            c.execute("INSERT INTO rfq_response_line(response_id,line_no,offered_qty_milli,unit_price_minor,delivery_on,is_substitute,offered_product,maker,model_no,moq_milli,note) "
-                      "VALUES (:rid,:n,:offered_qty_milli,:unit_price_minor,:delivery_on,:is_substitute,:offered_product,:maker,:model_no,:moq_milli,:note)", {"rid": rid, "n": n, **g})
-        return 201, response_view(c, rid)
+    r = load_rfq(c, site, no)
+    if not one(c.execute("SELECT 1 FROM rfq_vendor WHERE company_code=? AND site_code=? AND rfq_no=? AND vendor_code=?", (COMPANY, site, r["rfq_no"], vendor))):
+        raise HttpError(404, f"이 견적요청서의 발송 대상이 아닙니다: {vendor}")
+    asked = {ln["line_no"]: ln for ln in rfq_lines(c, site, r["rfq_no"])}
+    rattrs = attrs_of(c, "rfq_attr", "company_code=? AND site_code=? AND rfq_no=?", (COMPANY, site, r["rfq_no"]))
+    _, _, respond = load_policy(c, r["policy_version"])  # 견적요청서를 만든 때의 정책으로 받는다
+    head = policy.check(r["rfq_type"], respond, "header", data.get("attrs"), basis=rattrs.get(0, {}))
+    got = {}
+    for ln in lines:
+        n = int(ln["line_no"])
+        if n not in asked:
+            raise HttpError(400, f"{n}번 품목은 이 견적요청에 없습니다.")
+        if ln.get("is_substitute") and not asked[n]["substitute_ok"]:
+            raise HttpError(409, f"{n}번 품목은 대체품을 받지 않습니다.")
+        m = to_milli(ln, "offered_qty", "offered_qty_milli")
+        if m <= 0:
+            continue
+        unit = ln.get("unit_price_minor") if external else int(ln["unit_price_minor"])
+        got[n] = {"offered_qty_milli": m, "unit_price_minor": policy.excl_tax(unit, 1000) if not external and data.get("tax_included") else unit,
+                  "delivery_on": ln["delivery_on"], "lead_days": ln.get("lead_days") if external else None,
+                  "basis_qty_milli": ln.get("basis_qty_milli") if external else None,
+                  "quoted_total_minor": ln.get("quoted_total_minor") if external else None, "is_substitute": int(bool(ln.get("is_substitute"))), "offered_product": ln.get("offered_product", ""),
+                  "maker": ln.get("maker", ""), "model_no": ln.get("model_no", ""), "moq_milli": to_milli(ln, "moq", "moq_milli", None), "note": ln.get("note", ""),
+                  "attrs": policy.check(r["rfq_type"], respond, "line", ln.get("attrs"), basis=rattrs.get(n, {}))}
+    if not got:
+        raise HttpError(400, "공급 가능한 품목이 하나 이상 있어야 합니다.")
+    if not r["partial_ok"] and any(n not in got or got[n]["offered_qty_milli"] < a["qty_milli"] for n, a in asked.items()):
+        raise HttpError(409, "부분 견적을 받지 않는 견적요청입니다. 모든 품목을 요청 수량만큼 견적해야 합니다.")
+    rev = c.execute("SELECT COALESCE(MAX(revision),0)+1 FROM rfq_response WHERE company_code=? AND site_code=? AND rfq_no=? AND vendor_code=?",
+                    (COMPANY, site, r["rfq_no"], vendor)).fetchone()[0]
+    rid = c.execute("INSERT INTO rfq_response(company_code,site_code,rfq_no,vendor_code,revision,quote_no,valid_till,source_ref,currency,payment_terms,shipping_minor,tax_included,meets,exceptions,received_by) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (COMPANY, site, r["rfq_no"], vendor, rev, quote_no, valid_till, data.get("source_ref") if external else None, data.get("currency") or r["currency"], data.get("payment_terms", ""),
+                     int(data.get("shipping_minor") or 0), int(bool(data.get("tax_included"))), int(bool(data.get("meets", True))), data.get("exceptions", ""), emp)).lastrowid
+    put_attrs(c, "rfq_response_attr", {"response_id": rid}, 0, head)
+    for n, g in got.items():
+        put_attrs(c, "rfq_response_attr", {"response_id": rid}, n, g.pop("attrs"))
+        c.execute("INSERT INTO rfq_response_line(response_id,line_no,offered_qty_milli,unit_price_minor,delivery_on,lead_days,basis_qty_milli,quoted_total_minor,is_substitute,offered_product,maker,model_no,moq_milli,note) "
+                  "VALUES (:rid,:n,:offered_qty_milli,:unit_price_minor,:delivery_on,:lead_days,:basis_qty_milli,:quoted_total_minor,:is_substitute,:offered_product,:maker,:model_no,:moq_milli,:note)", {"rid": rid, "n": n, **g})
+    return rid
+
+
+def external_response_view(c, response_id):
+    quote = response_view(c, response_id)
+    lines = [{**{field: line[field] for field in ("offered_qty_milli", "quoted_total_minor", "basis_qty_milli",
+                                                  "unit_price_minor", "delivery_on", "lead_days")},
+              "erp_line_ref": line["line_no"], "request_line": line["source_line"]} for line in quote["lines"]]
+    return {**{field: quote[field] for field in ("revision", "currency", "source_ref", "quote_no", "valid_till")}, "lines": lines}
+
+
+@app.route("POST", "/sites/{site}/approval-requests/{no}/quotes")
+def register_external_quote(req):
+    site, no = req.params["site"], req.params["no"]
+    emp = authorize(req, QT_IN, "create")
+    data = quote_input(req.json, "vendor_code", "quote_no", "unit_price_minor")
+    with store.read() as c:
+        load_request(c, site, no)
+
+    def save(c, prior):
+        request = load_request(c, site, no)
+        if request["approval_state"] != "approved":
+            raise HttpError(422, "승인되지 않은 청구품의입니다.", code="REQUEST_NOT_APPROVED")
+        if request["closed_at"]:
+            raise HttpError(422, "종결된 청구품의입니다.", code="REQUEST_CLOSED")
+        source = {row["line_no"]: row for row in rows(c.execute(
+            "SELECT line_no,requested_qty_milli FROM approval_request_line WHERE company_code=? AND site_code=? AND request_no=?",
+            (COMPANY, site, no)))}
+        for line in data["lines"]:
+            n = line["request_line"]
+            if n not in source:
+                raise HttpError(422, "청구품의에 없는 품목행입니다.", code="REQUEST_LINE_NOT_FOUND", request_line=n)
+        try:
+            if prior is None:
+                rfq = record_rfq(c, site, emp, {"title": f"{no} 외부 견적", "rfq_type": "STANDARD",
+                                                "currency": data["currency"], "due_at": f"{date.today()} 23:59",
+                                                "vendors": [data["vendor"]],
+                                                "lines": [{"source_request": no, "source_line": line["request_line"],
+                                                           "line_no": line["request_line"]} for line in data["lines"]]})
+                rfq_no = rfq["rfq_no"]
+            else:
+                current = response_view(c, prior)
+                if not current["is_latest"]:
+                    raise HttpError(409, "최신 견적판을 지정해 주세요.", code="QUOTE_VERSION_CONFLICT")
+                rfq_no = current["rfq_no"]
+            mapped = {row["source_line"]: row["line_no"] for row in rfq_lines(c, site, rfq_no) if row["source_request"] == no}
+            lines = []
+            for line in data["lines"]:
+                n = line["request_line"]
+                if n not in mapped:
+                    raise HttpError(422, "견적요청에 없는 품목행입니다.", code="QUOTE_LINE_NOT_FOUND", request_line=n)
+                lines.append({**line, "line_no": mapped[n], "basis_qty_milli": source[n]["requested_qty_milli"]})
+            return record_response(c, site, rfq_no, data["vendor"], emp, {**data, "lines": lines}, external=True)
+        except HttpError as exc:
+            if exc.status not in (400, 409) or exc.extra.get("code"):
+                raise
+            raise HttpError(422, exc.message, code="QUOTE_REJECTED", **exc.extra) from exc
+
+    return receive_quote(store, (COMPANY, site), no, data, save, external_response_view)
+
+
+@app.route("GET", "/sites/{site}/integration-documents/quote/{external_ref}")
+def get_external_quote_receipt(req):
+    authorize(req, QT_IN, "read")
+    return get_receipt(store, (COMPANY, req.params["site"]), req.params["external_ref"], external_response_view)
 
 
 # ---------- 발주 ----------
@@ -633,6 +712,8 @@ def _price_for(c, site: str, ln: dict, item: str, vendor: str, ordered_on: str, 
                            (COMPANY, site, q["rfq_no"], vendor)).fetchone()[0]
         if q["revision"] < latest:
             raise HttpError(409, f"{q['rfq_no']} {vendor} 응답 {q['revision']}회차는 {latest}회차로 바뀌었습니다. 최신 회차로 발주하세요.")
+        if q["unit_price_minor"] is None or q["valid_till"] is None:
+            raise HttpError(409, "견적 단가와 유효기간을 확인한 뒤 발주하세요.")
         if q["valid_till"] < ordered_on:
             raise HttpError(409, f"견적 유효기간({q['valid_till']})이 지났습니다.")
         if (q["source_request"], q["source_line"]) != src:

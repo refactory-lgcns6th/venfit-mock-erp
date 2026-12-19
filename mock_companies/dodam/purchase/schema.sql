@@ -98,7 +98,7 @@ CREATE TABLE rfq_vendor (
 -- 공급사 응답(정책 §8). 다시 받으면 revision 이 오르고 최신 회차로만 발주한다. 단가는 공급가(세금 제외).
 CREATE TABLE rfq_response (
   response_id INTEGER PRIMARY KEY, company_code TEXT NOT NULL, site_code TEXT NOT NULL, rfq_no TEXT NOT NULL, vendor_code TEXT NOT NULL,
-  revision INTEGER NOT NULL CHECK (revision > 0), quote_no TEXT NOT NULL CHECK (quote_no <> ''), valid_till TEXT NOT NULL,
+  revision INTEGER NOT NULL CHECK (revision > 0), quote_no TEXT CHECK (quote_no <> ''), valid_till TEXT, source_ref TEXT,
   currency TEXT NOT NULL, payment_terms TEXT NOT NULL DEFAULT '', shipping_minor INTEGER NOT NULL DEFAULT 0 CHECK (shipping_minor >= 0),
   tax_included INTEGER NOT NULL DEFAULT 0 CHECK (tax_included IN (0, 1)), meets INTEGER NOT NULL DEFAULT 1 CHECK (meets IN (0, 1)),
   exceptions TEXT NOT NULL DEFAULT '', received_by TEXT NOT NULL, received_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
@@ -109,7 +109,7 @@ CREATE TABLE rfq_response (
 -- 응답하지 않은 품목은 공급 불가다.
 CREATE TABLE rfq_response_line (
   response_id INTEGER NOT NULL, line_no INTEGER NOT NULL, offered_qty_milli INTEGER NOT NULL CHECK (offered_qty_milli > 0),
-  unit_price_minor INTEGER NOT NULL CHECK (unit_price_minor >= 0), delivery_on TEXT NOT NULL,
+  unit_price_minor INTEGER CHECK (unit_price_minor >= 0), delivery_on TEXT, lead_days INTEGER CHECK (lead_days>=0), quoted_total_minor INTEGER CHECK (quoted_total_minor>=0), basis_qty_milli INTEGER CHECK (basis_qty_milli>0),
   is_substitute INTEGER NOT NULL DEFAULT 0 CHECK (is_substitute IN (0, 1)), offered_product TEXT NOT NULL DEFAULT '',
   maker TEXT NOT NULL DEFAULT '', model_no TEXT NOT NULL DEFAULT '', moq_milli INTEGER CHECK (moq_milli > 0), note TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (response_id, line_no),
@@ -173,4 +173,15 @@ CREATE TABLE order_line_receipt (
   qty_milli INTEGER NOT NULL CHECK (qty_milli > 0), posted_at TEXT NOT NULL,
   PRIMARY KEY (company_code, site_code, order_no, order_line, receipt_no),
   FOREIGN KEY (company_code, site_code, order_no, order_line) REFERENCES purchase_order_line(company_code, site_code, order_no, line_no)
+) STRICT;
+
+-- 외부 참조로 조회하는 업체별 견적 접수 결과.
+CREATE TABLE integration_document (
+  company TEXT NOT NULL, site TEXT NOT NULL, document_type TEXT NOT NULL CHECK (document_type='quote'),
+  external_ref TEXT NOT NULL, request_no TEXT NOT NULL, vendor TEXT NOT NULL, content_hash TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('accepted','rejected')), http_status INTEGER NOT NULL,
+  quote_id INTEGER REFERENCES rfq_response(response_id), error_json TEXT, processed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (company,site,document_type,external_ref),
+  CHECK ((status='accepted' AND quote_id IS NOT NULL AND error_json IS NULL)
+      OR (status='rejected' AND quote_id IS NULL AND error_json IS NOT NULL))
 ) STRICT;

@@ -169,6 +169,7 @@ class Store:
         self.bootstrap = boot.read_text(encoding="utf-8") if boot.exists() else ""  # 빈 ERP 에도 있어야 하는 행(회사, 관리자)
         self.seed = seed.read_text(encoding="utf-8") if seed.exists() else ""  # 시연 데이터
         self.seed_env = seed_env
+        self.migrations = sorted((here / "migrations").glob("*.sql"))
 
     def connect(self) -> sqlite3.Connection:
         c = sqlite3.connect(self.path, isolation_level=None, timeout=10, check_same_thread=False)
@@ -186,6 +187,22 @@ class Store:
                 c.executescript(self.schema + self.bootstrap)
                 if self.seed and os.environ.get(self.seed_env) == "1":
                     c.executescript(self.seed)
+                c.execute(f"PRAGMA user_version={len(self.migrations)}")
+            else:
+                version = c.execute("PRAGMA user_version").fetchone()[0]
+                for number, path in enumerate(self.migrations[version:], version + 1):
+                    c.execute("PRAGMA foreign_keys=OFF")
+                    try:
+                        c.executescript("BEGIN IMMEDIATE;\n" + path.read_text(encoding="utf-8"))
+                        if c.execute("PRAGMA foreign_key_check").fetchone():
+                            raise sqlite3.IntegrityError(f"DB 갱신 후 외래 키 오류: {path.name}")
+                        c.execute(f"PRAGMA user_version={number}")
+                        c.commit()
+                    except BaseException:
+                        c.rollback()
+                        raise
+                    finally:
+                        c.execute("PRAGMA foreign_keys=ON")
         finally:
             c.close()
 

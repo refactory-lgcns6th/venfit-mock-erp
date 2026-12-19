@@ -25,7 +25,7 @@ python -B mock_companies\run.py --reset
 python -B mock_companies\run.py --reset --demo
 ```
 
-첫 줄은 빈 ERP(회사 + 관리자 계정)로, 둘째 줄은 시연 데이터(PR-1042 등)를 넣어 시작합니다. DB 구조가 바뀐 뒤에는 한 번 `--reset`으로 띄워야 합니다. 마이그레이션 도구가 없어서, 예전 DB로 띄우면 새 칸이 없어 오류가 납니다. 가장 최근 변경은 2026-12-08의 수행계획서 v1.0 §3.4 응답 항목입니다: 품목 포장 정보(`item.pack_uom_code`·`pack_qty_milli`), 도담 거래처 사용여부(`vendor.use_yn`), 추천 견적 ERP 접수번호(VDF `quote_handoff.receipt_no`, 도담 `quote_inbox.receipt_no`). 그 앞은 같은 날의 Ven:Fit 요청 키(VDF `purchase_request.external_id`, 도담 `approval_request.interface_key`)와 추천 견적 재전송 비교 칸(`content_hash`)입니다. kind로 띄웠다면 클러스터를 지우고 다시 띄워 PVC를 비웁니다(`kind delete cluster --name mock-erp` 뒤 `.\deploy\local-up.ps1 -Demo`). Ven:Fit E2E는 둘째 줄로 띄웁니다. 시연 데이터를 다시 넣어야 하니 Ven:Fit 쪽 E2E 데이터도 새로 받습니다. `--reset`은 DB를 지우고 다시 만들고, `--demo`는 DB를 새로 만들 때만 시연 데이터를 넣습니다. 이어서 실행할 때는 `--reset`을 빼면 됩니다. 한 회사만 띄우려면 `run.py vdf` 또는 `run.py dodam`, 서비스 하나만 띄우려면 `run.py vdf.purchase`를 씁니다(환경변수 `MOCK_ERP_SERVICE`로도 지정). DB는 `mock_companies\data\`에 서비스마다 하나씩 생깁니다.
+첫 줄은 빈 ERP(회사 + 관리자 계정)로, 둘째 줄은 시연 데이터(PR-1042 등)를 넣어 시작합니다. 기존 VDF·도담 구매 DB는 견적 접수 스키마로 자동 갱신됩니다. 데이터 보존이 필요하면 `--reset` 없이 실행하세요. `--reset`은 DB를 지우고 다시 만들고, `--demo`는 DB를 새로 만들 때만 시연 데이터를 넣습니다. 이어서 실행할 때는 `--reset`을 빼면 됩니다. 한 회사만 띄우려면 `run.py vdf` 또는 `run.py dodam`, 서비스 하나만 띄우려면 `run.py vdf.purchase`를 씁니다(환경변수 `MOCK_ERP_SERVICE`로도 지정). DB는 `mock_companies\data\`에 서비스마다 하나씩 생깁니다.
 
 테스트는 서비스 10개를 빈 포트에 띄워 시나리오를 돌립니다. 벤핏이 하는 단계는 Ven:Fit 외부 API로, ERP 담당자가 하는 단계는 직원용 진입점으로 부릅니다.
 

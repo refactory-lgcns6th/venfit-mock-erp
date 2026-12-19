@@ -16,7 +16,7 @@
 | 요청 키 | `PR-1042` (숫자 ID에 접두어) | `QP20261201001` (품의번호) |
 | 요청 상태 | `status.code` 10 등록 → 20 1차 승인(팀장) → 30 2차 승인(구매팀). 코드는 그대로이고 이름만 바뀌었습니다(2026-12-07) | `approval_state` draft → submitted → approved / rejected, 종결은 `closed` 따로 |
 
-**외부 API는 아래 대응표의 경로만 엽니다.** 그 밖의 경로(1차·2차 승인, 견적요청서(`/rfqs`)·작성 정책(`/rfq-policy`)·첨부 내려받기(`/attachments`), 회신 견적 등록, 발주 확정·취소, 발주 등록, 입고 등)는 Ven:Fit 외부 API에서 `404`입니다. 그런 업무는 회사 직원이 직원용 진입점(VDF 8100, 도담 8200)으로 합니다. 허용 목록은 `vdf/gateway/app.py`, `dodam/gateway/app.py`의 `VENFIT_ROUTES`에 있습니다.
+**외부 API는 아래에 명시한 경로만 엽니다.** 1차·2차 승인, 견적요청서(`/rfqs`)·작성 정책(`/rfq-policy`)·첨부 내려받기(`/attachments`), 직원용 회신 등록, 발주 확정·취소, 발주 등록, 입고는 회사 직원이 직원용 진입점(VDF 8100, 도담 8200)에서 처리합니다. 허용 목록은 각 회사 `gateway/app.py`의 `VENFIT_ROUTES`입니다.
 
 VDF 메일은 견적요청(RFQ) 메일만 만들 수 있습니다. 발주서 메일은 ERP 구매 담당자가 보내는 것이라 외부 API에서 만들기(`POST /mail/documents`에 `template: "PO"`), 승인, 발송 모두 `403`입니다. 이 경로의 기존 호출(`template` 없이 `order_id`만)은 그대로 RFQ 메일입니다.
 
@@ -39,6 +39,39 @@ VDF 메일은 견적요청(RFQ) 메일만 만들 수 있습니다. 발주서 메
 | 보낸 추천 견적·ERP 접수번호 조회 | `GET /purchase/quote-handoffs?request_key=` → `receipt_no` | `GET /purchase/sites/IC/quote-inbox?request_no=` → `receipt_no` |
 
 두 회사 모두 추천 견적을 받아도 **발주는 만들지 않습니다.** 발주는 각 회사 ERP에서 구매 담당자가 확정합니다.
+
+## 공급사 견적 등록과 접수 조회 (#67·#69)
+
+| 목적 | VDF (`/api` 뒤) | 도담 (`/erp` 뒤) |
+| --- | --- | --- |
+| 업체별 견적판 등록 | `POST /purchase/purchase-requests/{key}/quotes` · 구매자, PR 2차 승인 | `POST /purchase/sites/{site}/approval-requests/{no}/quotes` · `QT_IN/create`, 승인·미종결 품의 |
+| 외부 참조로 접수 조회 | `GET /purchase/integration-documents/quote/{external_ref}` · 구매자, 로그인 회사·사업장 | `GET /purchase/sites/{site}/integration-documents/quote/{external_ref}` · 해당 사업장 `QT_IN/read` |
+
+한 요청에 공급사 한 곳의 견적판 한 개를 보냅니다. VDF 예시에서 도담은 `supplier` 대신 `vendor_code`, 선택 단가 `unit_minor` 대신 `unit_price_minor`, 선택 원본번호 `external_number` 대신 `quote_no`를 사용합니다.
+
+```json
+{
+  "external_ref": "quote-1001",
+  "supplier": "V01",
+  "currency": "KRW",
+  "source_ref": "quotes/supplier-1001.pdf",
+  "lines": [
+    {
+      "request_line": 1,
+      "offered_qty_milli": 10000,
+      "quoted_total_minor": 125000,
+      "lead_days": 5
+    }
+  ]
+}
+```
+
+- 수량은 1/1000 정수, 금액은 통화 최소 단위 정수입니다. `quoted_total_minor`는 원 요청 수량에 대한 공급사 제시 최종 금액입니다. 납기는 `delivery_on`(YYYY-MM-DD) 또는 `lead_days` 중 하나 이상을 보냅니다. 원본번호·`valid_till`·`source_ref`·단가는 확인된 경우 보냅니다. 통화 생략 시 기본값은 `KRW`입니다.
+- 성공 응답은 `status: "accepted"`, `erp_registration_no`(견적판 ID 문자열), `revision`, `request_no`(VDF는 PR 번호), `vendor`와 실제 저장 행을 돌려줍니다. 행마다 `request_line`, `erp_line_ref`, `basis_qty_milli` 및 금액·납기가 있습니다. 최신 견적판의 공급사 문서에 포함된 행을 수정하려면 새 `external_ref`와 `previous_external_ref`를 보냅니다. 이전 참조로 이전 판을 조회할 수 있습니다.
+- `external_ref`는 대소문자를 구분하는 영문·숫자·하이픈·밑줄 1~64자입니다. 최초 등록은 `201`, 같은 참조로 같은 내용을 보내면 `200`과 기존 견적판, 같은 참조로 내용이 다르면 `409 EXTERNAL_REF_CONFLICT`입니다.
+- 문서 한 건의 행들은 함께 처리합니다. 예를 들어 존재하지 않는 원 요청 행을 보내면 문서를 저장하지 않고 `422 REQUEST_LINE_NOT_FOUND`와 문제 행을 기록합니다. GET은 `200`과 `status: "rejected"`, `error.code`·`error.message`·해당되는 경우 `error.request_line`을 반환합니다. 미확인 참조는 `404`입니다. 인증·권한·형식 오류와 일시 장애는 새 접수 기록을 남기지 않습니다.
+
+견적 접수에서 발주 확정과 메일 발송은 발생하지 않습니다. 외부 참조 조회는 mock ERP가 제공하는 접수 확인 경로입니다.
 
 ## 2026-12-07에 더한 선택 필드
 

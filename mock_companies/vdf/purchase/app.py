@@ -14,6 +14,7 @@ from urllib.parse import urlencode
 from vdf.common import SEED_ENV, URLS, User, db_env, master, require_role, resolve_user
 from vdf.purchase import policy
 from kit.events import consume, emit, start_relay
+from kit.quote_receipts import get_receipt, quote_input, receive_quote
 from kit.web import App, HttpError, Store, call, fingerprint, need, one, qty, rows
 
 store = Store(db_env("purchase"), Path(__file__).parent, "vdf-purchase.sqlite3", SEED_ENV)
@@ -339,6 +340,8 @@ def add_supplier(c, user: User, r: dict, s: dict) -> dict:
     """RFQ 를 공급사 한 곳에 보낼 발송 건(draft)을 만든다. 같은 공급사에 다시 보내면 -2, -3 을 붙인다."""
     vendor, contact = s.get("supplier"), s.get("contact", "S1")
     st, ct = master(f"/internal/contacts/{user.company}/{vendor}/{contact}")
+    if st >= 500:
+        raise HttpError(502, "기준정보 서비스 응답 오류")
     if st != 200 or not ct.get("active"):
         raise HttpError(400, f"사용할 수 없는 거래처입니다: {vendor}/{contact}")
     name = f"{r['name']}-{vendor}"
@@ -580,9 +583,10 @@ def add_offer(req):
         return 201, offer_view(c, user.company, record_offer(c, user, req.params["order_id"], req.json))
 
 
-def record_offer(c, user: User, order_id, data: dict) -> int:
+def record_offer(c, user: User, order_id, data: dict, *, external=False) -> int:
     """회신 견적 한 건을 검사하고 저장한다. 직원 입력(add_offer)과 Ven:Fit 견적 내용 수신(receive_handoff)이 같이 쓴다."""
-    external, valid_till, lines = need(data, "external_number", "valid_till", "lines")
+    lines = need(data, "lines")[0]
+    number, valid_till = (data.get("external_number"), data.get("valid_till")) if external else need(data, "external_number", "valid_till")
     if not data.get("meets", True) and not str(data.get("exceptions", "")).strip():
         raise HttpError(400, "요구조건을 충족하지 않으면 예외 및 변경사항을 적어 주세요.")
     o = load_order(c, user, order_id)
@@ -599,26 +603,30 @@ def record_offer(c, user: User, order_id, data: dict) -> int:
             raise HttpError(400, f"{n}번 품목은 이 견적요청에 없습니다.")
         if ln.get("is_substitute") and not asked[n]["substitute_ok"]:
             raise HttpError(409, f"{n}번 품목은 대체품을 받지 않습니다.")
-        unit, tax = int(ln["unit_minor"]), int(ln.get("tax_bp", 1000))
+        unit = ln.get("unit_minor") if external else int(ln["unit_minor"])
+        tax = None if external else int(ln.get("tax_bp", 1000))
         got[n] = {"offered_milli": to_milli(ln, "offered_qty", "offered_milli", 0),
-                  "unit_minor": policy.excl_tax(unit, tax) if data.get("tax_included") else unit, "tax_bp": tax, "delivery_on": ln["delivery_on"],
+                  "unit_minor": policy.excl_tax(unit, tax) if not external and data.get("tax_included") else unit, "tax_bp": tax,
+                  "delivery_on": ln["delivery_on"], "lead_days": ln.get("lead_days") if external else None,
+                  "quoted_total_minor": ln.get("quoted_total_minor") if external else None,
+                  "basis_qty_milli": ln.get("basis_qty_milli") if external else None,
                   "is_substitute": int(bool(ln.get("is_substitute"))), "offered_product": ln.get("offered_product", ""), "maker": ln.get("maker", ""),
                   "model_no": ln.get("model_no", ""), "moq_milli": to_milli(ln, "moq", "moq_milli"), "note": ln.get("note", ""),
                   "attrs": policy.check(r["rfq_type"], policy.RESPOND, "line", ln.get("attrs"), basis=rattrs.get(n, {}))}
     if not r["partial_ok"] and any(n not in got or got[n]["offered_milli"] < a["qty_milli"] for n, a in asked.items()):
         raise HttpError(409, "부분 견적을 받지 않는 견적요청입니다. 모든 품목을 요청 수량만큼 견적해야 합니다.")
     rev = c.execute("SELECT COALESCE(MAX(revision),0)+1 FROM vendor_offer WHERE company_id=? AND order_id=?", (user.company, o["id"])).fetchone()[0]
-    cur = c.execute("INSERT INTO vendor_offer(company_id,order_id,revision,external_number,valid_till,attachment_id,currency,payment_terms,shipping_minor,tax_included,meets,exceptions) "
-                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-                    (user.company, o["id"], rev, external, valid_till, data.get("attachment_id"), data.get("currency") or r["currency"],
+    cur = c.execute("INSERT INTO vendor_offer(company_id,order_id,revision,external_number,valid_till,attachment_id,source_ref,currency,payment_terms,shipping_minor,tax_included,meets,exceptions) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (user.company, o["id"], rev, number, valid_till, data.get("attachment_id"), data.get("source_ref") if external else None, data.get("currency") or r["currency"],
                      data.get("payment_terms", ""), int(data.get("shipping_minor", 0)), int(bool(data.get("tax_included"))),
                      int(bool(data.get("meets", True))), data.get("exceptions", "")))
     oid = cur.lastrowid
     put_attrs(c, "offer_attr", "offer_id", user.company, oid, 0, head)
     for n, g in got.items():
         put_attrs(c, "offer_attr", "offer_id", user.company, oid, n, g.pop("attrs"))
-        c.execute("INSERT INTO vendor_offer_line(company_id,offer_id,order_id,order_line,offered_milli,unit_minor,tax_bp,delivery_on,is_substitute,offered_product,maker,model_no,moq_milli,note) "
-                  "VALUES (:company,:offer,:order,:n,:offered_milli,:unit_minor,:tax_bp,:delivery_on,:is_substitute,:offered_product,:maker,:model_no,:moq_milli,:note)",
+        c.execute("INSERT INTO vendor_offer_line(company_id,offer_id,order_id,order_line,offered_milli,unit_minor,tax_bp,delivery_on,lead_days,quoted_total_minor,basis_qty_milli,is_substitute,offered_product,maker,model_no,moq_milli,note) "
+                  "VALUES (:company,:offer,:order,:n,:offered_milli,:unit_minor,:tax_bp,:delivery_on,:lead_days,:quoted_total_minor,:basis_qty_milli,:is_substitute,:offered_product,:maker,:model_no,:moq_milli,:note)",
                   {"company": user.company, "offer": oid, "order": o["id"], "n": n, **g})
     audit(c, user, "vendor_offer", str(oid), None, f"rev{rev}", f"{o['name']} 회신 견적 등록")
     return oid
@@ -629,7 +637,7 @@ def offer_view(c, company: str, offer_id: int, request_id: int | None = None) ->
     o = one(c.execute("SELECT v.*, h.partner_id AS supplier, h.rfq_id, r.name AS rfq_name, r.rfq_type FROM vendor_offer v "
                       "JOIN purchase_order h ON h.company_id=v.company_id AND h.id=v.order_id JOIN rfq r ON r.company_id=h.company_id AND r.id=h.rfq_id "
                       "WHERE v.company_id=? AND v.id=?", (company, offer_id)))
-    sql = ("SELECT v.order_line, l.product_code AS item_code, q.item_name, l.request_id, l.request_idx, v.offered_milli, v.unit_minor, v.tax_bp, v.delivery_on, "
+    sql = ("SELECT v.order_line, l.product_code AS item_code, q.item_name, l.request_id, l.request_idx, v.offered_milli, v.unit_minor, v.tax_bp, v.delivery_on, v.lead_days, v.quoted_total_minor, v.basis_qty_milli, "
            "v.is_substitute, v.offered_product, v.maker, v.model_no, v.moq_milli, v.note FROM vendor_offer_line v "
            "JOIN purchase_order_line l ON l.company_id=v.company_id AND l.order_id=v.order_id AND l.line_no=v.order_line "
            "JOIN rfq_line q ON q.company_id=l.company_id AND q.rfq_id=? AND q.line_no=l.line_no WHERE v.company_id=? AND v.offer_id=?")
@@ -642,21 +650,22 @@ def offer_view(c, company: str, offer_id: int, request_id: int | None = None) ->
     net = tax = charges = 0
     for ln in lines:
         ln["offered"] = qty(ln["offered_milli"])
-        ln["net_minor"] = (ln["offered_milli"] * ln["unit_minor"] + 500) // 1000
-        ln["tax_minor"] = (ln["net_minor"] * ln["tax_bp"] + 5000) // 10000
+        ln["net_minor"] = (ln["offered_milli"] * ln["unit_minor"] + 500) // 1000 if ln["unit_minor"] is not None else None
+        ln["tax_minor"] = (ln["net_minor"] * ln["tax_bp"] + 5000) // 10000 if ln["net_minor"] is not None and ln["tax_bp"] is not None else None
         ln["is_substitute"] = bool(ln["is_substitute"])
         ln["request_line"] = f"{pr_key(ln.pop('request_id'))}/{ln['request_idx']}"
         ln["attrs"] = attrs.get(ln["order_line"], {})
-        net += ln["net_minor"]; tax += ln["tax_minor"]
+        net = net + ln["net_minor"] if net is not None and ln["net_minor"] is not None else None
+        tax = tax + ln["tax_minor"] if tax is not None and ln["tax_minor"] is not None else None
         charges += sum(v for k, v in ln["attrs"].items() if k.endswith("_minor"))
     latest = c.execute("SELECT MAX(revision) FROM vendor_offer WHERE company_id=? AND order_id=?", (company, o["order_id"])).fetchone()[0]
     return {"offer_id": o["id"], "order_id": o["order_id"], "supplier": o["supplier"], "request_key": pr_key(request_id) if request_id else (keys[0] if keys else None),
             "request_keys": keys, "rfq": o["rfq_name"], "rfq_type": o["rfq_type"],
             "revision": o["revision"], "is_latest": o["revision"] == latest, "external_number": o["external_number"],
-            "valid_till": o["valid_till"], "attachment_id": o["attachment_id"], "received_at": o["received_at"],
+            "valid_till": o["valid_till"], "attachment_id": o["attachment_id"], "source_ref": o["source_ref"], "received_at": o["received_at"],
             "currency": o["currency"], "payment_terms": o["payment_terms"], "shipping_minor": o["shipping_minor"], "tax_included": bool(o["tax_included"]),
             "meets": bool(o["meets"]), "exceptions": o["exceptions"], "attrs": attrs.get(0, {}),
-            "lines": lines, "total": {"net_minor": net, "tax_minor": tax, "gross_minor": net + tax, "charges_minor": charges + o["shipping_minor"]}}
+            "lines": lines, "total": {"net_minor": net, "tax_minor": tax, "gross_minor": net + tax if net is not None and tax is not None else None, "charges_minor": charges + o["shipping_minor"]}}
 
 
 @app.route("GET", "/purchase-requests/{key}/offers")
@@ -671,6 +680,81 @@ def compare_offers(req):
             "AND v.revision=(SELECT MAX(revision) FROM vendor_offer x WHERE x.company_id=v.company_id AND x.order_id=v.order_id) ORDER BY h.id", (user.company, pr["id"])))
         offers = [offer_view(c, user.company, r["id"], pr["id"]) for r in latest]
         return {"request_key": pr_key(pr["id"]), "need_by": pr["need_by"], "offers": [o for o in offers if o["lines"]]}
+
+
+def external_offer_view(c, company, offer_id):
+    quote = offer_view(c, company, offer_id)
+    lines = [{**{field: line[field] for field in ("quoted_total_minor", "basis_qty_milli", "unit_minor", "delivery_on", "lead_days")},
+              "erp_line_ref": line["order_line"], "request_line": line["request_idx"],
+              "offered_qty_milli": line["offered_milli"]} for line in quote["lines"]]
+    return {**{field: quote[field] for field in ("revision", "currency", "source_ref", "external_number", "valid_till")}, "lines": lines}
+
+
+@app.route("POST", "/purchase-requests/{key}/quotes")
+def register_external_quote(req):
+    user = resolve_user(req)
+    require_role(user, "buyer")
+    data = quote_input(req.json, "supplier", "external_number", "unit_minor")
+    with store.read() as c:
+        key = pr_key(load_pr(c, user, req.params["key"])["id"])
+
+    def save(c, prior):
+        pr = load_pr(c, user, key)
+        if pr["pa_001"] != "30":
+            raise HttpError(422, "2차 승인된 PR만 견적을 접수합니다.", code="REQUEST_NOT_APPROVED")
+        source = {row["line_no"]: row for row in pr_lines(c, user.company, pr["id"])}
+        for line in data["lines"]:
+            n = line["request_line"]
+            if n not in source:
+                raise HttpError(422, "PR에 없는 품목행입니다.", code="REQUEST_LINE_NOT_FOUND", request_line=n)
+        try:
+            if prior is None:
+                status, suppliers = call(URLS["master"], "GET", "/suppliers", {"X-Erp-User": user.header})
+                if status != 200:
+                    raise HttpError(502, "기준정보 서비스 응답 오류")
+                supplier = next((row for row in suppliers if row["code"] == data["vendor"] and row["active"]), None)
+                if not supplier or not supplier["contacts"]:
+                    raise HttpError(422, "사용 가능한 거래처 담당자가 없습니다.", code="SUPPLIER_UNAVAILABLE")
+                made = make_rfq(c, user, {"title": f"{key} 외부 견적", "currency": data["currency"],
+                                         "due_at": f"{date.today()} 23:59",
+                                         "suppliers": [{"supplier": data["vendor"], "contact": supplier["contacts"][0]["code"]}],
+                                         "lines": [{"request_key": key, "request_line": row["request_line"],
+                                                    "line_no": row["request_line"]} for row in data["lines"]]})
+                order_id = made["documents"][0]["order_id"]
+            else:
+                current = offer_view(c, user.company, prior)
+                if not current["is_latest"]:
+                    raise HttpError(409, "최신 견적판을 지정해 주세요.", code="QUOTE_VERSION_CONFLICT")
+                order_id = current["order_id"]
+            order = load_order(c, user, order_id)
+            if order["currency"] != data["currency"]:
+                raise HttpError(422, "공급사 문서의 통화와 일치해야 합니다.", code="QUOTE_CURRENCY_MISMATCH")
+            order_lines = {row["request_idx"]: row["line_no"] for row in rows(c.execute(
+                "SELECT request_idx,line_no FROM purchase_order_line WHERE company_id=? AND order_id=? AND request_id=?",
+                (user.company, order_id, pr["id"])))}
+            lines = []
+            for line in data["lines"]:
+                n = line["request_line"]
+                if n not in order_lines:
+                    raise HttpError(422, "공급사 문서에 없는 품목행입니다.", code="QUOTE_LINE_NOT_FOUND", request_line=n)
+                lines.append({**line, "order_line": order_lines[n], "offered_milli": line["offered_qty_milli"],
+                              "basis_qty_milli": source[n]["requested_milli"]})
+            return record_offer(c, user, order_id, {**data, "lines": lines}, external=True)
+        except HttpError as exc:
+            if exc.status not in (400, 409) or exc.extra.get("code"):
+                raise
+            raise HttpError(422, exc.message, code="QUOTE_REJECTED", **exc.extra) from exc
+
+    return receive_quote(store, (user.company, user.plant), key, data, save,
+                         lambda c, offer_id: external_offer_view(c, user.company, offer_id))
+
+
+@app.route("GET", "/integration-documents/quote/{external_ref}")
+def get_external_quote_receipt(req):
+    user = resolve_user(req)
+    require_role(user, "buyer")
+    return get_receipt(store, (user.company, user.plant), req.params["external_ref"],
+                       lambda c, offer_id: external_offer_view(c, user.company, offer_id))
 
 
 # ---------- 추천 견적 수신 (벤핏 쓰기 지점 2) ----------
@@ -788,6 +872,8 @@ def award(req):
                 raise HttpError(400, f"{n}번 라인에 견적이 없습니다.")
             if m > (olines.get(n) or {}).get("offered_milli", 0):
                 raise HttpError(409, f"{n}번 라인: 견적 수량보다 많이 발주할 수 없습니다.")
+            if m and (olines[n]["unit_minor"] is None or olines[n]["delivery_on"] is None):
+                raise HttpError(409, f"{n}번 라인의 단가와 납기일을 확인한 뒤 발주하세요.")
             code = (given.get(n) or {}).get("item_code")
             if m and code and code != plines[n]["product_code"]:
                 if item_info(user.company, code)["uom_code"] != plines[n]["uom_code"]:
@@ -796,7 +882,8 @@ def award(req):
                 c.execute("UPDATE rfq_line SET item_code=? WHERE company_id=? AND rfq_id=? AND line_no=?", (code, user.company, o["rfq_id"], n))
             elif m and not plines[n]["product_code"]:
                 raise HttpError(409, f"{n}번 라인은 미등록 자재입니다. 기준정보에 자재를 등록하고 lines[].item_code 로 지정해 발주하세요.")
-        place(c, user, o, {n: (m, olines[n]["unit_minor"], olines[n]["tax_bp"], olines[n]["delivery_on"]) for n, m in wanted.items() if m})
+        place(c, user, o, {n: (m, olines[n]["unit_minor"], olines[n]["tax_bp"] if olines[n]["tax_bp"] is not None else 1000,
+                               olines[n]["delivery_on"]) for n, m in wanted.items() if m})
         c.execute("INSERT INTO award(company_id,order_id,offer_id,actor) VALUES (?,?,?,?)", (user.company, o["id"], offer["id"], user.login))
         audit(c, user, "purchase_order", str(o["id"]), o["state"], "purchase", f"견적 {offer['id']}로 발주 확정")
         emit(c, "vdf.purchase.events", "PurchaseOrderAwarded", o["id"], {"company": user.company, "order_id": o["id"], "offer_id": offer["id"]})

@@ -151,6 +151,7 @@ const REFKEY = { sites: "site_code", employees: "employee_id", items: "item_code
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const won = n => (n ?? 0).toLocaleString("ko-KR");
+const quoteAmount = (n, currency) => n == null ? "미확인" : currency === "KRW" ? won(n) + "원" : `${won(n)} ${esc(currency)} (최소 단위)`;
 const today = () => new Date().toISOString().slice(0, 10);
 const btn = (act, label, data = "") => `<button type="button" class="btn" data-act="${act}" ${data}>${label}</button>`;
 let accounts = { sites: [], employees: [] }, me = { permissions: [] }, opened = [], cur = "home", st = {}, cache = {};
@@ -476,16 +477,16 @@ async function rfqDetail(s, p, cmp) {
       ? "견적요청서를 거래처에 보낸 뒤 [발송 처리]로 보낸 일시를 남깁니다. 응답은 [견적접수·비교]에서 등록합니다." : "모든 거래처에 발송했습니다. 응답은 [견적접수·비교]에서 등록합니다."}</p>` + dtabs([
     ["품목", lineGrid],
     [`발송 대상 (${r.vendors.length})`, grid([["거래처", v => `${esc(v.vendor_code)} ${esc(vendorName(v.vendor_code))}`], ["발송일시", v => esc(v.sent_at)], ["처리자", v => esc(empName(v.sent_by))],
-      ["응답", v => v.response ? `${v.response.revision}회차 · ${won(v.response.supply_amount_minor)}원` : ""],
+      ["응답", v => v.response ? `${v.response.revision}회차 · ${quoteAmount(v.response.supply_amount_minor, v.response.currency)}` : ""],
       ["", v => !v.sent_at && mine ? btn("rfq-sent", "발송 처리", `data-vendor="${esc(v.vendor_code)}"`) : ""]], r.vendors, v => v.vendor_code, false, null, "발송 대상이 없습니다.")],
     [`첨부 (${r.attachments.length})`, files(r.attachments)],
     ["기타 견적 조건", `<p class="pre">${esc(r.remark) || "-"}</p>`]], s);
   const cell = (ln, v) => { const x = v.response.lines.find(y => y.line_no === ln.line_no);
-    return x ? `${x.offered} × ${won(x.unit_price_minor)}<br><small>납기 ${esc(x.delivery_on)}${x.moq_milli ? ` · MOQ ${x.moq_milli / 1000}` : ""}${x.maker || x.model_no ? ` · ${esc([x.maker, x.model_no].filter(Boolean).join(" "))}` : ""}</small>`
+    return x ? `${x.offered} × ${quoteAmount(x.unit_price_minor, v.response.currency)}<br><small>납기 ${x.delivery_on ? esc(x.delivery_on) : x.lead_days != null ? `${x.lead_days}일` : "미확인"}${x.moq_milli ? ` · MOQ ${x.moq_milli / 1000}` : ""}${x.maker || x.model_no ? ` · ${esc([x.maker, x.model_no].filter(Boolean).join(" "))}` : ""}</small>`
       + (x.is_substitute ? `<br><span class="badge submitted">대체품</span> ${esc(x.offered_product)}` : "") + (Object.keys(x.attrs).length ? `<br><small>${at(x.attrs)}</small>` : "") : '<span class="muted">공급 불가</span>'; };
   const compare = got.length ? `<div class="grid-wrap"><table><thead><tr><th scope="col">품목</th>${got.map(v => `<th scope="col">${esc(v.vendor_code)} ${esc(vendorName(v.vendor_code))} <small>${esc(v.response.quote_no)} ${v.response.revision}회차</small></th>`).join("")}</tr></thead><tbody>
     ${r.lines.map(ln => `<tr><th scope="row">${ln.line_no}. ${esc(ln.item_name)} <small>${ln.qty} ${esc(ln.uom_code)}</small></th>${got.map(v => `<td>${cell(ln, v)}</td>`).join("")}</tr>`).join("")}
-    <tr><th scope="row">공급가액</th>${got.map(v => `<td class="num">${won(v.response.supply_amount_minor)}</td>`).join("")}</tr>
+    <tr><th scope="row">공급가액</th>${got.map(v => `<td class="num">${quoteAmount(v.response.supply_amount_minor, v.response.currency)}</td>`).join("")}</tr>
     <tr><th scope="row">배송비·부대비용</th>${got.map(v => `<td class="num">${won(v.response.charges_minor)}</td>`).join("")}</tr>
     <tr><th scope="row">조건</th>${got.map(v => `<td><small>유효 ${esc(v.response.valid_till)}${v.response.payment_terms ? ` · ${esc(v.response.payment_terms)}` : ""}${v.response.tax_included ? " · 세금 포함으로 받음" : ""}</small>`
       + (v.response.meets ? "" : `<br><span class="badge rejected">요구조건 미충족</span> ${esc(v.response.exceptions)}`) + (Object.keys(v.response.attrs).length ? `<br><small>${at(v.response.attrs)}</small>` : "") + "</td>").join("")}</tr>
