@@ -85,7 +85,7 @@ class App:
                 return e.status, {"error": {"status": e.status, "message": e.message, **e.extra}}
             except sqlite3.IntegrityError as e:
                 return 409, {"error": {"status": 409, "message": constraint_message(e)}}
-            except (ValueError, KeyError, TypeError) as e:
+            except (ValueError, KeyError, TypeError, OverflowError) as e:
                 # shortcut: 숫자가 아닌 값·빠진 키 같은 입력 오류를 400으로 받는다. 같은 예외인 서버 버그도 400이 되니 로그를 남긴다 → 운영이면 요청 스키마 검증으로 나눈다
                 traceback.print_exc()
                 return 400, {"error": {"status": 400, "message": f"요청 값이 올바르지 않습니다: {e}"}}
@@ -142,6 +142,7 @@ def call(base_url: str, method: str, path: str, headers: dict | None = None, bod
          timeout: float = 10) -> tuple[int, dict]:
     """다른 서비스 호출. 연결 실패는 503으로 바꾼다."""
     data = json.dumps(body, ensure_ascii=False).encode() if body is not None else None
+    path = urllib.parse.quote(path, safe="/?&=%:+,;@()'$*!~")  # 풀린 경로 변수(공백 등)를 다시 인코딩한다
     req = urllib.request.Request(base_url + path, data=data, method=method, headers=dict(headers or {}))
     if data is not None:
         req.add_header("Content-Type", "application/json")
@@ -235,6 +236,21 @@ def rows(cur) -> list[dict]:
 def one(cur) -> dict | None:
     r = cur.fetchone()
     return dict(r) if r else None
+
+
+def objs(data: dict, name: str) -> list[dict]:
+    """객체 배열 항목을 꺼낸다. 형식이 다르면 400."""
+    v = data.get(name) or []
+    if not isinstance(v, list) or not all(isinstance(x, dict) for x in v):
+        raise HttpError(400, f"{name}은(는) 객체 배열이어야 합니다.")
+    return v
+
+
+def scalars(data: dict, *names: str):
+    """문자열·숫자여야 하는 항목에 배열·객체가 오면 400."""
+    bad = [n for n in names if isinstance(data.get(n), (list, dict))]
+    if bad:
+        raise HttpError(400, f"값 하나여야 합니다: {', '.join(bad)}")
 
 
 def need(data: dict, *names: str):
