@@ -1,8 +1,12 @@
 """VDF디스플레이 기준정보 서비스: 조직, 사용자, 거래처, 품목, 단가, 예시 재고."""
 from pathlib import Path
+from datetime import date
+from math import gcd
+from decimal import Decimal
 
 from vdf.common import SEED_ENV, db_env, parse_user
-from kit.web import App, HttpError, Store, need, one, rows, save
+from kit.quote_receipts import money_scale
+from kit.web import App, HttpError, Store, need, one, rows, save, scalars
 
 store = Store(db_env("master"), Path(__file__).parent, "vdf-master.sqlite3", SEED_ENV)
 app = App("vdf-master")
@@ -24,9 +28,10 @@ ADMIN = {
     "departments": ("department", ("plant_code", "code"), ("name",), True),
     "members": ("member", ("plant_code", "login"), ("dept_code", "role", "name"), True),
     "units": ("uom", ("code",), ("label_ko",), False),
-    "items": ("item", ("code",), ("name", "specification", "uom_code", "pack_uom_code", "pack_qty_milli"), True),
+    "items": ("item", ("code",), ("name", "specification", "uom_code", "pack_uom_code", "pack_qty_milli", "purchase_uom_code"), True),
     "suppliers": ("supplier", ("code",), ("name", "active"), True),
     "contacts": ("contact", ("vendor", "code"), ("name", "email"), True),
+    "supplier-purchasing-orgs": ("supplier_purchasing_org", ("vendor", "purchasing_org"), ("blocked",), True),
     "prices": ("supplier_price", ("vendor", "item_code", "valid_from", "currency", "minimum_qty_milli"), ("valid_to", "unit_minor", "lead_days"), True),
     "stock": ("stock_hint", ("plant_code", "item_code"), ("qty_milli",), True),
 }
@@ -59,6 +64,7 @@ def admin_save(req):
     """등록과 수정을 같이 한다. 키가 같으면 보낸 값 열만 고친다."""
     company, (table, keys, cols, scoped) = _admin(req)
     d = req.json
+    scalars(d, *keys, *cols)
     pk = {**({"company_id": company} if scoped else {}), **dict(zip(keys, need(d, *keys)))}
     with store.write() as c:
         save(c, table, pk, {k: d[k] for k in cols if k in d})
@@ -103,9 +109,24 @@ def internal_contact(req):
         ct = one(c.execute(
             "SELECT c.*, s.name AS vendor_name, s.active FROM contact c JOIN supplier s ON s.company_id=c.company_id AND s.code=c.vendor "
             "WHERE c.company_id=? AND c.vendor=? AND c.code=?", (p["company"], p["vendor"], p["code"])))
+        if ct and (plant := req.query.get("plant")):
+            blocked = one(c.execute(
+                "SELECT s.blocked FROM supplier_purchasing_org s JOIN plant p ON p.company_id=s.company_id "
+                "AND p.purchasing_dept=s.purchasing_org WHERE s.company_id=? AND s.vendor=? AND p.code=?",
+                (p["company"], p["vendor"], plant)))
+            ct["purchasing_blocked"] = bool(blocked and blocked["blocked"])
     if not ct:
         raise HttpError(404, "거래처 담당자 없음")
     return ct
+
+
+@app.route("GET", "/internal/units/{code}")
+def internal_unit(req):
+    with store.read() as c:
+        found = one(c.execute("SELECT * FROM uom WHERE code=?", (req.params["code"],)))
+    if not found:
+        raise HttpError(404, "수량 단위 없음")
+    return found
 
 
 @app.route("GET", "/internal/plants/{company}/{code}")
@@ -177,3 +198,89 @@ def stock(req):
         sql += " AND item_code=?"; args.append(req.query["item"])
     with store.read() as c:
         return rows(c.execute(sql, args))
+
+
+def odata_date(value):
+    if value is None:
+        return None
+    return f"/Date({(date.fromisoformat(value) - date(1970, 1, 1)).days * 86400000})/"
+
+
+def projection(c, company, plant, entity):
+    if entity.startswith("A_Product"):
+        for item in rows(c.execute("SELECT * FROM item WHERE company_id=? ORDER BY code", (company,))):
+            product = {"Product": item["code"]}
+            if entity == "A_Product":
+                yield {**product, "BaseUnit": item["uom_code"]}
+            elif entity == "A_ProductDescription":
+                yield {**product, "Language": "KO", "ProductDescription": item["name"][:40]}
+            elif entity == "A_ProductSpecification":
+                yield {**product, "Specification": item["specification"]}
+            elif entity == "A_ProductProcurement":
+                yield {**product, "PurchaseOrderQuantityUnit": item["purchase_uom_code"]}
+            elif item["pack_uom_code"]:
+                divisor = gcd(item["pack_qty_milli"], 1000)
+                yield {**product, "AlternativeUnit": item["pack_uom_code"],
+                       "QuantityNumerator": str(item["pack_qty_milli"] // divisor),
+                       "QuantityDenominator": str(1000 // divisor)}
+        return
+    if entity == "A_Supplier":
+        for supplier in rows(c.execute("SELECT * FROM supplier WHERE company_id=? ORDER BY code", (company,))):
+            yield {"Supplier": supplier["code"], "SupplierName": supplier["name"],
+                   "PurchasingIsBlocked": not supplier["active"]}
+        return
+    if entity == "A_SupplierContact":
+        for contact in rows(c.execute("SELECT * FROM contact WHERE company_id=? ORDER BY vendor, code", (company,))):
+            yield {"Supplier": contact["vendor"], "ContactCode": contact["code"], "ContactName": contact["name"],
+                   "EmailAddress": contact["email"]}
+        return
+    if entity == "A_SupplierPurchasingOrg":
+        for supplier in rows(c.execute(
+            "SELECT s.code, p.purchasing_dept, COALESCE(o.blocked,0) AS blocked FROM supplier s "
+            "JOIN plant p ON p.company_id=s.company_id LEFT JOIN supplier_purchasing_org o "
+            "ON o.company_id=s.company_id AND o.vendor=s.code AND o.purchasing_org=p.purchasing_dept "
+            "WHERE s.company_id=? AND p.code=? ORDER BY s.code", (company, plant)
+        )):
+            yield {"Supplier": supplier["code"], "PurchasingOrganization": supplier["purchasing_dept"],
+                   "PurchasingIsBlockedForSupplier": bool(supplier["blocked"])}
+        return
+    organization = c.execute("SELECT purchasing_dept FROM plant WHERE company_id=? AND code=?", (company, plant)).fetchone()[0]
+    for price in rows(c.execute(
+        "SELECT p.rowid AS record_id, MIN(p.rowid) OVER (PARTITION BY vendor,item_code) AS info_id, "
+        "p.*, i.uom_code FROM supplier_price p JOIN item i ON i.company_id=p.company_id AND i.code=p.item_code "
+        "WHERE p.company_id=? ORDER BY p.rowid", (company,)
+    )):
+        info = f"{price['info_id']:010d}"
+        condition = f"{price['record_id']:010d}"
+        if entity == "A_PurgInfoRecdPrcgCndnValidity":
+            yield {"ConditionRecord": condition, "ConditionValidityStartDate": odata_date(price["valid_from"]),
+                   "ConditionValidityEndDate": odata_date(price["valid_to"])}
+        elif entity == "A_PurchasingPriceCondition":
+            yield {"PurchasingInfoRecord": info, "ConditionRecord": condition, "Currency": price["currency"],
+                   "UnitPrice": format(Decimal(price["unit_minor"]) / money_scale(price["currency"]), "f"),
+                   "PriceBasisQuantity": "1",
+                   "MinimumQuantity": format(Decimal(price["minimum_qty_milli"]) / 1000, "f"),
+                   "OrderQuantityUnit": price["uom_code"], "LeadDays": price["lead_days"]}
+        elif price["record_id"] == price["info_id"]:
+            if entity == "A_PurchasingInfoRecord":
+                yield {"PurchasingInfoRecord": info, "Supplier": price["vendor"], "Material": price["item_code"]}
+            else:
+                yield {"PurchasingInfoRecord": info, "PurchasingOrganization": organization, "Plant": plant,
+                       "PurchasingInfoRecordCategory": "0"}
+
+
+@app.route("GET", "/internal/sap/{entity}")
+def sap_master(req):
+    company, plant = _scope(req)
+    entity = req.params["entity"]
+    filters = {key: value for key, value in req.query.items() if key != "single"}
+    if entity == "A_SupplierContact" and not filters.get("Supplier"):
+        raise HttpError(400, "Supplier 필터가 필요합니다.")
+    with store.read() as c:
+        found = [entry for entry in projection(c, company, plant, entity)
+                 if all(entry.get(key) == expected for key, expected in filters.items())]
+    if "single" in req.query:
+        if not found:
+            raise HttpError(404, "기준정보를 찾을 수 없습니다.")
+        return found[0]
+    return found

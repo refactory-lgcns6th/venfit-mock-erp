@@ -47,8 +47,9 @@ class Request:
 
 
 class App:
-    def __init__(self, name: str):
+    def __init__(self, name: str, *, extra_methods: bool = False):
         self.name = name
+        self.extra_methods = extra_methods
         self.routes: list[tuple[str, re.Pattern, callable]] = []
         self.startup: list[callable] = []
         self.route("GET", "/health")(lambda req: {"service": name, "ok": True})
@@ -107,7 +108,7 @@ def make_handler(app: App):
         def _go(self):
             length = int(self.headers.get("Content-Length") or 0)
             body = self.rfile.read(length) if length else b""
-            status, payload = app.dispatch(self.command, self.path, self.headers, body)
+            status, payload, *reply_headers = app.dispatch(self.command, self.path, self.headers, body)
             if isinstance(payload, (bytes, bytearray)):
                 data, ctype = bytes(payload), "text/html; charset=utf-8"  # 바이트 응답은 직원용 화면(index.html)뿐이다
             else:
@@ -115,10 +116,16 @@ def make_handler(app: App):
             self.send_response(status)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(data)))
+            if reply_headers:
+                for name, value in reply_headers[0].items():
+                    self.send_header(name, value)
             self.end_headers()
             self.wfile.write(data)
 
         do_GET = do_POST = do_PUT = do_DELETE = _go
+
+        if app.extra_methods:
+            do_PATCH = do_OPTIONS = _go
 
         def log_message(self, fmt, *args):
             if os.environ.get("MOCK_ERP_LOG") == "1":

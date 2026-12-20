@@ -7,6 +7,12 @@ CREATE TABLE supplier (company_id TEXT NOT NULL REFERENCES company(id), code TEX
 CREATE TABLE contact (company_id TEXT NOT NULL, vendor TEXT NOT NULL, code TEXT NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL CHECK(instr(email,'@')>1), PRIMARY KEY(company_id,vendor,code), FOREIGN KEY(company_id,vendor) REFERENCES supplier(company_id,code)) STRICT;
 CREATE TABLE uom (code TEXT PRIMARY KEY, label_ko TEXT NOT NULL) STRICT;
 -- 포장(2026-12-08): 1 포장 단위(pack_uom_code)에 기본 단위가 몇 개 들었나(pack_qty_milli). Odoo 제품 포장(packaging, 수량)과 같은 자리. 둘 다 비면 낱개.
-CREATE TABLE item (company_id TEXT NOT NULL REFERENCES company(id), code TEXT NOT NULL, name TEXT NOT NULL, specification TEXT NOT NULL, uom_code TEXT NOT NULL REFERENCES uom(code), pack_uom_code TEXT REFERENCES uom(code), pack_qty_milli INTEGER CHECK(pack_qty_milli>0), PRIMARY KEY(company_id,code), UNIQUE(company_id,code,uom_code), CHECK((pack_uom_code IS NULL)=(pack_qty_milli IS NULL))) STRICT;
+CREATE TABLE item (company_id TEXT NOT NULL REFERENCES company(id), code TEXT NOT NULL, name TEXT NOT NULL, specification TEXT NOT NULL, uom_code TEXT NOT NULL REFERENCES uom(code), pack_uom_code TEXT REFERENCES uom(code), purchase_uom_code TEXT REFERENCES uom(code), pack_qty_milli INTEGER CHECK(pack_qty_milli>0), PRIMARY KEY(company_id,code), UNIQUE(company_id,code,uom_code), CHECK((pack_uom_code IS NULL)=(pack_qty_milli IS NULL))) STRICT;
 CREATE TABLE supplier_price (company_id TEXT NOT NULL, vendor TEXT NOT NULL, item_code TEXT NOT NULL, valid_from TEXT NOT NULL, valid_to TEXT, currency TEXT NOT NULL CHECK(length(currency)=3), unit_minor INTEGER NOT NULL CHECK(unit_minor>=0), minimum_qty_milli INTEGER NOT NULL CHECK(minimum_qty_milli>0), lead_days INTEGER NOT NULL CHECK(lead_days>=0), PRIMARY KEY(company_id,vendor,item_code,valid_from,currency,minimum_qty_milli), FOREIGN KEY(company_id,vendor) REFERENCES supplier(company_id,code), FOREIGN KEY(company_id,item_code) REFERENCES item(company_id,code), CHECK(valid_to IS NULL OR valid_to>=valid_from)) STRICT;
 CREATE TABLE stock_hint (company_id TEXT NOT NULL, plant_code TEXT NOT NULL, item_code TEXT NOT NULL, qty_milli INTEGER NOT NULL CHECK(qty_milli>=0), PRIMARY KEY(company_id,plant_code,item_code), FOREIGN KEY(company_id,plant_code) REFERENCES plant(company_id,code), FOREIGN KEY(company_id,item_code) REFERENCES item(company_id,code)) STRICT;
+CREATE TABLE supplier_purchasing_org (
+  company_id TEXT NOT NULL, vendor TEXT NOT NULL, purchasing_org TEXT NOT NULL,
+  blocked INTEGER NOT NULL CHECK(blocked IN (0,1)),
+  PRIMARY KEY(company_id, vendor, purchasing_org),
+  FOREIGN KEY(company_id, vendor) REFERENCES supplier(company_id, code)
+) STRICT;

@@ -40,20 +40,20 @@ class VdfMailInboundTest(unittest.TestCase):
         return self.mail("POST", f"/internal/inbox/C01/{plant}", {"sender": "sales@v19.example", "subject": "RE: 견적 요청", **body})
 
     def test_1_reply_links_rfq_and_supplier(self):
-        doc = self.vf_park("GET", f"/mail/documents/{self.rfq['id']}")[1]
+        doc = self.park("GET", f"/mail/documents/{self.rfq['id']}")[1]
         self.assertRegex(doc["message_id"], r"^<\d+\.C01@mail\.vdf\.example>$", "보낸 메일의 Message-ID")
         order = self.park("GET", f"/purchase/purchase-orders/{doc['order_id']}")[1]
-        self.assertEqual((doc["id"], doc["order_id"], order["rfq_id"]), (1, 4, 1), "발송 건 번호와 RFQ 키가 다른 시드 건")
+        self.assertNotEqual(doc["order_id"], order["rfq_id"], "SAP RFQ 번호(발송 건)와 구매 서비스 rfq 키가 다른 시드 건")
         mid = new_id()
         st, m = self.receive(message_id=mid, in_reply_to=doc["message_id"], sender_name="씰테크 최지우", body="견적서를 보냅니다.",
                              attachments=[{"filename": "견적서.pdf", "mime_type": "application/pdf", "content_base64": PDF},
                                           {"filename": "사양.xlsx"}])
         self.assertEqual(st, 201, m)
         self.assertEqual((m["link_state"], m["reply_to"], m["reply_to_template"], m["request_for_quotation"], m["order_id"], m["supplier"], m["in_reply_to"], m["message_id"]),
-                         ("linked", doc["id"], "RFQ", "1", 4, order["supplier"], doc["message_id"], mid))
+                         ("linked", doc["id"], "RFQ", str(doc["order_id"]), doc["order_id"], order["supplier"], doc["message_id"], mid))
         self.assertEqual([(a["filename"], a["mime_type"], a["bytes"], a["content_base64"]) for a in m["attachments"]],
                          [("견적서.pdf", "application/pdf", 3, PDF), ("사양.xlsx", "application/octet-stream", None, None)], "원문 참조: 첨부 메타데이터와 내용")
-        self.assertEqual(self.vf_park("GET", f"/mail/documents/{doc['id']}")[1]["replies"], doc["replies"] + 1, "보낸 메일의 회신 수")
+        self.assertEqual(self.park("GET", f"/mail/documents/{doc['id']}")[1]["replies"], doc["replies"] + 1, "보낸 메일의 회신 수")
 
         # In-Reply-To 가 모르는 메일이어도 References 에 보낸 메일이 있으면 잇는다. References 원문과 메일함 도착 시각(UTC)을 보존한다
         refs = f"  {doc['message_id']}\r\n <unknown@supplier.example> "
@@ -64,21 +64,24 @@ class VdfMailInboundTest(unittest.TestCase):
         self.assertEqual((st, spaced["received_at"]), (201, "2026-12-20 00:30:00"), "날짜와 시각 사이 공백도 받는다")
         self.assertIsNotNone(m["received_at"], "도착 시각이 없으면 받은 시각")
 
-        # Ven:Fit 외부 조회: RFQ 키로 거르고(발송 건 번호로는 안 걸린다), 상세에는 첨부 내용까지
-        st, listed = self.vf_park("GET", "/mail/inbox?request_for_quotation=1")
+        # Ven:Fit 외부 조회: SAP RFQ 번호(10자리)로 거르고(구매 서비스 rfq 키로는 안 걸린다), 상세에는 첨부 내용까지
+        rfq = f"{doc['order_id']:010d}"
+        st, listed = self.vf_park("GET", f"/mail/inbox?request_for_quotation={rfq}")
         self.assertEqual(st, 200, listed)
         self.assertTrue({m["id"], ref["id"]} <= {x["id"] for x in listed})
-        self.assertTrue(all(x["request_for_quotation"] == "1" for x in listed))
-        self.assertNotIn(m["id"], self.ids(f"/mail/inbox?request_for_quotation={doc['order_id']}"))
-        self.assertEqual(self.ids("/mail/inbox?request_for_quotation=1&link_state=linked"), {x["id"] for x in listed})
-        self.assertEqual(self.ids("/mail/inbox?request_for_quotation=1&link_state=unlinked"), set())
+        self.assertTrue(all(x["request_for_quotation"] == rfq for x in listed))
+        self.assertNotIn(m["id"], self.ids(f"/mail/inbox?request_for_quotation={order['rfq_id']:010d}"))
+        self.assertEqual(self.ids(f"/mail/inbox?request_for_quotation={rfq}&link_state=linked"), {x["id"] for x in listed})
+        self.assertEqual(self.ids(f"/mail/inbox?request_for_quotation={rfq}&link_state=unlinked"), set())
+        self.assertEqual(self.vf_park("GET", "/mail/inbox?request_for_quotation=1")[0], 400, "SAP RFQ 번호는 10자리")
+        self.assertEqual(self.vf_park("GET", f"/mail/inbox?order_id={doc['order_id']}")[0], 400, "외부는 발송 건 번호로 거르지 않는다")
         st, got = self.vf_park("GET", f"/mail/inbox/{m['id']}")
         self.assertEqual(st, 200, got)
         self.assertLessEqual({"id", "request_for_quotation", "in_reply_to", "references", "message_id", "sender", "subject", "body", "received_at", "attachments",
                               "link_state", "reply_to_template", "supplier"}, set(got))
         self.assertEqual(got["attachments"][0]["content_base64"], PDF)
         self.assertNotIn("content_base64", next(x for x in listed if x["id"] == m["id"])["attachments"][0], "목록에는 첨부 내용을 싣지 않는다")
-        self.assertIsNone(got["read_at"], "조회는 읽음 상태를 바꾸지 않는다")
+        self.assertIsNone(self.park("GET", f"/mail/inbox/{m['id']}")[1]["read_at"], "조회는 읽음 상태를 바꾸지 않는다")
 
     def test_2_same_message_id_saved_once(self):
         mid = new_id()
@@ -125,8 +128,7 @@ class VdfMailInboundTest(unittest.TestCase):
                          (201, "linked", "PO", self.po["order_id"], None), "발주서 회신은 견적요청 번호가 없다")
         inbox = {x["id"]: x for x in self.vf_park("GET", "/mail/inbox")[1]}
         self.assertEqual((inbox[m["id"]]["link_state"], inbox[po["id"]]["reply_to_template"]), ("unlinked", "PO"), "Ven:Fit도 같은 권한 범위를 본다")
-        rfq_key = self.park("GET", f"/purchase/purchase-orders/{self.po['order_id']}")[1]["rfq_id"]
-        self.assertNotIn(po["id"], self.ids(f"/mail/inbox?request_for_quotation={rfq_key}"), "같은 RFQ 라도 발주서 회신은 빠진다")
+        self.assertNotIn(po["id"], self.ids(f"/mail/inbox?request_for_quotation={self.po['order_id']:010d}"), "같은 발송 건이라도 발주서 회신은 빠진다")
 
         # link_state 필터
         unlinked, linked = self.ids("/mail/inbox?link_state=unlinked"), self.ids("/mail/inbox?link_state=linked")
@@ -153,18 +155,20 @@ class VdfMailInboundTest(unittest.TestCase):
             odd = db.execute("INSERT INTO mail_inbound(company_id,plant_code,reply_to,res_id,supplier,sender,sender_name,subject,body,received_at) "
                              "VALUES ('C01','IC',?,?,'V12','a@b.example','a','RE: x','',CURRENT_TIMESTAMP)", (pt_doc["id"], pt_doc["order_id"])).lastrowid
         db.close()
-        got = self.vf_park("GET", f"/mail/inbox/{odd}")[1]
+        got = self.park("GET", f"/mail/inbox/{odd}")[1]
         self.assertEqual((got["link_state"], got["reply_to"], got["reply_to_subject"], got["reply_to_template"], got["order_id"], got["supplier"]),
                          ("unlinked", None, None, None, None, None), got)
-        listed = next(x for x in self.vf_park("GET", "/mail/inbox")[1] if x["id"] == odd)
+        ext = self.vf_park("GET", f"/mail/inbox/{odd}")[1]
+        self.assertEqual((ext["link_state"], ext["supplier"], ext["request_for_quotation"]), ("unlinked", None, None), "외부 조회도 같은 범위")
+        listed = next(x for x in self.park("GET", "/mail/inbox")[1] if x["id"] == odd)
         self.assertEqual((listed["order_id"], listed["supplier"]), (None, None), "목록도 같은 범위")
         self.assertIn(odd, self.ids("/mail/inbox?link_state=unlinked"))
-        self.assertNotIn(odd, self.ids(f"/mail/inbox?order_id={pt_doc['order_id']}"), "order_id 필터도 같은 범위")
+        self.assertNotIn(odd, {x["id"] for x in self.park("GET", f"/mail/inbox?order_id={pt_doc['order_id']}")[1]}, "order_id 필터도 같은 범위")
 
     def test_5_bad_input_is_400(self):
         doc = self.rfq
-        self.assertEqual(self.vf_park("POST", "/mail/documents", {"order_id": "1 2"})[0], 400, "V9")
-        self.assertEqual(self.vf_park("POST", "/mail/documents", {"order_id": doc["order_id"], "recipient": ["a@x.example", "b@x.example"]})[0], 400, "V11")
+        self.assertEqual(self.park("POST", "/mail/documents", {"order_id": "1 2"})[0], 400, "V9")
+        self.assertEqual(self.park("POST", "/mail/documents", {"order_id": doc["order_id"], "recipient": ["a@x.example", "b@x.example"]})[0], 400, "V11")
         self.assertEqual(self.park("PUT", f"/mail/documents/{doc['id']}", {"recipient": ["a@x.example"]})[0], 400)
         self.assertEqual(self.vf_park("POST", f"/mail/documents/{doc['id']}/approve", {"approval_key": ["k"], "revision": 1})[0], 400)
         for body in ({"message_id": None}, {"message_id": "no-brackets"}, {"message_id": new_id(), "sender": ["a@b"]},

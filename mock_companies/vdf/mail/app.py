@@ -31,7 +31,8 @@ def on_order_closed(c, event):
 
 
 app.on_startup(lambda: consume(store, "vdf-mail", ["vdf.purchase.events"],
-                               {"PurchaseOrderAwarded": on_order_closed, "PurchaseOrderConfirmed": on_order_closed, "PurchaseOrderCancelled": on_order_closed}))
+                               {"PurchaseOrderAwarded": on_order_closed, "PurchaseOrderConfirmed": on_order_closed,
+                                "PurchaseOrderCancelled": on_order_closed, "SupplierQuotationAwarded": on_order_closed}))
 
 
 MAIL_HOST = "mail.vdf.example"
@@ -173,6 +174,8 @@ def revise(req):
     scalars(data, "subject", "body", "recipient", "attachment_id", "revision")
     with store.write() as c:
         d = load_doc(c, user, req.params["doc_id"])
+        if c.execute("SELECT 1 FROM outbound_document WHERE document_id=?", (d["id"],)).fetchone():
+            raise HttpError(409, "연계 메일 수정은 새 외부 참조로 초안을 등록해 주세요.")
         require_open(d)
         if d["state"] != "draft":
             raise HttpError(409, "발송 승인된 메일은 고칠 수 없습니다. 새 초안을 만드세요.")
@@ -219,6 +222,8 @@ def dispatch(req):
     first_success = False
     with store.write() as c:
         d = load_doc(c, user, req.params["doc_id"])
+        if c.execute("SELECT 1 FROM outbound_document WHERE document_id=?", (d["id"],)).fetchone():
+            raise HttpError(409, "연계 메일은 승인 키와 판을 지정해 발송해 주세요.")
         require_open(d)
         dels = rows(c.execute("SELECT * FROM mail_delivery WHERE company_id=? AND message_id=?", (user.company, d["id"])))
         if not dels:
@@ -238,10 +243,10 @@ def dispatch(req):
 
 
 # 받은 메일 한 통. 보낸 메일(d)은 같은 회사·사업장 것만 잇고, 그 밖을 가리키면 미연결로 본다. order_id·supplier 도 이었을 때만 낸다.
-# request_for_quotation = 회신한 견적요청 메일이 속한 RFQ 키(구매 서비스 rfq_id), 발주서 메일 회신·미연결이면 null.
+# request_for_quotation = 회신한 견적요청 메일의 발송 건 번호(= SAP RFQ 번호), 발주서 메일 회신·미연결이면 null.
 INBOX = ("SELECT i.id, i.message_id, i.in_reply_to, i.references_header AS \"references\", d.id AS reply_to, d.template AS reply_to_template, "
          "d.subject AS reply_to_subject, CASE WHEN d.id IS NULL THEN 'unlinked' ELSE 'linked' END AS link_state, "
-         "CASE d.template WHEN 'RFQ' THEN CAST(i.rfq_id AS TEXT) END AS request_for_quotation, "
+         "CASE d.template WHEN 'RFQ' THEN CAST(i.res_id AS TEXT) END AS request_for_quotation, "
          "CASE WHEN d.id IS NOT NULL THEN i.res_id END AS order_id, CASE WHEN d.id IS NOT NULL THEN i.supplier END AS supplier, "
          "i.sender, i.sender_name, i.subject, i.body, "
          "COALESCE(i.attachment_name, (SELECT filename FROM inbound_attachment WHERE inbound_id=i.id ORDER BY idx LIMIT 1)) AS attachment_name, "
@@ -271,7 +276,7 @@ def inbox(req):
     if "order_id" in req.query:
         sql += " AND d.id IS NOT NULL AND i.res_id=?"; args.append(int(req.query["order_id"]) if req.query["order_id"].isdigit() else -1)
     if "request_for_quotation" in req.query:
-        sql += " AND d.template='RFQ' AND CAST(i.rfq_id AS TEXT)=?"; args.append(req.query["request_for_quotation"])
+        sql += " AND d.template='RFQ' AND i.res_id=?"; args.append(int(req.query["request_for_quotation"]) if req.query["request_for_quotation"].isdigit() else -1)
     if "link_state" in req.query:
         if req.query["link_state"] not in ("linked", "unlinked"):
             raise HttpError(400, "link_state 는 linked 또는 unlinked 입니다.")
@@ -348,7 +353,7 @@ def receive(req):
     with store.read() as c:
         d = replied_doc(c, company, plant, in_reply_to or "", (references or "").strip())
     o = None
-    if d:  # 발송 건의 RFQ·공급사. 구매 서비스가 확인해 주지 못하면 미연결로 받는다(재시도는 하지 않는다)
+    if d:  # 발송 건의 공급사. 구매 서비스가 확인해 주지 못하면 미연결로 받는다(재시도는 하지 않는다)
         try:
             st, o = call(URLS["purchase"], "GET", f"/internal/purchase-orders/{d['res_id']}", {"X-Erp-User": f"{company}/{plant}/{d['author']}"})
         except HttpError:
@@ -360,10 +365,13 @@ def receive(req):
             raise HttpError(409, "같은 Message-ID 메일이 다른 메일함에 이미 있습니다.")
         if old:
             return 200, load_inbound(c, company, plant, str(old["id"]))
-        cur = c.execute("INSERT INTO mail_inbound(company_id,plant_code,message_id,in_reply_to,references_header,reply_to,res_id,rfq_id,supplier,"
-                        "sender,sender_name,subject,body,received_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,COALESCE(?,CURRENT_TIMESTAMP))",
-                        (company, plant, mid, in_reply_to, references, d and d["id"], d and d["res_id"], o and o["rfq_id"], o and o["supplier"],
+        cur = c.execute("INSERT INTO mail_inbound(company_id,plant_code,message_id,in_reply_to,references_header,reply_to,res_id,supplier,"
+                        "sender,sender_name,subject,body,received_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,COALESCE(?,CURRENT_TIMESTAMP))",
+                        (company, plant, mid, in_reply_to, references, d and d["id"], d and d["res_id"], o and o["supplier"],
                          sender, str(data.get("sender_name") or sender), subject, str(data.get("body") or ""), received_at))
         c.executemany("INSERT INTO inbound_attachment(inbound_id,idx,filename,mime_type,content) VALUES (?,?,?,?,?)",
                       [(cur.lastrowid, n, *f) for n, f in enumerate(files, 1)])
         return 201, load_inbound(c, company, plant, str(cur.lastrowid))
+
+
+from vdf.mail import sap_outbound
