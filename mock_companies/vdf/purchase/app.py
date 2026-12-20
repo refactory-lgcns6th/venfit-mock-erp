@@ -127,6 +127,16 @@ def pr_lines(c, company: str, rid: int, exclude_order: int | None = None) -> lis
     return lines
 
 
+def available_to_award(c, company, request_id, line, order_id):
+    reserved = c.execute(
+        "SELECT COALESCE(SUM(s.awarded_milli),0) FROM quotation_selection_item s "
+        "JOIN purchase_order p ON p.id=s.order_id JOIN purchase_order_line l ON l.order_id=p.id AND l.line_no=s.line_no "
+        "WHERE p.company_id=? AND p.state IN ('draft','sent') AND p.id<>? AND l.request_id=? AND l.request_idx=?",
+        (company, order_id, request_id, line["line_no"])
+    ).fetchone()[0]
+    return max(0, line["remaining_milli"] - reserved)
+
+
 def stamp(c, company: str, record: str, after: str) -> dict | None:
     return one(c.execute("SELECT actor AS by, happened_at AS at FROM audit_event WHERE company_id=? AND entity='purchase_request' "
                          "AND record_id=? AND after_state=? ORDER BY id DESC LIMIT 1", (company, record, after)))
@@ -758,9 +768,10 @@ def place(c, user: User, o: dict, prices: dict):
         if pl["request_id"] not in req_lines:
             req_lines[pl["request_id"]] = {ln["line_no"]: ln for ln in pr_lines(c, user.company, pl["request_id"], exclude_order=o["id"])}
         rl = req_lines[pl["request_id"]][pl["request_idx"]]
-        if m > rl["remaining_milli"]:
-            raise HttpError(409, f"요청 {pr_key(pl['request_id'])}/{pl['request_idx']} 잔량({qty(rl['remaining_milli'])})보다 많이 발주할 수 없습니다.",
-                            remaining=qty(rl["remaining_milli"]), requested=qty(m))
+        available = available_to_award(c, user.company, pl["request_id"], rl, o["id"])
+        if m > available:
+            raise HttpError(409, f"요청 {pr_key(pl['request_id'])}/{pl['request_idx']} 잔량({qty(available)})보다 많이 발주할 수 없습니다.",
+                            remaining=qty(available), requested=qty(m))
         c.execute("UPDATE purchase_order_line SET qty_milli=?, unit_minor=?, tax_bp=?, delivery_on=?, basis_qty_milli=? "
                   "WHERE company_id=? AND order_id=? AND line_no=?",
                   (m, unit, tax, due, basis, user.company, o["id"], pl["line_no"]))

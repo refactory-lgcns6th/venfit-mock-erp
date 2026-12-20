@@ -21,14 +21,26 @@ SELECT p.id, p.company_id, p.plant_code, COALESCE(
   (SELECT MIN(a.happened_at) FROM audit_event a
    WHERE a.company_id=p.company_id AND a.entity='purchase_order'
      AND a.record_id=CAST(p.id AS TEXT) AND a.after_state='sent'),
+  (SELECT MIN(d.processed_at) FROM integration_document d JOIN vendor_offer v ON v.id=d.quote_id
+   WHERE d.company=p.company_id AND d.site=p.plant_code AND d.status='accepted' AND v.order_id=p.id),
   CASE WHEN p.state='sent' THEN r.requested_on END)
 FROM purchase_order p JOIN rfq r ON r.id=p.rfq_id;
 
+-- 구형 외부 접수로 발행이 확인된 초안은 이후 견적 수정과 선정이 가능하도록 발송 상태를 맞춘다.
+UPDATE purchase_order SET state='sent'
+WHERE state='draft' AND EXISTS (
+  SELECT 1 FROM vendor_offer v JOIN integration_document d ON d.quote_id=v.id
+  WHERE v.order_id=purchase_order.id AND d.company=purchase_order.company_id
+    AND d.site=purchase_order.plant_code AND d.status='accepted'
+);
+
+-- 내부 발송 건마다 SAP RFQ 입찰사 매핑을 만든다.
 CREATE TRIGGER create_rfq_bidder AFTER INSERT ON purchase_order BEGIN
   INSERT INTO rfq_bidder(order_id, company_id, plant_code)
   VALUES (NEW.id, NEW.company_id, NEW.plant_code);
 END;
 
+-- 최초 발송 감사 시각을 RFQ 발행일로 보존한다.
 CREATE TRIGGER publish_rfq_bidder AFTER INSERT ON audit_event
 WHEN NEW.entity='purchase_order' AND NEW.after_state='sent' BEGIN
   UPDATE rfq_bidder SET published_at=COALESCE(published_at, NEW.happened_at)
@@ -73,6 +85,7 @@ CREATE TABLE goods_receipt (
   FOREIGN KEY(company_id, order_id, line_no) REFERENCES purchase_order_line(company_id, order_id, line_no)
 ) STRICT;
 
+-- 직원 직접 낙찰 시 기존 선정이 없으면 발주 품목 수량을 선정으로 기록한다.
 CREATE TRIGGER record_staff_selection BEFORE INSERT ON award
 WHEN NOT EXISTS (SELECT 1 FROM quotation_selection WHERE order_id=NEW.order_id) BEGIN
   INSERT INTO quotation_selection VALUES (NEW.order_id, NEW.offer_id, '');

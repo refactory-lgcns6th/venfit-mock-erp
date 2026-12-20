@@ -109,8 +109,13 @@ def odata(req, rest, headers):
     upstream, allowed, key_fields = route
     if raw_key is not None and not key_fields:
         raise HttpError(404, "경로 없음")
-    if set(req.query) - {"$filter"} or (req.query and (raw_key is not None or req.method != "GET")):
+    if set(req.query) - {"$filter", "$top"} or (req.query and (raw_key is not None or req.method != "GET")):
         raise HttpError(400, "지원하지 않는 OData 쿼리입니다.")
+    top = req.query.get("$top")
+    if top is not None:
+        if not re.fullmatch(r"0*[1-9][0-9]*", top):
+            raise HttpError(400, "$top은 양의 정수여야 합니다.")
+        top = top.lstrip("0")
     query = filters(req.query.get("$filter", ""), allowed.split())
     if raw_key is not None:
         query = {"single": "1", **keys(raw_key, key_fields.split())}
@@ -122,6 +127,8 @@ def odata(req, rest, headers):
                         headers, req.json if req.method == "POST" else None)
     if status >= 400:
         return error_response(status, data["error"])
+    if top is not None and isinstance(data, list) and len(top) <= len(str(len(data))):
+        data = data[:int(top)]
     etag = data.pop("__etag", None) if isinstance(data, dict) else None
     payload = data if entity in COMMANDS else {"d": {"results": data} if isinstance(data, list) else data}
     return (status, payload, {"ETag": etag}) if etag else (status, payload)

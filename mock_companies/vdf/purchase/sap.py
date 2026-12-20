@@ -108,7 +108,7 @@ def create_pr(req, user):
     data = req.json
     fields(data, "PurchaseRequisitionType", "PurReqnDescription", "to_PurchaseReqnItem")
     doc_type = text(data, "PurchaseRequisitionType")
-    title = text(data, "PurReqnDescription")
+    title = text(data, "PurReqnDescription", 40)
     lines = []
     today = date.today()
     for item in item_list(data, "to_PurchaseReqnItem"):
@@ -117,9 +117,9 @@ def create_pr(req, user):
         line_no = key(item, "PurchaseRequisitionItem", 5)
         ref = text(item, "PurReqnExternalReference", 35)
         system = text(item, "PurReqnExternalSystemId", 60)
-        item_ref = text(item, "PurReqnItemExternalReference")
+        item_ref = text(item, "PurReqnItemExternalReference", 10)
         material = text(item, "Material", optional=True)
-        description = text(item, "PurchaseRequisitionItemText", optional=True)
+        description = text(item, "PurchaseRequisitionItemText", 40, optional=True)
         uom = text(item, "BaseUnit")
         delivery = parse_delivery(text(item, "DeliveryDate"))
         try:
@@ -211,6 +211,7 @@ def quote_items(c, order, offer, awarded=None):
         "SELECT line_no, awarded_milli FROM quotation_selection_item WHERE order_id=?", (order["id"],)
     ))} if awarded else {}
     source = {line["line_no"]: line for line in rfq_items(c, order)}
+    sap_pricing = c.execute("SELECT 1 FROM quotation_snapshot WHERE offer_id=?", (offer["id"],)).fetchone()
     for ln in rows(c.execute("SELECT * FROM vendor_offer_line WHERE company_id=? AND offer_id=? ORDER BY order_line",
                              (offer["company_id"], offer["id"]))):
         no = ln["order_line"]
@@ -220,7 +221,7 @@ def quote_items(c, order, offer, awarded=None):
                "PurchaseRequisition": number(origin["request_id"], 10),
                "PurchaseRequisitionItem": number(origin["request_idx"], 5),
                "ScheduleLineOrderQuantity": units(ln["offered_milli"]), "OrderQuantityUnit": origin["uom_code"],
-               "NetPriceQuantity": units(ln["basis_qty_milli"] or 1000),
+               "NetPriceQuantity": units(ln["basis_qty_milli"] if sap_pricing else 1000),
                "NetPriceAmount": units(ln["unit_minor"], money_scale(offer["currency"])),
                "DocumentCurrency": offer["currency"], "ScheduleLineDeliveryDate": odata_date(ln["delivery_on"]),
                "AwardedQuantity": units(amounts.get(no, 0))}
@@ -329,6 +330,7 @@ def parsed_quote(data):
               "Currency": text(data, "Currency", 3), "QuotationSubmissionDate": text(data, "QuotationSubmissionDate")}
     if not re.fullmatch("[A-Z]{3}", parsed["Currency"]):
         raise HttpError(400, "Currency는 대문자 세 자리 통화 코드여야 합니다.")
+    currency_places = len(str(money_scale(parsed["Currency"]))) - 1
     check_date(parsed["QuotationSubmissionDate"], "QuotationSubmissionDate")
     for field in ("BindingPeriodValidityEndDate", "SourceReference"):
         value = text(data, field, optional=True)
@@ -349,8 +351,10 @@ def parsed_quote(data):
         for field, width in (("RequestForQuotationItem", 5), ("PurchaseRequisition", 10), ("PurchaseRequisitionItem", 5)):
             values[field] = number(key(item, field, width), width)
         check_date(values["ScheduleLineDeliveryDate"], "ScheduleLineDeliveryDate")
-        for field in ("ScheduleLineOrderQuantity", "PriceBasisQuantity", "NetPriceAmount", "QuotedTotalAmount"):
+        for field in ("ScheduleLineOrderQuantity", "PriceBasisQuantity"):
             values[field] = normalized_decimal(values[field], field)
+        for field in ("NetPriceAmount", "QuotedTotalAmount"):
+            values[field] = normalized_decimal(values[field], field, currency_places)
         items.append(values)
     if len({item["ExternalItemID"] for item in items}) != len(items):
         raise HttpError(400, "ExternalItemID가 중복되었습니다.")
@@ -358,10 +362,12 @@ def parsed_quote(data):
     return parsed
 
 
-def normalized_decimal(value, field):
+def normalized_decimal(value, field, places=None):
     if len(value) > 32 or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", value):
         raise HttpError(400, f"{field}은 십진 문자열이어야 합니다.")
     whole, _, fraction = value.partition(".")
+    if places is not None and len(fraction) > places:
+        raise HttpError(400, f"{field}의 통화 소수 자릿수를 초과했습니다.")
     fraction = fraction.rstrip("0")
     return str(int(whole)) + ("." + fraction if fraction else "")
 
@@ -482,13 +488,7 @@ def record_award(c, user, data, match):
         seen.add(no)
         pr = purchase.load_pr(c, user, item["PurchaseRequisition"])
         line = next(ln for ln in purchase.pr_lines(c, user.company, pr["id"]) if ln["line_no"] == int(item["PurchaseRequisitionItem"]))
-        reserved = c.execute(
-            "SELECT COALESCE(SUM(s.awarded_milli),0) FROM quotation_selection_item s "
-            "JOIN purchase_order p ON p.id=s.order_id JOIN purchase_order_line l ON l.order_id=p.id AND l.line_no=s.line_no "
-            "WHERE p.company_id=? AND p.state IN ('draft','sent') AND l.request_id=? AND l.request_idx=?",
-            (user.company, pr["id"], line["line_no"])
-        ).fetchone()[0]
-        if pr["pa_001"] != "30" or amount > line["remaining_milli"] - reserved:
+        if pr["pa_001"] != "30" or amount > purchase.available_to_award(c, user.company, pr["id"], line, oid):
             raise HttpError(422, "선정 수량이 구매요청의 승인 범위를 벗어났습니다.", code="AWARD_INVALID")
         c.execute("INSERT INTO quotation_selection_item VALUES (?,?,?)", (oid, int(no), amount))
     purchase.audit(c, user, "vendor_offer", str(offer["id"]), "Submitted", "Awarded", data["Note"])

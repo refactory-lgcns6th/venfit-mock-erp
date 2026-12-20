@@ -67,6 +67,15 @@ def view(c, doc, meta):
             "attempt_count": count, "last_error": meta["last_error"] if meta else None}
 
 
+def replay_draft(c, user, ref, digest):
+    prev = one(c.execute("SELECT * FROM outbound_document WHERE company_id=? AND plant_code=? AND external_ref=?",
+                         (user.company, user.plant, ref)))
+    if prev:
+        if prev["content_hash"] != digest:
+            raise HttpError(409, "같은 외부 참조로 다른 메일이 등록되었습니다.", code="MAIL_REFERENCE_CONFLICT")
+        return 201, view(c, *load(c, user, str(prev["document_id"])))
+
+
 def create(req, user):
     data = req.json
     if data.get("kind") == "PO" or data.get("template") == "PO":
@@ -91,23 +100,23 @@ def create(req, user):
             raise HttpError(400, "첨부는 파일 하나에 4MB까지입니다.")
         files.append((filename, mime, content))
     digest = fingerprint(data)
+    with store.read() as c:
+        if replay := replay_draft(c, user, ref, digest):
+            return replay
+    rfq_input, rfq_no, res_id = None, None, 0
+    if kind == "RFQ":
+        rfq_input = {key: data.get(key) for key in ("external_ref", "purchase_requisition", "items", "supplier",
+                                                   "contact_code", "currency", "submission_deadline", "recipient")}
+        purchase_call(user, "POST", "validate", rfq_input)
+    else:
+        rfq_no = string(data, "request_for_quotation")
+        if not re.fullmatch(r"[0-9]{10}", rfq_no):
+            raise HttpError(400, "견적요청 번호는 10자리여야 합니다.")
+        rfq = purchase_call(user, "GET", rfq_no + "?" + urlencode({"recipient": recipient}))
+        res_id = rfq["order_id"]
     with store.write() as c:
-        if prev := one(c.execute("SELECT * FROM outbound_document WHERE company_id=? AND plant_code=? AND external_ref=?",
-                                  (user.company, user.plant, ref))):
-            if prev["content_hash"] != digest:
-                raise HttpError(409, "같은 외부 참조로 다른 메일이 등록되었습니다.", code="MAIL_REFERENCE_CONFLICT")
-            return 201, view(c, *load(c, user, str(prev["document_id"])))
-        rfq_input, rfq_no, res_id = None, None, 0
-        if kind == "RFQ":
-            rfq_input = {key: data.get(key) for key in ("external_ref", "purchase_requisition", "items", "supplier",
-                                                        "contact_code", "currency", "submission_deadline", "recipient")}
-            purchase_call(user, "POST", "validate", rfq_input)
-        else:
-            rfq_no = string(data, "request_for_quotation")
-            if not re.fullmatch(r"[0-9]{10}", rfq_no):
-                raise HttpError(400, "견적요청 번호는 10자리여야 합니다.")
-            rfq = purchase_call(user, "GET", rfq_no + "?" + urlencode({"recipient": recipient}))
-            res_id = rfq["order_id"]
+        if replay := replay_draft(c, user, ref, digest):
+            return replay
         doc_id = c.execute(
             "INSERT INTO mail_document(company_id,res_id,author,plant_code,template,subject,body,recipient) "
             "VALUES (?,?,?,?,'RFQ',?,?,?)", (user.company, res_id, user.login, user.plant, subject, body, recipient)
@@ -139,6 +148,8 @@ def approve(req, user):
     with store.write() as c:
         doc, meta = load(c, user, req.params["doc_id"])
         key, revision = approval_input(req)
+        if not meta:
+            raise HttpError(409, "SAP형 메일 초안을 등록해 주세요.", code="MAIL_APPROVAL_CONFLICT")
         check_revision(doc, revision)
         prev = one(c.execute("SELECT * FROM mail_delivery WHERE company_id=? AND approval_key=?",
                              (user.company, key)))
@@ -188,39 +199,45 @@ def acknowledged(doc):
     return status == 200 and any(str(row.get("MessageID", "")).strip("<>") == mid for row in result.get("messages", []))
 
 
+def check_dispatch(c, doc, meta, key, revision):
+    check_revision(doc, revision)
+    delivery = one(c.execute("SELECT * FROM mail_delivery WHERE company_id=? AND message_id=? AND approval_key=?",
+                             (doc["company_id"], doc["id"], key)))
+    status = meta["status"] if meta else delivery and delivery["status"]
+    if doc["state"] == "closed" and status not in ("pending", "unknown", "accepted"):
+        raise HttpError(409, "메일이 닫혔습니다.", code="MAIL_CLOSED")
+    if not delivery:
+        raise HttpError(409, "이 메일 판이 승인되지 않았습니다.", code="MAIL_NOT_APPROVED")
+    if not meta and delivery["status"] != "accepted":
+        raise HttpError(409, "SAP형 메일 초안을 등록해 주세요.", code="MAIL_NOT_APPROVED")
+
+
 def dispatch(req, user):
     doc_id = req.params["doc_id"]
-    with store.write() as c:
+    with store.read() as c:
         doc, meta = load(c, user, doc_id)
         key, revision = approval_input(req)
-        check_revision(doc, revision)
-        delivery = one(c.execute("SELECT * FROM mail_delivery WHERE company_id=? AND message_id=? AND approval_key=?",
-                                 (user.company, doc["id"], key)))
-        if not delivery:
-            if doc["state"] == "closed":
-                raise HttpError(409, "메일이 닫혔습니다.", code="MAIL_CLOSED")
-            raise HttpError(409, "이 메일 판이 승인되지 않았습니다.", code="MAIL_NOT_APPROVED")
+        check_dispatch(c, doc, meta, key, revision)
         if not meta:
-            if doc["state"] == "closed" and delivery["status"] != "accepted":
-                raise HttpError(409, "메일이 닫혔습니다.", code="MAIL_CLOSED")
-            if delivery["status"] == "accepted":
-                return view(c, doc, meta)
-            raise HttpError(409, "SAP형 메일 초안을 등록해 주세요.", code="MAIL_NOT_APPROVED")
-        if doc["state"] == "closed" and meta["status"] in ("not_sent", "failed"):
-            raise HttpError(409, "메일이 닫혔습니다.", code="MAIL_CLOSED")
-        status = meta["status"]
-        send = status in ("not_sent", "failed")
-        if send:
-            if meta["kind"] == "RFQ":
-                rfq = purchase_call(user, "POST", "prepare", json.loads(meta["rfq_input"]))
+            return view(c, doc, meta)
+    status = meta["status"]
+    if status in ("not_sent", "failed"):
+        rfq = None
+        if meta["kind"] == "RFQ":
+            rfq = purchase_call(user, "POST", "prepare", json.loads(meta["rfq_input"]))
+        else:
+            purchase_call(user, "GET", meta["request_for_quotation"] + "?" + urlencode({"recipient": doc["recipient"]}))
+        with store.write() as c:
+            doc, current = load(c, user, doc_id)
+            check_dispatch(c, doc, current, key, revision)
+            if (current["status"], current["attempt_count"]) != (status, meta["attempt_count"]):
+                return (202 if current["status"] in ("pending", "unknown") else 200), view(c, doc, current)
+            if rfq:
                 c.execute("UPDATE mail_document SET res_id=? WHERE id=?", (rfq["order_id"], doc["id"]))
                 c.execute("UPDATE outbound_document SET request_for_quotation=? WHERE document_id=?",
                           (rfq["request_for_quotation"], doc["id"]))
-            else:
-                purchase_call(user, "GET", meta["request_for_quotation"] + "?" + urlencode({"recipient": doc["recipient"]}))
             c.execute("UPDATE outbound_document SET status='pending', attempt_count=attempt_count+1 WHERE document_id=?", (doc["id"],))
             files = attachments(c, doc)
-    if send:
         status, error = smtp_send(doc, files)
     elif status in ("pending", "unknown"):
         if not acknowledged(doc):

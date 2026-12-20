@@ -47,11 +47,13 @@ CREATE TABLE rfq_bidder (
   UNIQUE(company_id, plant_code, mail_ref)
 ) STRICT;
 
+-- 내부 발송 건마다 SAP RFQ 입찰사 매핑을 만든다.
 CREATE TRIGGER create_rfq_bidder AFTER INSERT ON purchase_order BEGIN
   INSERT INTO rfq_bidder(order_id, company_id, plant_code)
   VALUES (NEW.id, NEW.company_id, NEW.plant_code);
 END;
 
+-- 최초 발송 감사 시각을 RFQ 발행일로 보존한다.
 CREATE TRIGGER publish_rfq_bidder AFTER INSERT ON audit_event
 WHEN NEW.entity='purchase_order' AND NEW.after_state='sent' BEGIN
   UPDATE rfq_bidder SET published_at=COALESCE(published_at, NEW.happened_at)
@@ -91,6 +93,7 @@ CREATE TABLE goods_receipt (
   FOREIGN KEY(company_id, order_id, line_no) REFERENCES purchase_order_line(company_id, order_id, line_no)
 ) STRICT;
 
+-- 직원 직접 낙찰 시 기존 선정이 없으면 발주 품목 수량을 선정으로 기록한다.
 CREATE TRIGGER record_staff_selection BEFORE INSERT ON award
 WHEN NOT EXISTS (SELECT 1 FROM quotation_selection WHERE order_id=NEW.order_id) BEGIN
   INSERT INTO quotation_selection VALUES (NEW.order_id, NEW.offer_id, '');

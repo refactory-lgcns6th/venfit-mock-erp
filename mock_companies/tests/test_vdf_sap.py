@@ -3,7 +3,9 @@ import sqlite3
 import unittest
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import date
+from threading import Barrier, local
 from urllib.parse import urlencode
 from unittest.mock import patch
 
@@ -178,6 +180,105 @@ class SapPurchaseTest(unittest.TestCase):
         self.assertEqual([r[0] for r in responses], [200, 201])
         self.assertEqual(responses[0][1], responses[1][1])
 
+    def test_staff_award_cannot_exceed_other_suppliers_open_selection(self):
+        for external_qty, staff_qty, expected in ((10, 10, 409), (6, 4, 200)):
+            with self.subTest(external_qty=external_qty, staff_qty=staff_qty):
+                pr = self.create_pr(f"sap-split-pr-{external_qty}")
+                rfq = self.sent_rfq(pr, f"sap-split-mail-{external_qty}")
+                status, quote = self.api("POST", QUOTE, self.quote(pr, rfq, f"sap-split-quote-{external_qty}"))
+                self.assertEqual(status, 201, quote)
+                award = {"ExternalReference": f"sap-split-award-{external_qty}", "ApprovalReference": "split",
+                         "SupplierQuotation": quote["SupplierQuotation"], "Revision": 1, "Note": "선정",
+                         "Items": [{"SupplierQuotationItem": "00001", "PurchaseRequisition": pr,
+                                    "PurchaseRequisitionItem": "00001", "AwardedQuantity": str(external_qty)}]}
+                self.assertEqual(self.api("POST", AWARD, award, If_Match='"rev-1"')[0], 200)
+                staff = Client(self.staff.base, {"X-Erp-User": "C01/IC/park"})
+                status, made = staff("POST", f"/purchase/purchase-requests/PR-{int(pr)}/rfqs",
+                                     {"suppliers": [{"supplier": "V02"}], "line_nos": [1]})
+                self.assertEqual(status, 201, made)
+                order = made["documents"][0]["order_id"]
+                path = f"/purchase/purchase-orders/{order}"
+                status, offer = staff("POST", path + "/offers",
+                                      {"external_number": "SPLIT", "valid_till": later(30),
+                                       "lines": [{"order_line": 1, "offered_qty": staff_qty,
+                                                  "unit_minor": 100, "delivery_on": later(10)}]})
+                self.assertEqual(status, 201, offer)
+                status, result = staff("POST", path + "/award", {"offer_id": offer["offer_id"]})
+                self.assertEqual(status, expected, result)
+                if expected == 200:
+                    self.assertEqual(result["lines"][0]["qty_milli"], 4000)
+                    own_order = f"/purchase/purchase-orders/{int(rfq)}/award"
+                    self.assertEqual(staff("POST", own_order, {"offer_id": int(quote["SnapshotKey"])})[0], 200)
+                else:
+                    self.assertEqual(result["error"]["remaining"], 0)
+
+    def test_quote_currency_precision_is_a_format_error_without_receipt(self):
+        pr = self.create_pr("sap-currency-pr")
+        rfq = self.sent_rfq(pr, "sap-currency-mail")
+        draft = self.quote(pr, rfq, "sap-currency-precision")
+        for currency, field, value in (("USD", "NetPriceAmount", "12.345"), ("USD", "NetPriceAmount", "12.340"),
+                                       ("KRW", "QuotedTotalAmount", "1000.5")):
+            with self.subTest(currency=currency, field=field):
+                quote = {**draft, "Currency": currency, "Items": [{**draft["Items"][0], field: value}]}
+                status, error = self.api("POST", QUOTE, quote)
+                self.assertEqual((status, error["error"]["code"]), (400, "INVALID_REQUEST"))
+                receipt_path = filtered(MOCK + "/A_IntegrationDocument", ExternalReference=draft["ExternalReference"])
+                self.assertEqual(self.api("GET", receipt_path)[0], 404)
+        self.assertEqual(self.api("POST", QUOTE, draft)[0], 201)
+
+    def test_staff_mail_cannot_be_approved_through_external_api(self):
+        pr = self.create_pr("sap-staff-mail-pr")
+        staff = Client(self.staff.base, {"X-Erp-User": "C01/IC/park"})
+        st, made = staff("POST", f"/purchase/purchase-requests/PR-{int(pr)}/rfqs", {"suppliers": [{"supplier": "V01"}]})
+        self.assertEqual(st, 201, made)
+        st, doc = staff("POST", "/mail/documents", {"order_id": made["documents"][0]["order_id"]})
+        self.assertEqual(st, 201, doc)
+        path = f"/mail/documents/{doc['id']}"
+        approval = {"approval_key": "staff-mail-key", "revision": 1}
+        self.assertEqual(self.api("POST", "/api" + path + "/approve", approval)[0], 409)
+        self.assertEqual(staff("GET", path)[1]["state"], "draft")
+        self.assertEqual(staff("POST", path + "/approve", approval)[0], 200)
+
+    def test_purchase_checks_do_not_lock_mail_and_concurrent_dispatch_sends_once(self):
+        from vdf.mail import sap_outbound
+
+        pr = self.create_pr("sap-mail-concurrent-pr")
+        approval = {"approval_key": "sap-mail-concurrent", "revision": 1}
+        purchase_call = sap_outbound.purchase_call
+        write = sap_outbound.store.write
+        preparing = Barrier(2, timeout=5)
+        transaction = local()
+
+        @contextmanager
+        def track_write():
+            with write() as c:
+                transaction.active = True
+                try:
+                    yield c
+                finally:
+                    transaction.active = False
+
+        def check(user, method, path, data=None):
+            self.assertFalse(getattr(transaction, "active", False), path)
+            if path == "prepare":
+                preparing.wait()
+            return purchase_call(user, method, path, data)
+
+        with (
+            patch.object(sap_outbound.store, "write", track_write),
+            patch.object(sap_outbound, "purchase_call", side_effect=check),
+            patch.object(sap_outbound, "smtp_send", return_value=("accepted", None)) as send,
+        ):
+            st, doc = self.api("POST", "/api/mail/documents", self.draft(pr, "sap-mail-concurrent"))
+            self.assertEqual(st, 201, doc)
+            path = f"/api/mail/documents/{doc['id']}"
+            self.assertEqual(self.api("POST", path + "/approve", approval)[0], 200)
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                responses = list(pool.map(lambda _: self.api("POST", path + "/dispatch", approval), (1, 2)))
+            self.assertTrue(all(status in (200, 202) for status, _ in responses), responses)
+            send.assert_called_once()
+        self.assertEqual(self.api("GET", path)[1]["attempt_count"], 1)
+
     def test_mail_only_publishes_after_confirmed_delivery(self):
         pr = self.create_pr("sap-mail-pr")
         draft = self.draft(pr, "sap-mail-ref", attachments=[{"filename": "spec.txt", "mime_type": "text/plain", "content_base64": "MTIz"}])
@@ -232,6 +333,9 @@ class SapPurchaseTest(unittest.TestCase):
         self.assertEqual((st, result["d"]), (200, items[0]))
         for malformed in ({**body, "to_PurchaseReqnItem": ["x"]},
                           {**body, "to_PurchaseReqnItem": [{**body["to_PurchaseReqnItem"][0], "DeliveryDate": []}]},
+                          {**body, "PurReqnDescription": "가" * 41},
+                          {**body, "to_PurchaseReqnItem": [{**body["to_PurchaseReqnItem"][0], "PurchaseRequisitionItemText": "가" * 41}]},
+                          {**body, "to_PurchaseReqnItem": [{**body["to_PurchaseReqnItem"][0], "PurReqnItemExternalReference": "a" * 11}]},
                           {**body, "attachments": ["x"]}):
             self.assertEqual(self.api("POST", PR_HEADER, malformed)[0], 400)
         self.assertEqual(self.api("GET", PR_HEADER + "?$filter=Plant+eq+%27IC%27")[0], 400)
@@ -250,6 +354,10 @@ class SapPurchaseTest(unittest.TestCase):
         self.assertTrue(any(any(rec["IsReversal"] and rec["GoodsMovementType"] == "102" for rec in group) for group in receipts))
         self.assertTrue(any(not group for group in receipts))
         products = ODATA + "/API_PRODUCT_SRV"
+        st, data = self.api("GET", products + "/A_Product?$top=1")
+        self.assertEqual((st, len(data["d"]["results"])), (200, 1))
+        for invalid in ("0", "-1", "abc"):
+            self.assertEqual(self.api("GET", products + "/A_Product?$top=" + invalid)[0], 400)
         st, data = self.api("GET", products + "/A_Product('MAT-100102')")
         self.assertEqual((st, data["d"]), (200, {"Product": "MAT-100102", "BaseUnit": "EA"}))
         st, data = self.api("GET", filtered(products + "/A_ProductUnitsOfMeasure", Product="MAT-100102", AlternativeUnit="BOX"))
