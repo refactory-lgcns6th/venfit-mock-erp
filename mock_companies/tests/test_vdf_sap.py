@@ -216,7 +216,7 @@ class SapPurchaseTest(unittest.TestCase):
         pr = self.create_pr("sap-currency-pr")
         rfq = self.sent_rfq(pr, "sap-currency-mail")
         draft = self.quote(pr, rfq, "sap-currency-precision")
-        for currency, field, value in (("USD", "NetPriceAmount", "12.345"), ("USD", "NetPriceAmount", "12.340"),
+        for currency, field, value in (("USD", "NetPriceAmount", "12.345"), ("USD", "NetPriceAmount", "12.3401"),
                                        ("KRW", "QuotedTotalAmount", "1000.5")):
             with self.subTest(currency=currency, field=field):
                 quote = {**draft, "Currency": currency, "Items": [{**draft["Items"][0], field: value}]}
@@ -225,6 +225,8 @@ class SapPurchaseTest(unittest.TestCase):
                 receipt_path = filtered(MOCK + "/A_IntegrationDocument", ExternalReference=draft["ExternalReference"])
                 self.assertEqual(self.api("GET", receipt_path)[0], 404)
         self.assertEqual(self.api("POST", QUOTE, draft)[0], 201)
+        from vdf.purchase.sap import normalized_decimal
+        self.assertEqual((normalized_decimal("12.340", "x", 2), normalized_decimal("120000.00", "x", 0)), ("12.34", "120000"), "끝자리 0은 자릿수가 아니다")
 
     def test_staff_mail_cannot_be_approved_through_external_api(self):
         pr = self.create_pr("sap-staff-mail-pr")

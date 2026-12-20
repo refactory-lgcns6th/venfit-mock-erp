@@ -366,9 +366,9 @@ def normalized_decimal(value, field, places=None):
     if len(value) > 32 or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", value):
         raise HttpError(400, f"{field}은 십진 문자열이어야 합니다.")
     whole, _, fraction = value.partition(".")
+    fraction = fraction.rstrip("0")  # 12.340·120000.00 처럼 끝자리 0은 자릿수로 세지 않는다
     if places is not None and len(fraction) > places:
         raise HttpError(400, f"{field}의 통화 소수 자릿수를 초과했습니다.")
-    fraction = fraction.rstrip("0")
     return str(int(whole)) + ("." + fraction if fraction else "")
 
 
