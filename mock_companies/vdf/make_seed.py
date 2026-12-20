@@ -481,6 +481,24 @@ ATTACHMENTS = """INSERT INTO attachment(company_id,plant_code,owner,owner_id,lin
 """
 
 
+def receipt_seed():
+    """시연 입고 이력. 최초 라인은 부분 입고와 역분개를 함께 보여 준다."""
+    placed = {order[0] for order in B.po if order[10] == "purchase"}
+    lines = [line for line in B.pol if line[1] in placed and line[7] > 0 and line[10]]
+    receipts = []
+    for i, line in enumerate(lines[:12]):
+        company, order_id, line_no = line[:3]
+        qty, due = line[7], date.fromisoformat(line[10])
+        moves = [(qty, due, "101", 0)]
+        if i == 0 and qty > 1:
+            part = qty // 2
+            moves = [(part, due, "101", 0), (part, due + timedelta(days=1), "102", 1),
+                     (qty, due + timedelta(days=2), "101", 0)]
+        for n, (amount, posting_date, movement, reversal) in enumerate(moves, 1):
+            receipts.append((company, order_id, line_no, f"GR-{order_id}-{line_no}-{n}", posting_date.isoformat(), amount, movement, reversal))
+    return receipts
+
+
 def purchase_sql():
     att = ATTACHMENTS
     audit = [r for _, r in sorted(B.events, key=lambda e: e[0])]
@@ -497,6 +515,8 @@ def purchase_sql():
            insert("vendor_offer", ["company_id", "id", "order_id", "revision", "external_number", "valid_till", "currency", "payment_terms", "shipping_minor", "received_at"], B.off),
            insert("vendor_offer_line", ["company_id", "offer_id", "order_id", "order_line", "offered_milli", "unit_minor", "tax_bp", "delivery_on"], B.offl),
            insert("award", ["company_id", "order_id", "offer_id", "actor", "awarded_at"], B.award),
+           "-- 시연용 입고·역분개 자료. 과거 DB에 합성 입고를 이관하지 않는다.",
+           insert("goods_receipt", ["company_id", "order_id", "line_no", "reference_document", "posting_date", "qty_milli", "movement_type", "is_reversal"], receipt_seed()),
            insert("audit_event", ["company_id", "plant_code", "actor", "entity", "record_id", "before_state", "after_state", "reason", "happened_at"], audit)]
     return "\n".join(out)
 

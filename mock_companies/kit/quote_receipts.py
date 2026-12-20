@@ -125,3 +125,43 @@ def receive_quote(store, scope, request_no, data, save, view):
         c.execute("INSERT INTO integration_document(company,site,document_type,external_ref,request_no,vendor,content_hash,status,http_status,quote_id,error_json) "
                   "VALUES (?,?,'quote',?,?,?,?,?,?,?,?)", (*scope, ref, request_no, data["vendor"], digest, state, status, quote_id, error))
         return status, receipt_view(c, lookup(c, scope, ref), view)
+
+
+def lookup_document(c, scope, ref):
+    return one(c.execute("SELECT * FROM document_receipt WHERE company=? AND site=? "
+                         "AND communication_user=? AND external_ref=?", (*scope, reference(ref))))
+
+
+def receive_document(store, scope, operation, data, match, save):
+    """Store the immutable confirmation alongside the document mutation."""
+    ref = data["ExternalReference"]
+    digest = fingerprint([operation, data, match])
+    with store.write() as c:
+        if existing := lookup_document(c, scope, ref):
+            if existing["content_hash"] != digest:
+                raise HttpError(409, "같은 외부 참조에 다른 내용이 접수되었습니다.", code="EXTERNAL_REFERENCE_CONFLICT")
+            return (200 if existing["http_status"] == 201 else existing["http_status"],
+                    json.loads(existing["response"]))
+        c.execute("SAVEPOINT document")
+        body = {"SupplierQuotation": None, "Revision": None, "SnapshotKey": None, "Items": []}
+        try:
+            status, body = save(c)
+        except HttpError as exc:
+            if exc.status != 422:
+                raise
+            c.execute("ROLLBACK TO document")
+            status, code, message = 422, exc.extra["code"], exc.message
+        else:
+            code, message = "ACCEPTED", "문서가 접수되었습니다."
+        c.execute("RELEASE document")
+        timestamp = c.execute("SELECT strftime('%Y-%m-%dT%H:%M:%SZ','now')").fetchone()[0]
+        receipt = {**body, "ExternalReference": ref, "Operation": operation,
+                   "Status": "rejected" if status == 422 else "accepted", "ReceivedAt": timestamp,
+                   "LogMessage": [{"LogMessageClass": "VDF", "LogMessageCode": code,
+                                   "LogMessageSeverityCode": "E" if status == 422 else "S", "LogMessageText": message}]}
+        response = receipt
+        if status == 422:
+            response = {"error": {"code": code, "message": message, "details": {"receipt": receipt}}}
+        c.execute("INSERT INTO document_receipt VALUES (?,?,?,?,?,?,?)",
+                  (*scope, ref, digest, status, json.dumps(response, ensure_ascii=False)))
+        return status, response

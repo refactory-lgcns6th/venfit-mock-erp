@@ -1,4 +1,4 @@
-"""양사 외부 견적 등록과 접수 결과를 게이트웨이로 검증한다."""
+"""도담 외부 견적 등록과 접수 결과를 게이트웨이로 검증한다."""
 
 import sqlite3
 import unittest
@@ -13,24 +13,9 @@ class QuoteReceiptsTest(unittest.TestCase):
     def setUpClass(cls):
         env = start()
         cls.data = env["data"]
-        cls.vdf_headers = {"X-Api-Key": "vdf-demo-key", "X-Erp-User": "C01/IC/park"}
         cls.dodam_headers = {"Authorization": "Bearer dodam-demo-token", "X-Emp-No": "E2001"}
-        cls.vdf = Client(env["vdf"], cls.vdf_headers)
         cls.dodam = Client(env["dodam"], cls.dodam_headers)
-        cls.vdf_staff = Client(env["vdf_web"], {})
         cls.dodam_staff = Client(env["dodam_web"], {})
-
-        status, pr = cls.vdf("POST", "/purchase/purchase-requests",
-                             {"need_by": later(), "reason": "견적 접수 시험", "lines": [
-                                 {"item_code": "MAT-100101", "qty": 10}, {"item_code": "MAT-100102", "qty": 20}]},
-                             X_Erp_User="C01/IC/kim")
-        if status != 201:
-            raise AssertionError(pr)
-        cls.vdf_pr = f"/purchase/purchase-requests/{pr['request_key']}"
-        for action, user in (("review", "jung"), ("approve", "choi")):
-            status, result = cls.vdf_staff("POST", f"{cls.vdf_pr}/{action}", {}, X_Erp_User=f"C01/IC/{user}")
-            if status != 200:
-                raise AssertionError(result)
 
         status, req = cls.dodam("POST", "/purchase/sites/IC/approval-requests",
                                 {"reason": "견적 접수 시험", "submit": True, "lines": [
@@ -43,7 +28,6 @@ class QuoteReceiptsTest(unittest.TestCase):
             raise AssertionError(result)
 
     def companies(self):
-        yield "vdf", self.vdf, self.vdf_pr, "/purchase/integration-documents/quote", {"supplier": "V01"}, "unit_minor"
         yield "dodam", self.dodam, self.dodam_req, "/purchase/sites/IC/integration-documents/quote", {"vendor_code": "V100"}, "unit_price_minor"
 
     def body(self, ref, vendor, **extra):
@@ -54,19 +38,13 @@ class QuoteReceiptsTest(unittest.TestCase):
 
     def counts(self, company):
         with closing(sqlite3.connect(self.data / f"{company}.purchase.sqlite3")) as db:
-            if company == "vdf":
-                tables = ("vendor_offer", "rfq", "purchase_order WHERE state='purchase'")
-            else:
-                tables = ("rfq_response", "rfq", "purchase_order WHERE order_state='issued'")
+            tables = ("rfq_response", "rfq", "purchase_order WHERE order_state='issued'")
             return tuple(db.execute(f"SELECT count(*) FROM {table}").fetchone()[0] for table in tables)
 
     def test_accept_recover_and_replay(self):
         for company, api, request, results, vendor, unit in self.companies():
             with self.subTest(company=company):
                 initial = self.counts(company)
-                if company == "vdf":
-                    with closing(sqlite3.connect(self.data / "vdf.mail.sqlite3")) as db:
-                        mail_before = db.execute("SELECT count(*) FROM mail_attempt").fetchone()[0]
                 body = self.body("test-first", vendor, currency="USD")
                 status, _ = api("POST", request + "/quotes", body)  # 호출자가 등록 응답 본문을 잃은 경우
                 self.assertEqual(status, 201, api("GET", results + "/test-first"))
@@ -86,10 +64,6 @@ class QuoteReceiptsTest(unittest.TestCase):
                 self.assertEqual(api("POST", request + "/quotes", {**body, "currency": "KRW"})[1]["error"]["code"],
                                  "EXTERNAL_REF_CONFLICT")
                 self.assertEqual(self.counts(company), (initial[0] + 1, initial[1] + 1, initial[2]))
-                if company == "vdf":
-                    with closing(sqlite3.connect(self.data / "vdf.mail.sqlite3")) as db:
-                        self.assertEqual(db.execute("SELECT count(*) FROM mail_attempt").fetchone()[0], mail_before)
-
     def test_vendor_results_and_atomic_rejection(self):
         for company, api, request, results, vendor, _ in self.companies():
             with self.subTest(company=company):
@@ -145,15 +119,6 @@ class QuoteReceiptsTest(unittest.TestCase):
                 self.assertEqual(self.counts(company), (initial[0] + 1, initial[1] + 1, initial[2]))
 
     def test_request_state_is_checked_and_rejection_is_queryable(self):
-        status, pr = self.vdf("POST", "/purchase/purchase-requests", {
-            "need_by": later(), "reason": "미승인 접수 시험", "lines": [{"item_code": "MAT-100101", "qty": 10}]
-        }, X_Erp_User="C01/IC/kim")
-        self.assertEqual(status, 201, pr)
-        st, rejected = self.vdf("POST", f"/purchase/purchase-requests/{pr['request_key']}/quotes",
-                                self.body("test-vdf-unapproved", {"supplier": "V01"}))
-        self.assertEqual((st, rejected["error"]["code"]), (422, "REQUEST_NOT_APPROVED"))
-        self.assertEqual(self.vdf("GET", "/purchase/integration-documents/quote/test-vdf-unapproved"), (200, rejected))
-
         status, req = self.dodam("POST", "/purchase/sites/IC/approval-requests", {
             "reason": "종결 접수 시험", "submit": True, "lines": [{"item_code": "SV-50", "qty": 10}]
         }, X_Emp_No="E1001")
@@ -169,9 +134,5 @@ class QuoteReceiptsTest(unittest.TestCase):
         for company, api, request, results, vendor, _ in self.companies():
             with self.subTest(company=company):
                 self.assertEqual(api("POST", request + "/quotes", self.body("test-scope", vendor))[0], 201)
-                if company == "vdf":
-                    self.assertEqual(api("GET", results + "/test-scope", X_Erp_User="C01/PT/lee")[0], 404)
-                    self.assertEqual(api("GET", results + "/test-scope", X_Erp_User="C01/IC/kim")[0], 403)
-                else:
-                    self.assertEqual(api("GET", results + "/test-scope", X_Emp_No="E9001")[0], 403)
-                    self.assertEqual(api("GET", results.replace("/IC/", "/AS/") + "/test-scope", X_Emp_No="E9001")[0], 404)
+                self.assertEqual(api("GET", results + "/test-scope", X_Emp_No="E9001")[0], 403)
+                self.assertEqual(api("GET", results.replace("/IC/", "/AS/") + "/test-scope", X_Emp_No="E9001")[0], 404)

@@ -12,17 +12,18 @@ class VdfFlowTest(unittest.TestCase):
     def setUpClass(cls):
         env = start()
         cls.raw = Client(env["vdf"], {"X-Api-Key": "vdf-demo-key"})
+        cls.sap = Client(env["vdf"].removesuffix("/api"), {"X-Api-Key": "vdf-demo-key"})
         cls.web = Client(env["vdf_web"], {})
 
     def vf(self, who, m, p, b=None): return self.raw(m, p, b, X_Erp_User=who)
-    def kim(self, *a): return self.vf("C01/IC/kim", *a)
+    def kim(self, m, p, b=None): return self.web(m, p, b, X_Erp_User="C01/IC/kim")
     def vf_park(self, *a): return self.vf("C01/IC/park", *a)
     def park(self, m, p, b=None): return self.web(m, p, b, X_Erp_User="C01/IC/park")
     def choi(self, m, p, b=None): return self.web(m, p, b, X_Erp_User="C01/IC/choi")
     def jung(self, m, p, b=None): return self.web(m, p, b, X_Erp_User="C01/IC/jung")  # 설비팀 팀장(1차 승인)
 
     def lines(self):
-        st, pr = self.vf_park("GET", "/purchase/purchase-requests/PR-1042")
+        st, pr = self.park("GET", "/purchase/purchase-requests/PR-1042")
         self.assertEqual(st, 200, pr)
         return {ln["item_code"]: ln for ln in pr["lines"]}, pr
 
@@ -36,7 +37,7 @@ class VdfFlowTest(unittest.TestCase):
 
     def test_2_scope(self):
         for who in ("C01/PT/lee", "C02/IC/han"):
-            st, _ = self.raw("GET", "/purchase/purchase-requests/PR-1042", X_Erp_User=who)
+            st, _ = self.sap("GET", "/sap/opu/odata/sap/API_PURCHASEREQ_PROCESS_SRV/A_PurchaseRequisitionHeader('0000001042')", X_Erp_User=who)
             self.assertEqual(st, 404, who)
         st, _ = self.raw("GET", "/purchase/purchase-requests/PR-1042", X_Erp_User="C01/IC/park", X_Api_Key="wrong")
         self.assertEqual(st, 401)
@@ -64,7 +65,7 @@ class VdfFlowTest(unittest.TestCase):
         v01, v02 = docs["V01"]["order_id"], docs["V02"]["order_id"]
 
         # 메일 초안 → 수정 → 낡은 버전 승인 거절 → 승인 → 실패 → 재시도 성공 → 문서 sent
-        st, mail = self.vf_park("POST", "/mail/documents", {"order_id": v01})
+        st, mail = self.park("POST", "/mail/documents", {"order_id": v01})
         self.assertEqual(st, 201, mail)
         self.assertIn("sales@hangyeol.example", mail["recipient"])
         st, mail2 = self.park("PUT", f"/mail/documents/{mail['id']}", {"body": mail["body"] + "\n급건입니다."})
@@ -88,14 +89,6 @@ class VdfFlowTest(unittest.TestCase):
             return o["offer_id"]
         o1, o2 = offer(v01, 120000), offer(v02, 115000)
 
-        # 추천 견적 2건 전송 → 발주 0건
-        body = {"request_key": "PR-1042", "approval_key": "h-1", "selection_reason": "V01 납기 충족, V02 단가 우위", "offer_ids": [o1, o2]}
-        st, h = self.vf_park("POST", "/purchase/quote-handoffs", body)
-        self.assertEqual((st, [x["rank"] for x in h["offers"]]), (201, [1, 2]))
-        st, again = self.vf_park("POST", "/purchase/quote-handoffs", body)
-        self.assertEqual((st, again["replay"]), (200, True), "같은 승인 키는 처음 결과")
-        self.assertEqual(self.vf_park("POST", "/purchase/quote-handoffs", {**body, "offer_ids": [o2]})[0], 409)
-        self.assertEqual(self.vf_park("POST", "/purchase/quote-handoffs", {**body, "approval_key": "h-x", "offer_ids": f"{o1}"})[0], 400, "배열이 아니면 거절")
         lines, pr = self.lines()
         self.assertEqual(sum(ln["ordered"] for ln in lines.values()), 0)
         self.assertFalse([d for d in pr["documents"] if d["state"] == "purchase"])
@@ -147,13 +140,13 @@ class VdfFlowTest(unittest.TestCase):
         self.assertEqual([ln["unit_minor"] for ln in po["lines"]], [120000, 3000], "V01 단가표")
         self.assertEqual(po["total"]["gross_minor"], 297000)
         self.assertTrue(po["confirmed_at"])
-        self.assertEqual(sum(ln["remaining"] for ln in self.vf_park("GET", f"/purchase/purchase-requests/{key}")[1]["lines"]), 0)
-        self.assertIn(oid, [h["order_id"] for h in self.vf_park("GET", "/purchase/purchase-history?supplier=V01")[1]])
+        self.assertEqual(sum(ln["remaining"] for ln in self.park("GET", f"/purchase/purchase-requests/{key}")[1]["lines"]), 0)
+        self.assertIn(oid, [h["order_id"] for h in self.park("GET", "/purchase/purchase-history?supplier=V01")[1]])
 
         # 견적요청 메일은 닫히고, 발주서 메일은 확정된 문서에만 쓸 수 있다 (Ven:Fit은 못 쓴다)
         eventually(lambda: self.park("GET", f"/mail/documents/{rfq_mail['id']}")[1]["state"] == "closed")
         self.assertEqual(self.park("POST", "/mail/documents", {"order_id": oid})[0], 409)
-        self.assertEqual(self.vf_park("POST", "/mail/documents", {"order_id": oid, "template": "PO"})[0], 403)
+        self.assertEqual(self.vf_park("POST", "/mail/documents", {"kind": "PO", "external_ref": "po-denied"})[0], 403)
         st, po_mail = self.park("POST", "/mail/documents", {"order_id": oid, "template": "PO"})
         self.assertEqual(st, 201, po_mail)
         self.assertIn("MAT-100101 2EA × 120,000원", po_mail["body"])
@@ -176,72 +169,6 @@ class VdfFlowTest(unittest.TestCase):
         self.assertEqual(st, 409, err)
         self.assertIn("회신 견적", err["error"]["message"])
 
-    def test_4_create_request_and_history(self):
-        st, pr = self.kim("POST", "/purchase/purchase-requests", {"need_by": later(), "reason": "예비품", "lines": [{"item_code": "MAT-100102", "qty": 5}]})
-        self.assertEqual((st, pr["lines"][0]["requested"]), (201, 5))
-        self.assertEqual(self.kim("POST", "/purchase/purchase-requests", {"need_by": later(), "reason": "x", "lines": [{"item_code": "NOPE", "qty": 1}]})[0], 400)
-        st, prices = self.vf_park("GET", "/master/prices?item=MAT-100101&on=2026-12-07")
-        self.assertEqual([p["supplier"] for p in prices], ["V02", "V01"])
-
-    def test_6_pr_external_id(self):
-        """응답을 못 받은 Ven:Fit 이 같은 external_id 로 다시 보내도 PR 은 하나만 생긴다."""
-        body = {"need_by": later(), "reason": "외부 키", "external_id": "vf-pr-1", "lines": [{"item_code": "MAT-100102", "qty": 1}]}
-        st, pr = self.kim("POST", "/purchase/purchase-requests", body)
-        self.assertEqual(st, 201, pr)
-        st, err = self.kim("POST", "/purchase/purchase-requests", body)
-        self.assertEqual((st, err["error"]["request_key"]), (409, pr["request_key"]), "재전송은 새 PR 없이 처음 번호")
-        st, found = self.vf_park("GET", "/purchase/purchase-requests?external_id=vf-pr-1")
-        self.assertEqual((st, [p["request_key"] for p in found]), (200, [pr["request_key"]]), "응답을 못 받으면 요청 키로 먼저 찾는다(E.6)")
-        self.assertEqual(self.vf_park("GET", "/purchase/purchase-requests?external_id=vf-none")[1], [], "없으면 빈 목록 → 그때만 다시 등록")
-        body.pop("external_id")
-        a, b = (self.kim("POST", "/purchase/purchase-requests", body)[1]["request_key"] for _ in range(2))
-        self.assertNotEqual(a, b, "키 없이 보내면 예전처럼 따로 등록")
-
-    def test_7_handoff_content(self):
-        """Ven:Fit 이 받은 견적 내용을 보내면 ERP 에 견적요청서·회신 견적이 생기고, 직원이 그 견적으로 발주한다."""
-        st, pr = self.kim("POST", "/purchase/purchase-requests", {"need_by": later(), "reason": "벤핏 견적",
-                                                                  "lines": [{"item_code": "MAT-100101", "qty": 4}, {"item_code": "MAT-100102", "qty": 8}]})
-        key = pr["request_key"]
-        self.jung("POST", f"/purchase/purchase-requests/{key}/review", {}); self.choi("POST", f"/purchase/purchase-requests/{key}/approve", {})
-
-        def quote(supplier, price):
-            return {"supplier": supplier, "external_number": f"VF-{supplier}", "valid_till": "2026-12-31",
-                    "lines": [{"request_line": 1, "offered_qty": 4, "unit_minor": price, "tax_bp": 1000, "delivery_on": "2026-12-16"}]}
-        body = {"request_key": key, "approval_key": f"vf-{key}", "selection_reason": "V02 단가 우위", "offers": [quote("V02", 110000), quote("V01", 120000)]}
-        st, h = self.vf_park("POST", "/purchase/quote-handoffs", body)
-        self.assertEqual(st, 201, h)
-        self.assertEqual([(o["rank"], o["supplier"], o["lines"][0]["unit_minor"], o["request_key"]) for o in h["offers"]],
-                         [(1, "V02", 110000, key), (2, "V01", 120000, key)])
-        self.assertRegex(h["receipt_no"], r"^QH-\d{8}-\d{3}$", "ERP 가 매긴 접수번호(FR-15)")
-        again = self.vf_park("POST", "/purchase/quote-handoffs", body)[1]
-        self.assertEqual((again["replay"], again["receipt_no"]), (True, h["receipt_no"]), "같은 내용은 처음 결과와 같은 접수번호")
-        self.assertEqual(self.vf_park("POST", "/purchase/quote-handoffs", {**body, "offers": [quote("V02", 100000), quote("V01", 120000)]})[0], 409, "같은 키, 다른 단가")
-        st, listed = self.vf_park("GET", f"/purchase/quote-handoffs?request_key={key}")
-        self.assertEqual((st, [x["receipt_no"] for x in listed]), (200, [h["receipt_no"]]), "보낸 추천 견적 조회에도 접수번호")
-        for b, why in (({**body, "approval_key": "vf-both", "offer_ids": [1]}, "offer_ids 와 offers 를 같이"),
-                       ({**body, "approval_key": "vf-v99", "offers": [quote("V99", 1)]}, "ERP 에 없는 공급사")):
-            self.assertEqual(self.vf_park("POST", "/purchase/quote-handoffs", b)[0], 400, why)
-
-        # 직원 화면: 견적 비교에 두 곳이 보이고, 1순위 견적으로 바로 발주 → 잔량이 준다
-        self.assertEqual(sorted(o["supplier"] for o in self.park("GET", f"/purchase/purchase-requests/{key}/offers")[1]["offers"]), ["V01", "V02"])
-        top = h["offers"][0]
-        st, po = self.park("POST", f"/purchase/purchase-orders/{top['order_id']}/award", {"offer_id": top["offer_id"]})
-        self.assertEqual((st, po["total"]["net_minor"]), (200, 440000), po)
-        lines = {ln["line_no"]: ln for ln in self.vf_park("GET", f"/purchase/purchase-requests/{key}")[1]["lines"]}
-        self.assertEqual((lines[1]["remaining"], lines[2]["remaining"]), (0, 8))
-
-    def test_8_venfit_reads(self):
-        """Ven:Fit 이 PR 등록 전·업체 추천 때 읽는 기준정보와 거래 실적(수행계획서 v1.0 §3.4)."""
-        st, items = self.vf_park("GET", "/master/items?q=MAT-100102")
-        self.assertEqual((st, [(i["code"], i["pack_uom_code"], i["pack_qty_milli"]) for i in items]), (200, [("MAT-100102", "BOX", 10000)]), "1 BOX = 10 EA")
-        self.assertIsNone(self.vf_park("GET", "/master/items?q=MAT-100101")[1][0]["pack_uom_code"], "포장 정보가 없으면 낱개")
-        self.assertEqual(self.vf_park("GET", "/master/me")[1]["role"], "buyer")
-        sups = {s["code"]: s for s in self.vf_park("GET", "/master/suppliers")[1]}
-        self.assertEqual((sups["V01"]["active"], sups["V01"]["contacts"][0]["code"]), (1, "S1"))
-        st, hist = self.vf_park("GET", "/purchase/purchase-history?item=MAT-100142")
-        self.assertIn(("V12", 6, 98000, "2026-11-25"), [(r["supplier"], r["qty"], r["unit_minor"], r["delivery_on"]) for r in hist], "시연 데이터의 지난 확정 발주")
-
-
     def test_9_inbox(self):
         st, inbox = self.park("GET", "/mail/inbox")
         self.assertEqual(st, 200, inbox)
@@ -257,7 +184,6 @@ class VdfFlowTest(unittest.TestCase):
         self.assertTrue(m["read_at"])
         self.assertEqual(self.park("POST", f"/mail/inbox/{unread['id']}/read", {})[1]["read_at"], m["read_at"], "처음 읽은 시각 유지")
         self.assertEqual(self.web("GET", f"/mail/inbox/{unread['id']}", X_Erp_User="C01/PT/lee")[0], 404, "다른 사업장 메일은 안 보인다")
-        self.assertEqual(self.vf_park("GET", "/mail/inbox")[0], 404, "Ven:Fit 대응표 밖 경로")
         st, sent = self.park("GET", "/mail/documents")
         self.assertEqual(st, 200, sent)
         original = next(m for m in sent if m["id"] == quote["reply_to"])

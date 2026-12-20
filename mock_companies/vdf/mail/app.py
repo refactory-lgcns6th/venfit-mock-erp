@@ -28,7 +28,8 @@ def on_order_closed(c, event):
 
 
 app.on_startup(lambda: consume(store, "vdf-mail", ["vdf.purchase.events"],
-                               {"PurchaseOrderAwarded": on_order_closed, "PurchaseOrderConfirmed": on_order_closed, "PurchaseOrderCancelled": on_order_closed}))
+                               {"PurchaseOrderAwarded": on_order_closed, "PurchaseOrderConfirmed": on_order_closed,
+                                "PurchaseOrderCancelled": on_order_closed, "SupplierQuotationAwarded": on_order_closed}))
 
 
 def require_open(d: dict):
@@ -135,6 +136,8 @@ def revise(req):
     data = req.json
     with store.write() as c:
         d = load_doc(c, user, req.params["doc_id"])
+        if c.execute("SELECT 1 FROM outbound_document WHERE document_id=?", (d["id"],)).fetchone():
+            raise HttpError(409, "연계 메일 수정은 새 외부 참조로 초안을 등록해 주세요.")
         require_open(d)
         if d["state"] != "draft":
             raise HttpError(409, "발송 승인된 메일은 고칠 수 없습니다. 새 초안을 만드세요.")
@@ -180,6 +183,8 @@ def dispatch(req):
     first_success = False
     with store.write() as c:
         d = load_doc(c, user, req.params["doc_id"])
+        if c.execute("SELECT 1 FROM outbound_document WHERE document_id=?", (d["id"],)).fetchone():
+            raise HttpError(409, "연계 메일은 승인 키와 판을 지정해 발송해 주세요.")
         require_open(d)
         dels = rows(c.execute("SELECT * FROM mail_delivery WHERE company_id=? AND message_id=?", (user.company, d["id"])))
         if not dels:
@@ -236,3 +241,6 @@ def read_inbound(req):
         m = load_inbound(c, user, req.params["mail_id"])
         c.execute("UPDATE mail_inbound SET read_at=CURRENT_TIMESTAMP WHERE id=? AND read_at IS NULL", (m["id"],))
         return load_inbound(c, user, req.params["mail_id"])
+
+
+from vdf.mail import sap_outbound

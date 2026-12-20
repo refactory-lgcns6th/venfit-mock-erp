@@ -90,16 +90,20 @@ class VdfMasterTest(unittest.TestCase):
         for m, p in (("PUT", "/master/admin/items"), ("GET", "/master/admin/items"), ("GET", "/master/accounts")):
             self.assertEqual(self.api(m, p, {} if m == "PUT" else None, X_Erp_User="C01/HQ/admin")[0], 404, f"게이트웨이 밖: {m} {p}")
 
-        # 새로 등록한 사람·품목으로 업무가 돈다 (요청 등록은 Ven:Fit 외부 API로)
-        st, pr = self.api("POST", "/purchase/purchase-requests", {"need_by": later(), "reason": "펌프 교체", "lines": [{"item_code": "PUMP-50", "qty": 1}]},
-                          X_Erp_User="C01/GS/jung")
-        self.assertEqual(st, 201, pr)
-        key = pr["request_key"]
-        self.assertEqual(self.web("POST", f"/purchase/purchase-requests/{key}/review", {}, X_Erp_User="C01/GS/ko")[0], 200, "1차 승인: 보전팀 팀장")
+        # 외부 SAP형 등록에서 새 사람·품목을 사용한다.
+        from tests.test_vdf_sap import ODATA, PR_HEADER, pr_body, filtered
+
+        status, response = Client(self.api.base.removesuffix("/api"), self.api.headers)(
+            "POST", PR_HEADER, pr_body("gs-pump", materials=(("PUMP-50", "SET"),)), X_Erp_User="C01/GS/jung")
+        self.assertEqual(status, 201, response)
+        key = f"PR-{int(response['d']['PurchaseRequisition'])}"
+        self.assertEqual(self.web("POST", f"/purchase/purchase-requests/{key}/review", {}, X_Erp_User="C01/GS/ko")[0], 200)
         st, pr = self.web("POST", f"/purchase/purchase-requests/{key}/approve", {}, X_Erp_User="C01/GS/oh")
         self.assertEqual((st, pr["status"]["code"], pr["lines"][0]["uom_label"]), (200, "30", "세트"))
-        st, prices = self.api("GET", "/master/prices?item=PUMP-50", X_Erp_User="C01/GS/yoon")
-        self.assertEqual([p["supplier"] for p in prices], ["V09"])
+        api = Client(self.api.base.removesuffix("/api"), self.api.headers)
+        st, prices = api("GET", filtered(ODATA + "/API_INFORECORD_PROCESS_SRV/A_PurchasingInfoRecord", Material="PUMP-50"),
+                         X_Erp_User="C01/GS/yoon")
+        self.assertEqual((st, [p["Supplier"] for p in prices["d"]["results"]]), (200, ["V09"]))
 
 
 class DodamMasterTest(unittest.TestCase):
