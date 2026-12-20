@@ -644,8 +644,9 @@ def selection_lines(c, cond: str, args) -> list[dict]:
         f"WHERE s.company_code=? AND s.site_code=? AND {cond} ORDER BY s.request_line", (COMPANY, *args)))
 
 
-def selection_input(data: dict) -> dict:
-    """형식 검사(400, 접수 기록 없음). 행은 품의 행 순서로 정렬해 같은 내용이면 같은 지문이 되게 한다."""
+def selection_input(data: dict, external: bool = True) -> dict:
+    """형식 검사(400, 접수 기록 없음). 근거 견적행은 외부 연동이면 견적 외부 참조, 직원 확정이면 견적 응답 품목행(quote_response·quote_line).
+    행은 품의 행 순서로 정렬해 같은 내용이면 같은 지문이 되게 한다."""
     vendor, lines = data.get("vendor_code"), objs(data, "lines")
     if not isinstance(vendor, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", vendor):
         raise HttpError(400, "vendor_code 값이 올바르지 않습니다.")
@@ -658,10 +659,17 @@ def selection_input(data: dict) -> dict:
             raise HttpError(400, "request_line 값이 올바르지 않습니다.")
         if not isinstance(reason, str) or not reason.strip():
             raise HttpError(400, f"{n}번 품목행의 선정 사유(reason)가 필요합니다.")
-        out.append({"request_line": n, "quote_external_ref": reference(ln.get("quote_external_ref")), "reason": reason})
+        if external:
+            basis = {"quote_external_ref": reference(ln.get("quote_external_ref"))}
+        else:
+            basis = {k: ln.get(k) for k in ("quote_response", "quote_line")}
+            if any(type(v) is not int or not 1 <= v <= (1 << 62) for v in basis.values()):
+                raise HttpError(400, f"{n}번 품목행의 quote_response·quote_line 값이 올바르지 않습니다.")
+        out.append({"request_line": n, **basis, "reason": reason})
     if len({x["request_line"] for x in out}) != len(out):
         raise HttpError(400, "같은 품의 행이 중복되었습니다.")
-    return {"external_ref": reference(data.get("external_ref")), "vendor_code": vendor, "lines": sorted(out, key=lambda x: x["request_line"])}
+    result = {"vendor_code": vendor, "lines": sorted(out, key=lambda x: x["request_line"])}
+    return {**result, "external_ref": reference(data.get("external_ref"))} if external else result
 
 
 def save_selection(c, site: str, no: str, emp: str, data: dict, corrects: str | None) -> str:
@@ -677,12 +685,15 @@ def save_selection(c, site: str, no: str, emp: str, data: dict, corrects: str | 
         n = ln["request_line"]
         if n not in request_lines:
             raise HttpError(422, "청구품의에 없는 품목행입니다.", code="REQUEST_LINE_NOT_FOUND", request_line=n)
-        quote = one(c.execute("SELECT l.response_id, l.line_no FROM integration_document d JOIN rfq_response h ON h.response_id=d.quote_id "
-                              "JOIN rfq_response_line l ON l.response_id=h.response_id "
+        if "quote_external_ref" in ln:  # 외부 연동: 접수된 견적판
+            which, args = ("h.response_id=(SELECT quote_id FROM integration_document WHERE company=h.company_code AND site=h.site_code "
+                           "AND document_type='quote' AND status='accepted' AND external_ref=?)"), (ln["quote_external_ref"],)
+        else:  # 직원 확정: 견적 응답 품목행
+            which, args = "h.response_id=? AND l.line_no=?", (ln["quote_response"], ln["quote_line"])
+        quote = one(c.execute("SELECT l.response_id, l.line_no FROM rfq_response h JOIN rfq_response_line l ON l.response_id=h.response_id "
                               "JOIN rfq_line q ON q.company_code=h.company_code AND q.site_code=h.site_code AND q.rfq_no=h.rfq_no AND q.line_no=l.line_no "
-                              "WHERE d.company=? AND d.site=? AND d.document_type='quote' AND d.external_ref=? AND d.status='accepted' "
-                              "AND d.request_no=? AND d.vendor=? AND q.source_request=? AND q.source_line=?",
-                              (COMPANY, site, ln["quote_external_ref"], no, data["vendor_code"], no, n)))
+                              f"WHERE h.company_code=? AND h.site_code=? AND h.vendor_code=? AND q.source_request=? AND q.source_line=? AND {which}",
+                              (COMPANY, site, data["vendor_code"], no, n, *args)))
         if not quote:
             raise HttpError(422, "이 품의 행·거래처로 접수된 견적행이 아닙니다.", code="QUOTE_LINE_NOT_FOUND", request_line=n)
         current = one(c.execute("SELECT selection_id, selection_no FROM supplier_selection WHERE company_code=? AND site_code=? AND request_no=? "
@@ -735,17 +746,44 @@ def receive_selection(site: str, no: str, corrects: str | None, data: dict, emp:
         return status, selection_receipt_view(c, selection_receipt(c, site, ref))
 
 
+def selection_target(c, site: str, no: str, corrects: str | None):
+    """경로의 품의와 정정 대상 단가확정이 없으면 404(접수 기록 없음)."""
+    load_request(c, site, no)
+    if corrects and not c.execute("SELECT 1 FROM supplier_selection WHERE company_code=? AND site_code=? AND request_no=? AND selection_no=?",
+                                  (COMPANY, site, no, corrects)).fetchone():
+        raise HttpError(404, "단가확정을 찾을 수 없습니다.")
+
+
 def record_selection(req, corrects: str | None):
     """Ven:Fit 이 승인받은 업체 선정을 단가확정으로 기록한다. 발주는 만들지 않는다(직원이 발주등록에서 불러온다)."""
     site, no = req.params["site"], req.params["no"]
     emp = authorize(req, PRC_FIX, "create")
     data = selection_input(req.json)
     with store.read() as c:
-        load_request(c, site, no)
-        if corrects and not c.execute("SELECT 1 FROM supplier_selection WHERE company_code=? AND site_code=? AND request_no=? AND selection_no=?",
-                                      (COMPANY, site, no, corrects)).fetchone():
-            raise HttpError(404, "단가확정을 찾을 수 없습니다.")
+        selection_target(c, site, no, corrects)
     return receive_selection(site, no, corrects, data, emp)
+
+
+def fix_price(req, corrects: str | None):
+    """직원 단가확정(이카운트 [확정단가선택/수정] → [단가확정/저장]): 견적접수비교에서 견적 응답 품목행을 직접 고른다.
+    외부 참조와 접수 기록(integration_document) 없이, 저장 규칙(행마다 유효한 확정 하나, 409, 정정)은 외부 선정과 같다."""
+    site, no = req.params["site"], req.params["no"]
+    emp = authorize(req, PRC_FIX, "create")
+    data = selection_input(req.json, external=False)
+    with store.write() as c:
+        selection_target(c, site, no, corrects)
+        number = save_selection(c, site, no, emp, data, corrects)
+        return 201, {"selection_no": number, "request_no": no, "vendor_code": data["vendor_code"], "lines": selection_lines(c, "s.selection_no=?", (site, number))}
+
+
+@app.route("POST", "/sites/{site}/approval-requests/{no}/price-fixes")
+def staff_price_fix(req):
+    return fix_price(req, None)
+
+
+@app.route("POST", "/sites/{site}/approval-requests/{no}/price-fixes/{selection_no}/corrections")
+def staff_price_fix_correction(req):
+    return fix_price(req, req.params["selection_no"])
 
 
 @app.route("POST", "/sites/{site}/approval-requests/{no}/selections")
