@@ -50,6 +50,7 @@ INSERT INTO site_permission VALUES
  ('D01','AS','E9004','RCV','read'),
  ('D01','AS','E9004','RCV','post'),
  ('D01','AS','E9004','PUR_ORD','read'),
+ ('D01','AS','E9001','PRC_FIX','create'),
  ('D01','AS','E9001','PRC_FIX','read'),
  ('D01','AS','E9001','RCV','read');
 INSERT INTO item(company_code,item_code,name,spec,uom_code) VALUES

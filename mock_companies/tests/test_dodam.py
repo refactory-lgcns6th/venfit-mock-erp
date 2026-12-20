@@ -81,6 +81,8 @@ class DodamFlowTest(unittest.TestCase):
         self.assertEqual(st, 409, "직전단가 거래처 불일치")
         st, err = po([{"source_request": REQ, "source_line": 2, "qty": 1, "price_basis": "last_item", "prior": {"order_no": no, "line": 1}}])
         self.assertEqual(st, 409, "직전단가 품목 불일치")
+        st, err = po([{"source_request": REQ, "source_line": 1, "qty": 1, "price_basis": "last_item", "prior": {"site": "AS", "order_no": no, "line": 1}}])
+        self.assertEqual(st, 403, f"안성 발주 조회 권한이 없으면 안성 직전단가를 참조하지 못함: {err}")
 
         # 입고 4 → 검사 전 재고 반영 거절 → 검사 3/1 → 반영 3
         st, rc = self.as_("E3001", "POST", "/receiving/sites/IC/receipts", {"order_no": no, "order_line": 1, "qty": 4})
@@ -120,6 +122,8 @@ class DodamFlowTest(unittest.TestCase):
         self.assertEqual(st, 201, r)
         st, err = self.vf("E1001", "POST", path, body)
         self.assertEqual((st, err["error"]["request_no"]), (409, r["request_no"]), "재전송은 새 품의 없이 처음 번호")
+        st, err = self.vf("E9002", "POST", path.replace("/IC/", "/AS/"), body)
+        self.assertEqual((st, "request_no" in err["error"], "site" in err["error"]), (409, False, False), f"다른 사업장 품의 번호는 알려 주지 않음(B18): {err}")
         st, found = self.vf("E2001", "GET", f"{path}?interface_key=vf-pr-1")
         self.assertEqual((st, [x["request_no"] for x in found]), (200, [r["request_no"]]), "응답을 못 받으면 연계 키로 먼저 찾는다(E.6)")
         self.assertEqual(self.vf("E2001", "GET", f"{path}?interface_key=vf-none")[1], [])
@@ -143,14 +147,21 @@ class DodamFlowTest(unittest.TestCase):
         self.assertEqual(rows("HOSE-FD-25"), [("PO20261110001", 7.5, 0, None)], "아직 입고 없음")
 
     def test_6_bad_shapes_are_400(self):
-        """배열·객체 자리가 틀린 입력은 500이 아니라 400(#79 D1·D2·D3·D15 청구품의, D12 발주)."""
+        """배열·객체 자리가 틀린 입력은 500이 아니라 400(#79 D1·D2·D3·D15 청구품의, D12 발주). 비었거나 거짓값인 lines 도 400."""
         path, line = "/purchase/sites/IC/approval-requests", {"item_code": "CL-50", "qty": 1}
+        empty = ({"lines": []}, {"lines": {}}, {"lines": False}, {"lines": 0})
+        before = len(self.buyer("GET", path)[1])
         for bad in ({"lines": ["x"]}, {"lines": {"item_code": "CL-50", "qty": 1}}, {"reason": ["x"]}, {"attachments": ["x"]},
-                    {"attachments": [{"filename": ["a"], "mime_type": "text/plain", "content_base64": ""}]}, {"lines": [{**line, "note": ["x"]}]}):
+                    {"attachments": [{"filename": ["a"], "mime_type": "text/plain", "content_base64": ""}]}, {"lines": [{**line, "note": ["x"]}]}, *empty):
             st, err = self.vf("E1001", "POST", path, {"reason": "형식 검사", "lines": [line], **bad})
             self.assertEqual(st, 400, (bad, err))
-        for bad in ({"lines": ["x"]}, {"lines": [{"source_request": [REQ], "source_line": 1, "qty": 1}]}, {"ordered_on": ["2026-12-07"]}):
-            st, err = self.buyer("POST", "/purchase/sites/IC/purchase-orders", {"vendor_code": "V100", "lines": [], **bad})
+        self.assertEqual(len(self.buyer("GET", path)[1]), before, "빈 헤더 품의를 만들지 않는다")
+        st, r = self.vf("E1001", "POST", path, {"reason": "발주 형식 검사", "submit": True, "lines": [{"item_code": "SV-50", "qty": 2}]})
+        self.assertEqual(self.as_("E2002", "POST", f"{path}/{r['request_no']}/approve", {})[0], 200)
+        src = {"source_request": r["request_no"], "source_line": 1, "qty": 1}
+        for bad in ({"lines": ["x"]}, {"lines": [{"source_request": [REQ], "source_line": 1, "qty": 1}]}, {"ordered_on": ["2026-12-07"]}, *empty,
+                    {"lines": [{**src, "price_basis": "last_item", "prior": ["x"]}]}, {"lines": [{**src, "price_basis": "last_item", "prior": {"order_no": ["x"], "line": 1}}]}):
+            st, err = self.buyer("POST", "/purchase/sites/IC/purchase-orders", {"vendor_code": "V100", "lines": [src], **bad})
             self.assertEqual(st, 400, (bad, err))
 
     def test_7_receipt_lines(self):

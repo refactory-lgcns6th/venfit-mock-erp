@@ -43,6 +43,20 @@ class DodamSelectionTest(unittest.TestCase):
         with closing(sqlite3.connect(self.data / "dodam.purchase.sqlite3")) as db:
             return db.execute("SELECT count(*) FROM purchase_order").fetchone()[0]
 
+    def responses(self, path):
+        """품의의 견적요청서들에서 거래처별 최신 견적 응답 번호(직원 확정·직접 발주용)."""
+        out = {}
+        for r in self.api("GET", path)[1]["rfqs"]:
+            for v in self.staff("GET", f"/purchase/sites/IC/rfqs/{r['rfq_no']}", X_Emp_No="E2001")[1]["vendors"]:
+                if v["response"]:
+                    out[v["vendor_code"]] = v["response"]["response_id"]
+        return out
+
+    def po(self, vendor, no, *lines):
+        """직원 발주등록. lines: (품의 행, 수량, 단가 출처 추가 항목)."""
+        return self.staff("POST", "/purchase/sites/IC/purchase-orders", {"vendor_code": vendor, "lines": [
+            {"source_request": no, "source_line": n, "qty": q, "price_basis": "quote", **extra} for n, q, extra in lines]}, X_Emp_No="E2001")
+
     def test_register_replay_and_selected_line(self):
         path, before = self.request("t1"), self.orders()
         st, sel = self.select(path, "t1-s1", "V100", "t1-q-V100", 1)
@@ -185,6 +199,85 @@ class DodamSelectionTest(unittest.TestCase):
         self.assertEqual((st, order["lines"][0]["unit_price_minor"], order["lines"][0]["quote"]["selection_no"]), (201, 8_700, fixed["selection_no"]), order)
         st, order = po("V100", 2, old, 20)
         self.assertEqual((st, order["supply_amount_minor"]), (201, 20 * 9_100), order)
+
+    def test_detail_shows_selections_only_with_price_fix_read(self):
+        """품의 상세·상태 변경 응답의 단가확정 건은 그 사업장 PRC_FIX/read 가 있을 때만 넣는다. 나머지 응답과 직원 발주등록 불러오기는 그대로."""
+        path = self.request("t6")
+        no = path.rsplit("/", 1)[1]
+        sel = self.select(path, "t6-s1", "V100", "t6-q-V100", 1, 2)[1]["erp_registration_no"]
+        st, buyer = self.staff("GET", path, X_Emp_No="E2001")
+        self.assertEqual((st, [(x["request_line"], x["selection_no"]) for x in buyer["selections"]]), (200, [(1, sel), (2, sel)]))
+        self.assertEqual(self.current(path), [(1, sel, "V100"), (2, sel, "V100")], "외부 게이트웨이도 권한이 있으면 보인다")
+        for client, emp in ((self.api, "E1001"), (self.staff, "E2002")):  # 품의 조회만 있는 요청자(외부), 결재권자(직원)
+            st, view = client("GET", path, X_Emp_No=emp)
+            self.assertEqual((st, view), (200, {k: v for k, v in buyer.items() if k != "selections"}), emp)
+
+        pick = buyer["selections"][1]  # 발주등록 [단가확정 불러오기]: 상세의 확정 건으로 발주 행을 채운다
+        st, order = self.po(pick["vendor_code"], no, (pick["request_line"], 5, {"selection_no": pick["selection_no"]}))
+        self.assertEqual((st, order["lines"][0]["unit_price_minor"], order["lines"][0]["quote"]["selection_no"]), (201, pick["unit_price_minor"], sel), order)
+        st, closed = self.staff("POST", path + "/close", {"reason": "시험 종결"}, X_Emp_No="E2002")
+        self.assertEqual((st, closed["closed"]["by"], "selections" in closed), (200, "E2002", False), "상태 변경 응답도 같은 규칙")
+
+    def test_quote_without_price_or_validity_is_not_fixed(self):
+        """발주에 필요한 단가·유효기한이 없는 견적행은 확정하지 않는다(422, 문서 전체 거절, 사유 기록). 외부 선정·직원 확정 모두."""
+        path = self.request("t7", quotes=False)
+        for vendor, valid_till, lines in (("V100", later(30), ((1, 9_000), (2, None))), ("V200", None, ((1, 8_800),))):
+            st, q = self.api("POST", path + "/quotes", {"external_ref": f"t7-q-{vendor}", "vendor_code": vendor, "valid_till": valid_till, "lines": [
+                {"request_line": n, "offered_qty_milli": 10_000, "quoted_total_minor": 90_000, "unit_price_minor": unit, "delivery_on": later(10)} for n, unit in lines]})
+            self.assertEqual(st, 201, q)
+        st, rejected = self.select(path, "t7-s1", "V100", "t7-q-V100", 1, 2)
+        self.assertEqual((st, rejected["error"]["code"], rejected["error"]["request_line"], rejected["error"]["missing"]),
+                         (422, "QUOTE_NOT_ORDERABLE", 2, ["unit_price_minor"]), rejected)
+        self.assertEqual(self.api("GET", RESULTS + "t7-s1"), (200, rejected), "거절 사유가 접수 결과로 남는다")
+        st, rejected = self.select(path, "t7-s2", "V200", "t7-q-V200", 1)
+        self.assertEqual((st, rejected["error"]["code"], rejected["error"]["missing"]), (422, "QUOTE_NOT_ORDERABLE", ["valid_till"]))
+        ids = self.responses(path)
+        st, err = self.staff("POST", path + "/price-fixes", {"vendor_code": "V100", "lines": [
+            {"request_line": n, "quote_response": ids["V100"], "quote_line": n, "reason": "직원 확정"} for n in (1, 2)]}, X_Emp_No="E2001")
+        self.assertEqual((st, err["error"]["code"], err["error"]["request_line"]), (422, "QUOTE_NOT_ORDERABLE", 2))
+        self.assertEqual(self.current(path), [], "한 행이라도 못 쓰면 문서 전체를 저장하지 않는다")
+        self.assertEqual(self.select(path, "t7-s3", "V100", "t7-q-V100", 1)[0], 201, "단가·유효기한이 있는 행은 확정된다")
+
+    def test_selection_keeps_its_quote_revision(self):
+        """확정은 확정한 때의 견적판(스냅샷, G2)을 가리킨다. 견적이 개정돼도 원래 확정 번호로 그 판 단가로 발주하고, 새 판은 직원이 정정해서 쓴다."""
+        path = self.request("t8")
+        no = path.rsplit("/", 1)[1]
+        sel = self.select(path, "t8-s1", "V200", "t8-q-V200", 1)[1]["erp_registration_no"]
+        old = self.responses(path)["V200"]
+        st, q = self.api("POST", path + "/quotes", {"external_ref": "t8-q-V200-r2", "previous_external_ref": "t8-q-V200", "vendor_code": "V200", "quote_no": "Q-V200-2",
+                                                    "valid_till": later(30), "lines": [{"request_line": 1, "offered_qty_milli": 10_000, "quoted_total_minor": 85_000,
+                                                                                        "unit_price_minor": 8_500, "delivery_on": later(10)}]})
+        self.assertEqual(st, 201, q)
+        new = self.responses(path)["V200"]
+        self.assertNotEqual(new, old, "같은 견적요청서의 2회차")
+        self.assertEqual(self.current(path), [(1, sel, "V200")], "개정 뒤에도 확정은 유효")
+        self.assertEqual(self.po("V200", no, (1, 1, {"quote_response": old, "quote_line": 1}))[0], 409, "확정 없이 옛 판을 직접 고르면 최신 판 규칙 그대로")
+        st, order = self.po("V200", no, (1, 4, {"selection_no": sel}))
+        self.assertEqual((st, order["lines"][0]["unit_price_minor"], order["lines"][0]["quote"]["response_id"]), (201, 8_800, old), order)
+        st, fixed = self.staff("POST", path + f"/price-fixes/{sel}/corrections", {"vendor_code": "V200", "lines": [
+            {"request_line": 1, "quote_response": new, "quote_line": 1, "reason": "2회차 견적으로 정정"}]}, X_Emp_No="E2001")
+        self.assertEqual((st, fixed["lines"][0]["revision"], fixed["lines"][0]["replaces"]), (201, 2, sel), fixed)
+        self.assertEqual(self.po("V200", no, (1, 1, {"selection_no": sel}))[0], 409, "정정된 확정 번호는 더 못 쓴다")
+        st, order = self.po("V200", no, (1, 6, {"selection_no": fixed["selection_no"]}))
+        self.assertEqual((st, order["lines"][0]["unit_price_minor"]), (201, 8_500), order)
+
+    def test_split_orders_share_quoted_qty(self):
+        """같은 확정(같은 견적 응답 품목행)으로 여러 발주행·발주를 내도 합계는 견적 수량까지. 취소한 발주는 품의 잔량 규칙처럼 빼고 센다."""
+        path = self.request("t9", quotes=False)
+        no = path.rsplit("/", 1)[1]
+        st, q = self.api("POST", path + "/quotes", {"external_ref": "t9-q-V100", "vendor_code": "V100", "quote_no": "Q-V100", "valid_till": later(30), "lines": [
+            {"request_line": 1, "offered_qty_milli": 6_000, "quoted_total_minor": 54_000, "unit_price_minor": 9_000, "delivery_on": later(10)}]})
+        self.assertEqual(st, 201, q)
+        sel = {"selection_no": self.select(path, "t9-s1", "V100", "t9-q-V100", 1)[1]["erp_registration_no"]}
+        st, err = self.po("V100", no, (1, 4, sel), (1, 4, sel))
+        self.assertEqual((st, err["error"]["remaining"], err["error"]["requested"]), (409, 6, 8), f"견적 6개에 4+4, 품의 잔량 10은 넘지 않음: {err}")
+        st, first = self.po("V100", no, (1, 4, sel))
+        self.assertEqual(st, 201, first)
+        self.assertEqual(self.po("V100", no, (1, 2, sel))[0], 201, "4 다음 2")
+        st, err = self.po("V100", no, (1, 1, sel))
+        self.assertEqual((st, err["error"]["remaining"]), (409, 0), "견적 수량을 다 썼다(품의 잔량은 4)")
+        self.assertEqual(self.staff("POST", f"/purchase/sites/IC/purchase-orders/{first['order_no']}/cancel", {}, X_Emp_No="E2001")[0], 200)
+        self.assertEqual(self.po("V100", no, (1, 4, sel))[0], 201, "취소한 4개만큼 다시 발주")
 
 
 if __name__ == "__main__":
