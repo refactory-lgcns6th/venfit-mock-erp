@@ -1,3 +1,4 @@
+import { markNewQuote } from './erp-records.ts'
 import type { Card, User } from '../shared/contract.ts'
 import { addMessage, addQuote, findSession, now, outbox, quotes, recordWork, save, setNotice, type Outbox, type Quote, type StoredSession } from './store.ts'
 import { ErpError, itemNumber, prNumber, vdf, type ErpMail, type InboxMail } from './vdf.ts'
@@ -45,7 +46,10 @@ export async function sendMail(user: User, s: StoredSession, card: MailCard, tar
 }
 
 export function recordReply(s: StoredSession, o: Outbox, sourceId: string, sourceLabel: string, quote?: Quote, mail?: InboxMail) {
-  if (quote) addQuote(quote)
+  if (quote) {
+    addQuote(quote)
+    markNewQuote(s.owner, quote)
+  }
   o.replyAt = mail?.received_at ?? now()
   const replied = new Set(outbox().filter((x) => x.sessionId === s.id && x.replyAt).map((x) => x.vendor)).size
   setNotice(s, 'reply', `회신 ${replied}`)
@@ -78,9 +82,11 @@ function quoteFromMail(mail: InboxMail, o: Outbox): Quote | undefined {
   if (!Number.isSafeInteger(unit) || !(qty > 0) || !(moq > 0) || !pay || !leadDate
     || !/^\d{4}-\d{2}-\d{2}$/.test(leadDate) || !Number.isFinite(Date.parse(leadDate))
     || new Date(leadDate).toISOString().slice(0, 10) !== leadDate) return
+  const supplierQuoteId = field('공급사 견적번호') || field('견적번호')
+  if (supplierQuoteId && [...supplierQuoteId].length > 10) return
   const prev = quotes().find((q) => q.requestKey === o.requestKey && q.lineNo === o.lineNo && q.vendor === o.vendor)
   return { vendor: o.vendor, vendorName: o.vendorName, requestKey: o.requestKey, lineNo: o.lineNo, rfq: o.rfq,
-    qty, unit, leadDate, pay, moq, leadEstimated: false, receivedAt: mail.received_at, sourceId: `vdf-mail-${mail.id}`,
+    qty, unit, leadDate, pay, moq, supplierQuoteId, leadEstimated: false, receivedAt: mail.received_at, sourceId: `vdf-mail-${mail.id}`,
     version: (prev?.version ?? 0) + 1, source: { title: mail.subject, lines: mail.body.split(/\r?\n/) } }
 }
 

@@ -137,7 +137,7 @@ export const tools: Record<string, Tool> = {
   list_purchase_requests: {
     roles: ['buyer'], status: '구매요청 목록 조회 중',
     def: { name: 'list_purchase_requests', description: '내 사업장 구매요청 목록(상태·품목·희망 입고일)을 가져온다. 화면 카드는 만들지 않는다.', input_schema: obj({}) },
-    run: async (_i, c) => (await vdf.prs(c.user)).map((p) => ({ key: p.request_key, title: p.title, status: p.status.label, need_by: p.need_by, lines: p.lines.map((l) => `${l.line_no} ${l.item_name} ${l.remaining}${l.uom}`) })),
+    run: async (_i, c) => (await vdf.prs(c.user)).map((p) => ({ key: p.request_key, title: p.title, status: p.status.label, need_by: p.need_by, lines: p.lines.map((l) => `${l.line_no} ${l.item_name} ${l.requested}${l.uom}`) })),
   },
   get_purchase_request: {
     roles: ['buyer'], status: '구매요청 상세 조회 중',
@@ -169,7 +169,7 @@ export const tools: Record<string, Tool> = {
       const id = newId('c')
       pending(c.s)[id] = { request_key: pr.request_key, line_no: line.line_no }
       save()
-      c.cards.push({ id, type: 'vendors', title: `업체 후보 ${rows.length}곳`, meta: `${line.item_name} ${line.remaining}${line.uom} · ERP 단가표 · 공통 업체 DB`,
+      c.cards.push({ id, type: 'vendors', title: `업체 후보 ${rows.length}곳`, meta: `${line.item_name} ${line.requested}${line.uom} · ERP 단가표 · 공통 업체 DB`,
         columns: ['구분', '단가', '납기', '근거 요약'], rows: rows.map(({ unit: _u, ...r }: any) => r), actions: [{ id: 'rfq', label: '선택한 곳에 견적 요청', kind: 'primary' }] })
       return { line, existing: existing.map(({ name, cells }) => ({ name, cells })), fresh: fresh.map(({ name, verdict, evidence }: any) => ({ name, verdict, evidence })), note: '기존 거래처 중 단가 낮은 2곳을 미리 골라 뒀어요.' }
     },
@@ -179,7 +179,7 @@ export const tools: Record<string, Tool> = {
     def: { name: 'draft_rfq_mails', description: '고른 ERP 거래처마다 견적요청 메일 초안 카드를 만든다. 발송은 사용자가 승인해야 한다.', input_schema: obj({ request_key: str('PR 번호'), line_no: num('품목행'), vendors: strs('업체 코드(예: V14)'), due: str('회신 기한 ISO 8601, 예: 2026-12-24T18:00:00+09:00') }) },
     run: async ({ request_key, line_no, vendors, due }, c) => {
       const { pr, line } = await prLine(c.user, request_key, line_no)
-      if (pr.status.code !== '30') return { error: '구매요청 2차 승인 뒤에 견적을 요청할 수 있어요.' }
+      if (pr.status.label !== '2차 승인(구매팀)') return { error: '구매요청 2차 승인 뒤에 견적을 요청할 수 있어요.' }
       if (!/^\d{4}-\d{2}-\d{2}T/.test(due) || !(Date.parse(due) > Date.now())) return { error: '회신 기한을 미래의 ISO 8601 시각으로 지정해 주세요.' }
       const suppliers = await vdf.suppliers(c.user)
       for (const v of vendors as string[]) {
@@ -200,7 +200,7 @@ export const tools: Record<string, Tool> = {
           : earlier?.status === 'sent' ? { version: earlier.version, nextVersion: version } : undefined
         const id = newId('c')
         const subject = `[VDF디스플레이] ${line.item_name} 견적 요청 (${request_key})`
-        const body = `${name} 견적 담당자님께,\n\n안녕하세요. VDF디스플레이 아산 제1공장 구매팀 ${c.user.name}입니다. 아래 품목의 견적을 요청드립니다.\n\n품목: ${line.item_name}\n규격: ${line.specification}\n수량: ${line.remaining} ${line.uom}\n희망 입고일: ${line.need_by ?? ''}\n납품처: VDF디스플레이 아산 제1공장 자재창고\n\n견적서에 단가, 납기, 결제 조건, 최소 주문 수량을 적어 ${due}까지 회신 부탁드립니다.\n\n감사합니다.\n${c.user.name} 드림`
+        const body = `${name} 견적 담당자님께,\n\n안녕하세요. VDF디스플레이 아산 제1공장 구매팀 ${c.user.name}입니다. 아래 품목의 견적을 요청드립니다.\n\n품목: ${line.item_name}\n규격: ${line.specification}\n수량: ${line.requested} ${line.uom}\n희망 입고일: ${line.need_by ?? ''}\n납품처: VDF디스플레이 아산 제1공장 자재창고\n\n견적서에 단가, 납기, 결제 조건, 최소 주문 수량을 적어 ${due}까지 회신 부탁드립니다.\n\n감사합니다.\n${c.user.name} 드림`
         c.cards.push({ id, type: 'mail', title: `${name} · 메일 초안 v${version}`, vendor: name, to, subject, body, version, previousApproval, kind: 'rfq', status: 'draft',
           actions: [{ id: 'approve', label: '승인', kind: 'primary' }, { id: 'edit', label: '수정' }, { id: 'reject', label: '거절' }] })
         pending(c.s)[id] = { vendor: sup.code, requestKey: pr.request_key, lineNo: line.line_no, contactCode: contact.ContactCode, due }
@@ -243,9 +243,9 @@ export const tools: Record<string, Tool> = {
       const diff = (d: string) => { const days = Math.round((Date.parse(due) - Date.parse(d)) / 864e5); return days >= 0 ? `${days}일 빠름` : `${-days}일 늦음` }
       setTopic(c, request_key, line.line_no, '견적 비교')
       const waiting = outbox().filter((o) => o.requestKey === request_key && o.kind === 'rfq' && !o.replyAt).map((o) => o.vendorName)
-      c.cards.push({ id: newId('c'), type: 'table', title: `견적 비교 · 품목행 ${line.line_no}`, meta: `요청 수량 ${line.remaining} ${line.uom} 기준`,
-        columns: ['업체', '단가', `물품 금액 (${line.remaining} ${line.uom})`, '총액(부가세 10%)', '납기', '희망일 대비', '결제 · 최소 수량'],
-        rows: qs.map((q) => ({ cells: [`${q.vendorName}${q.version > 1 ? ` v${q.version}` : ''}`, won(q.unit), won(q.unit * line.remaining), won(q.unit * line.remaining * 1.1), `${mmdd(q.leadDate)}${q.leadEstimated ? ' (추정)' : ''}`, diff(q.leadDate), `${q.pay} · 최소 ${q.moq} ${line.uom}${q.moq > line.remaining ? ' (요청 수량보다 많음)' : ''}`], source: q.source })),
+      c.cards.push({ id: newId('c'), type: 'table', title: `견적 비교 · 품목행 ${line.line_no}`, meta: `요청 수량 ${line.requested} ${line.uom} 기준`,
+        columns: ['업체', '단가', `물품 금액 (${line.requested} ${line.uom})`, '총액(부가세 10%)', '납기', '희망일 대비', '결제 · 최소 수량'],
+        rows: qs.map((q) => ({ cells: [`${q.vendorName}${q.version > 1 ? ` v${q.version}` : ''}`, won(q.unit), won(q.unit * line.requested), won(q.unit * line.requested * 1.1), `${mmdd(q.leadDate)}${q.leadEstimated ? ' (추정)' : ''}`, diff(q.leadDate), `${q.pay} · 최소 ${q.moq} ${line.uom}${q.moq > line.requested ? ' (요청 수량보다 많음)' : ''}`], source: q.source })),
         notes: [`물품 금액: 단가 × 요청 수량, 부가세·배송비 제외`, waiting.length ? `미회신: ${waiting.join(', ')}` : '요청한 곳 모두 회신했어요.'] })
       return { quotes: qs.map(({ source: _s, ...q }) => q), waiting }
     },
@@ -253,7 +253,7 @@ export const tools: Record<string, Tool> = {
   prepare_erp_records: {
     roles: ['buyer'], status: 'ERP 기록 승인 카드 만드는 중', visual: true,
     def: { name: 'prepare_erp_records', description: '최종 검토 후 최초·최종 유효 견적과 업체 선정 결과의 ERP 기록 승인 카드를 만든다. 선정 업체·수량·사유는 구매 담당자에게 확인한 값만 쓴다.',
-      input_schema: obj({ request_key: str('PR 번호'), line_no: num('품목행'), vendors: strs('기록할 견적 업체 코드'), selected_vendor: str('구매 담당자가 선정한 업체 코드'), awarded_qty: { type: 'number' }, reason: str('구매 담당자가 확인한 선정 사유') }) },
+      input_schema: obj({ request_key: str('PR 번호'), line_no: num('품목행'), vendors: strs('기록할 견적 업체 코드'), selected_vendor: str('구매 담당자가 선정한 업체 코드'), awarded_qty: { type: ['number', 'null'], description: '담당자가 수량을 따로 정한 경우 그 값. 기본 요청 수량은 null' }, reason: str('구매 담당자가 확인한 선정 사유') }) },
     run: prepareErpRecords,
   },
   search_law: {
@@ -330,7 +330,7 @@ function system(user: User) {
 일하는 방식
 - 진행 상황을 물으면 show_request_progress로 단계 카드를 보여 주고, 답은 지금 단계와 다음에 일어날 일만 한두 문장으로 쓴다.
 - 요청자는 대화로 구매요청 초안을 만들고(show_request_draft), 빠진 규격·희망 입고일만 되묻고, ERP 품목을 찾아(search_erp_items) 등록 확인 카드(propose_pr)를 보여 준다.
-- 구매 담당자는 업체 추천(recommend_vendors), 견적요청(draft_rfq_mails), 회신 비교(compare_quotes), 후속 메일(draft_followup_mail), 법률 검토(search_law → show_legal_review)를 한다. 구매 담당자가 선정 업체·수량·사유를 정하면 ERP 기록 승인 카드(prepare_erp_records)를 만든다.
+- 구매 담당자는 업체 추천(recommend_vendors), 견적요청(draft_rfq_mails), 회신 비교(compare_quotes), 후속 메일(draft_followup_mail), 법률 검토(search_law → show_legal_review)를 한다. 구매 담당자가 선정 업체·사유를 정하면 ERP 기록 승인 카드(prepare_erp_records)를 만든다.
 - 구매 담당자가 "멈춰·보류해" 같이 말하면 hold_work, "다시 진행해"면 resume_work를 부른다. 보류 사유가 말에 없으면 먼저 묻는다.
 - ERP 등록·메일 발송·ERP 기록은 카드를 만들고 사용자가 버튼을 누르게 한다. 발주서 생성은 ERP 직원 업무다. "[화면 조작]"으로 시작하는 메시지는 사용자가 카드 버튼을 눌러 이미 일어난 일이다.
 - 숫자·날짜·판정·업체 정보는 도구 결과에만 근거한다. 모르면 지어내지 말고 묻거나 request_human_check로 멈춘다.

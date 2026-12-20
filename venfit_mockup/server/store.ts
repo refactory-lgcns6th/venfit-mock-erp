@@ -26,6 +26,7 @@ export type Quote = {
   version: number
   rfq?: string
   sourceId?: string
+  supplierQuoteId?: string
 }
 
 export type Outbox = {

@@ -72,8 +72,8 @@ const odataDate = (value: string) => `/Date(${Date.parse(value)})/`
 const koreaDate = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' })
 
 export type ErpItem = { code: string; name: string; specification: string; uom_code: string; pack_uom_code: string | null; pack_qty_milli: number | null }
-export type ErpLine = { line_no: number; item_code: string | null; item_name: string; specification: string; uom: string; requested: number; remaining: number; need_by: string | null }
-export type ErpPr = { request_key: string; need_by: string; title: string; status: { code: string; label: string }; lines: ErpLine[] }
+export type ErpLine = { line_no: number; item_code: string | null; item_name: string; specification: string; uom: string; requested: number; need_by: string | null }
+export type ErpPr = { request_key: string; need_by: string; title: string; status: { label: string }; lines: ErpLine[] }
 export type ErpPrice = { supplier: string; supplier_name: string; unit_minor: number; minimum_qty_milli: number; lead_days: number }
 export type ErpSupplier = { code: string; name: string; active: boolean }
 type Product = { Product: string; BaseUnit: string }
@@ -101,10 +101,10 @@ export type ErpMail = { id: number; revision: number; request_for_quotation: str
 export type InboxMail = { id: number; request_for_quotation: string | null; link_state: 'linked' | 'unlinked'; supplier: string | null; subject: string; body: string; sender: string; received_at: string; in_reply_to: string | null; attachments: { filename: string }[] }
 
 function asPr(header: PrHeader, items: PrItem[], products: ErpItem[]): ErpPr {
-  const label = items[0]?.ProcurementStatus ?? '상태 확인 필요'
-  const code = ({ '등록': '10', '1차 승인(팀장)': '20', '2차 승인(구매팀)': '30' } as Record<string, string>)[label] ?? ''
+  const erpStatus = items[0]?.ProcurementStatus
+  const label = erpStatus && ['등록', '1차 승인(팀장)', '2차 승인(구매팀)'].includes(erpStatus) ? erpStatus : '상태 확인 필요'
   return {
-    request_key: prKey(header.PurchaseRequisition), title: header.PurReqnDescription, status: { code, label },
+    request_key: prKey(header.PurchaseRequisition), title: header.PurReqnDescription, status: { label },
     need_by: items.map((item) => date(item.DeliveryDate)).filter(Boolean).sort()[0] ?? '',
     lines: items.map((item) => {
       const product = products.find((p) => p.code === item.Material)
@@ -112,8 +112,7 @@ function asPr(header: PrHeader, items: PrItem[], products: ErpItem[]): ErpPr {
         line_no: Number(item.PurchaseRequisitionItem), item_code: item.Material,
         item_name: item.PurchaseRequisitionItemText || product?.name || item.Material || '',
         specification: product?.specification ?? '', uom: item.BaseUnit, need_by: date(item.DeliveryDate),
-        // SAP형 PR 조회는 요청 수량을 제공한다. 가용 수량은 RFQ 발송과 선정에서 ERP가 검증한다.
-        requested: Number(item.RequestedQuantity), remaining: Number(item.RequestedQuantity),
+        requested: Number(item.RequestedQuantity),
       }
     }),
   }

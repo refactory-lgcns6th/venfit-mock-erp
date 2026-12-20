@@ -107,7 +107,7 @@ export type Card =
       id: string; type: 'erp_record'; title: string; recordType: ErpRecordType; scopeId: string; lineNo: number;
       meta: string; rows: { label: string; value: string; note?: string }[];
       status: 'waiting' | 'draft' | 'approved' | 'recorded' | 'partial' | 'invalidated' | 'rejected' | 'skipped';
-      note?: string; actions: CardAction[]; done?: { action: string; label: string; by: string; at: string }
+      note?: string; moqWarning?: string; actions: CardAction[]; done?: { action: string; label: string; by: string; at: string }
     }
   | {
       id: string; type: 'erp_receipt'; title: string; meta: string; rows: ReceiptRow[];

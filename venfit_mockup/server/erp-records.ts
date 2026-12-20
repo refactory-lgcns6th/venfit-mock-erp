@@ -10,13 +10,14 @@ type ReceiptCard = Extract<Card, { type: 'erp_receipt' }>
 type Scope = {
   id: string; pr: string; line: ErpLine; vendors: string[]; selected: string; reason: string; qty: number
   cards: Record<ErpRecordType, string>; documents: Document[]; receiptId: string; closed?: boolean
-  selection?: string[]
+  selection?: string[]; moqException?: string
 }
 type Document = {
   type: ErpRecordType; quote: Quote; row: ReceiptRow
   write?: { body: QuoteWrite | AwardWrite; match?: string; revision: number; snapshotKey?: string }
   attempted?: boolean
   invalidated?: boolean
+  receiptItems?: ErpReceipt['Items']
 }
 type Plan = Record<string, { snapshots: Quote[]; type: ErpRecordType }>
 type Context = StoredSession['context'] & { erpScopes?: Scope[]; erpPlans?: Plan; rfqSelection?: Record<string, string[]> }
@@ -25,13 +26,14 @@ const plans = (s: StoredSession) => ((s.context as Context).erpPlans ??= {})
 const types: ErpRecordType[] = ['first', 'final', 'award']
 const titles = { first: '최초 유효 견적', final: '최종 유효 견적', award: '업체 선정 결과' }
 const approval: CardAction[] = [{ id: 'approve', label: '승인', kind: 'primary' }, { id: 'reject', label: '거절' }]
+const refresh: CardAction[] = [{ id: 'refresh', label: '최신 견적판 검토', kind: 'primary' }]
 const recovery: CardAction[] = [{ id: 'recheck', label: '접수 다시 조회' }, { id: 'retry', label: '같은 참조로 다시 기록' }]
 const date = (value: string) => new Date(value).toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' })
 const money = (value: number) => `${value.toLocaleString('ko-KR')}원`
 const decimal = (value: number) => Number(value.toFixed(3)).toString()
 const sameVersion = (a: Quote | undefined, b: Quote) => a?.version === b.version && a.rfq === b.rfq && a.receivedAt === b.receivedAt && !changed(a, b)
 const changed = (a: Quote, b: Quote) => a.unit !== b.unit || a.qty !== b.qty || a.leadDate !== b.leadDate
-  || a.pay !== b.pay || a.moq !== b.moq || a.leadEstimated !== b.leadEstimated
+  || a.pay !== b.pay || a.moq !== b.moq || a.leadEstimated !== b.leadEstimated || a.supplierQuoteId !== b.supplierQuoteId
 const current = (scope: Scope, vendor: string) =>
   quotes().find((q) => q.requestKey === scope.pr && q.lineNo === scope.line.line_no && q.vendor === vendor)
 const snapshots = (scope: Scope, type: ErpRecordType) => (type === 'award' ? [scope.selected] : scope.vendors).flatMap((vendor) => {
@@ -51,20 +53,23 @@ export function setRfqSelection(s: StoredSession, pr: string, lineNo: number, se
 const previous = (scope: Scope, q: Quote) => scope.documents.slice().reverse().find((d) => d.type !== 'award' && d.quote.rfq === q.rfq && d.row.status === 'accepted')
 const cardFor = (s: StoredSession, scope: Scope, type: ErpRecordType) => findCard(s, scope.cards[type])?.card as RecordCard | undefined
 
-function makeCard(s: StoredSession, scope: Scope, type: ErpRecordType, ready: boolean): RecordCard {
+function makeCard(s: StoredSession, scope: Scope, type: ErpRecordType, ready = false, linked = false, reapplied = false): RecordCard {
   const id = newId('c')
   scope.cards[type] = id
   const qs = snapshots(scope, type)
   plans(s)[id] = { snapshots: qs, type }
-  const skipped = type === 'final' && qs.every((q) => sameVersion(firstQuote(q), q))
+  const skipped = type === 'final' && !linked && qs.every((q) => sameVersion(firstQuote(q), q))
+  const status = linked ? 'recorded' : skipped ? 'skipped' : ready ? 'draft' : 'waiting'
+  const moq = qs[0]?.moq
   return {
     id, type: 'erp_record', recordType: type, scopeId: scope.id, lineNo: scope.line.line_no,
-    title: titles[type], meta: contextLabel(scope),
-    status: skipped ? 'skipped' : ready ? 'draft' : 'waiting', actions: ready && !skipped ? approval : [],
-    note: skipped ? '최초와 같음 · 추가 기록 없음' : ready ? undefined : '이전 기록의 ERP 접수를 기다리고 있어요.',
+    title: titles[type], meta: contextLabel(scope) + (reapplied ? ' · 재반영 승인(HOF-05)' : ''),
+    status, actions: status === 'draft' ? approval : [],
+    note: linked ? '기존 접수 연결' : skipped ? '최초와 같음 · 추가 기록 없음' : ready ? undefined : '이전 기록의 ERP 접수를 기다리고 있어요.',
+    moqWarning: type === 'award' && scope.qty < moq ? `선정 수량이 최소 주문 수량 ${moq} ${scope.line.uom}보다 적어요. 담당자 예외 사유를 입력해 주세요.` : undefined,
     rows: skipped ? [] : qs.map((q) => ({ label: `${q.vendorName} · 견적 v${q.version}`,
       value: `${money(q.unit)} × ${q.qty} ${scope.line.uom} · ${q.leadDate} 납기${q.leadEstimated ? ' (추정)' : ''}`,
-      note: `${q.pay} · 최소 주문 ${q.moq} ${scope.line.uom}`,
+      note: `${q.pay} · 최소 주문 ${q.moq} ${scope.line.uom} · 출처 ${q.sourceId?.startsWith('vdf-mail-') ? `ERP 받은 메일 #${q.sourceId.slice(9)}` : '시연'}`,
     })).concat(type === 'award' ? [{ label: '선정 수량', value: `${scope.qty} ${scope.line.uom}`, note: scope.reason }] : []),
   }
 }
@@ -80,10 +85,10 @@ function update(s: StoredSession, card: Card, emit: Emit) {
   emit({ type: 'card', messageId: hit.msg.id, card })
 }
 
-export async function prepareErpRecords(input: { request_key: string; line_no: number; vendors: string[]; selected_vendor: string; reason: string; awarded_qty: number }, c: Ctx) {
+export async function prepareErpRecords(input: { request_key: string; line_no: number; vendors: string[]; selected_vendor: string; reason: string; awarded_qty?: number | null }, c: Ctx) {
   const pr = await vdf.pr(c.user, input.request_key)
   const line = pr.lines.find((l) => l.line_no === input.line_no)
-  if (!line || pr.status.code !== '30') return { error: '2차 승인된 구매요청 품목행을 확인해 주세요.' }
+  if (!line || pr.status.label !== '2차 승인(구매팀)') return { error: '2차 승인된 구매요청 품목행을 확인해 주세요.' }
   await refreshInbox(c.user, pr.request_key)
   const vendors = [...new Set(input.vendors)]
   const history = sessionsOf(c.user.id).flatMap((s) => scopes(s).filter((scope) => findCard(s, scope.cards.first)))
@@ -91,7 +96,7 @@ export async function prepareErpRecords(input: { request_key: string; line_no: n
     .filter((s) => s.pr === pr.request_key && s.line.line_no === line.line_no)
   if (history.some((s) => !s.closed)) return { error: '이 품목행에는 진행 중인 ERP 기록 카드가 있어요.' }
   const scope: Scope = { id: randomUUID(), pr: pr.request_key, line, vendors, selected: input.selected_vendor, reason: input.reason.trim(),
-    qty: input.awarded_qty, cards: { first: '', final: '', award: '' }, documents: [], receiptId: '' }
+    qty: input.awarded_qty ?? line.requested, cards: { first: '', final: '', award: '' }, documents: [], receiptId: '' }
   scope.selection = (c.s.context as Context).rfqSelection?.[selectionKey(scope)]
   const currentQuotes = snapshots(scope, 'final')
   const selected = current(scope, scope.selected)
@@ -108,8 +113,12 @@ export async function prepareErpRecords(input: { request_key: string; line_no: n
   c.s.context.requestKey = pr.request_key
   c.s.context.lineNo = line.line_no
   scopes(c.s).push(scope)
-  c.cards.push(...types.map((type) => makeCard(c.s, scope, type, type === 'first')))
-  return '최초 견적부터 순서대로 승인할 수 있어요.'
+  const first = makeCard(c.s, scope, 'first', true, currentQuotes.every((q) => !!previous(scope, q)))
+  const final = makeCard(c.s, scope, 'final', first.status === 'recorded',
+    scope.documents.some((doc) => doc.type === 'final') && finalOnErp(scope))
+  const award = makeCard(c.s, scope, 'award', first.status === 'recorded' && ['recorded', 'skipped'].includes(final.status))
+  c.cards.push(first, final, award)
+  return '확인할 ERP 기록 승인 카드를 준비했어요.'
 }
 
 function matchesPlan(scope: Scope, plan: Plan[string]) {
@@ -117,27 +126,61 @@ function matchesPlan(scope: Scope, plan: Plan[string]) {
   return latest.length === plan.snapshots.length && latest.every((q, i) => sameVersion(q, plan.snapshots[i]))
 }
 
-function isCurrent(s: StoredSession, scope: Scope, plan: Plan[string]) {
-  if (selectionChanged(s, scope) || !matchesPlan(scope, plan)) return false
-  if (plan.type !== 'award') return true
-  return matchesPlan(scope, plans(s)[scope.cards.final]) && snapshots(scope, 'final').every((q) => {
+function finalOnErp(scope: Scope) {
+  return snapshots(scope, 'final').every((q) => {
     const prior = previous(scope, q)
     return prior && !changed(prior.quote, q)
   })
 }
 
+function finalIsCurrent(s: StoredSession, scope: Scope) {
+  return matchesPlan(scope, plans(s)[scope.cards.final]) && finalOnErp(scope)
+}
+
+function isCurrent(s: StoredSession, scope: Scope, plan: Plan[string]) {
+  if (selectionChanged(s, scope) || !matchesPlan(scope, plan)) return false
+  if (plan.type !== 'award') return true
+  return finalIsCurrent(s, scope)
+}
+
+function logInvalidated(s: StoredSession, scope: Scope, card: RecordCard) {
+  if (!s.work?.some((event) => event.kind === 'approval_invalidated' && event.cardId === card.id)) {
+    recordWork(s, { ...signal(scope), kind: 'approval_invalidated', label: `${card.title} 승인 무효 · 견적 변경`, cardId: card.id })
+  }
+}
+
+export function markNewQuote(owner: string, quote: Quote) {
+  for (const s of sessionsOf(owner)) {
+    for (const scope of scopes(s).filter((scope) => scope.pr === quote.requestKey && scope.line.line_no === quote.lineNo && scope.vendors.includes(quote.vendor))) {
+      for (const type of types) {
+        const card = cardFor(s, scope, type)
+        if (!card) continue
+        const plan = plans(s)[card.id]
+        const changed = !matchesPlan(scope, plan) || type === 'award' && !matchesPlan(scope, plans(s)[scope.cards.final])
+        if (!changed) continue
+        if (card.status === 'recorded') update(s, { ...card, note: '기록 뒤 새 판 도착' }, () => {})
+        if (card.status === 'draft') update(s, {
+          ...card, note: s.hold ? '새 판 도착 · 보류 해제 후 재검토해 주세요.' : '새 판 도착 · 최신 견적판을 검토해 주세요.',
+          actions: refresh,
+        }, () => {})
+      }
+    }
+  }
+}
+
 function replaceStale(s: StoredSession, scope: Scope, card: RecordCard, emit: Emit) {
-  const from = card.recordType === 'award' && (!matchesPlan(scope, plans(s)[scope.cards.final]) || snapshots(scope, 'final').some((q) => {
-    const prior = previous(scope, q)
-    return !prior || changed(prior.quote, q)
-  })) ? 'final' : card.recordType
+  const from = card.recordType === 'award' && !finalIsCurrent(s, scope) ? 'final' : card.recordType
+  const reapplied = from === 'final' && (cardFor(s, scope, 'final')?.status === 'recorded' || scope.documents.some((d) => d.type === 'final' && d.row.status === 'accepted'))
   const affected = types.slice(types.indexOf(from))
   const complete = snapshots(scope, 'final').length === scope.vendors.length
   for (const type of affected) {
     const old = cardFor(s, scope, type)
-    if (old) update(s, { ...old, status: 'invalidated', actions: [], note: '승인 무효 · 최신 견적판을 다시 확인해 주세요.' }, emit)
+    if (old?.status === 'recorded') update(s, { ...old, note: '기록 뒤 새 판 도착' }, emit)
+    if (old?.status === 'draft' || old?.status === 'waiting') {
+      update(s, { ...old, status: 'invalidated', actions: [], note: '승인 무효 · 최신 견적판을 다시 확인해 주세요.' }, emit)
+      logInvalidated(s, scope, old)
+    }
   }
-  recordWork(s, { ...signal(scope), kind: 'approval_invalidated', label: `${card.title} 승인 무효 · 견적 변경`, cardId: card.id })
   const selected = current(scope, scope.selected)
   if (selectionChanged(s, scope) || !complete || !selected || scope.qty > selected.qty || from === 'first' && scope.documents.some((d) => d.row.status === 'accepted')
     || (from !== 'first' && snapshots(scope, 'final').some((q) => !previous(scope, q)))) {
@@ -146,7 +189,7 @@ function replaceStale(s: StoredSession, scope: Scope, card: RecordCard, emit: Em
     publish(s, [], emit, '견적 기록 범위 또는 선정 수량이 바뀌었어요. 내용을 다시 선택해 ERP 기록을 준비해 주세요.')
     return
   }
-  const cards = affected.map((type) => makeCard(s, scope, type, type === from))
+  const cards = affected.map((type) => makeCard(s, scope, type, type === from, false, type === 'final' && reapplied))
   if (cards[0]?.status === 'skipped' && cards[1]) Object.assign(cards[1], { status: 'draft', actions: approval, note: undefined })
   publish(s, cards, emit, '최신 견적판으로 다시 승인해 주세요.')
 }

@@ -30,7 +30,7 @@ async function recommend(session: StoredSession) {
   running.add(key)
   try {
     const pr = await vdf.pr(BUYER, key)
-    const lines = pr.lines.filter((line) => line.remaining > 0)
+    const lines = pr.lines.filter((line) => line.requested > 0)
     const cards: Card[] = []
     const missing: string[] = []
     const ready: string[] = []

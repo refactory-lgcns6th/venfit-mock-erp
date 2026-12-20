@@ -63,12 +63,12 @@ async function home(user: User): Promise<Home> {
     const prs = (await vdf.prs(user)).sort((a, b) => b.request_key.localeCompare(a.request_key, 'en', { numeric: true }))
     if (user.role === 'buyer') {
       if (user.id === BUYER.id) {
-        for (const pr of prs.filter((entry) => entry.status.code === '30' && entry.lines.some((line) => line.remaining > 0))) {
+        for (const pr of prs.filter((entry) => entry.status.label === '2차 승인(구매팀)' && entry.lines.some((line) => line.requested > 0))) {
           if (!sessionsOf(user.id).some((session) => session.prKey === pr.request_key)) queueRecommendation(pr.request_key, pr.title)
         }
       }
       const activeSessions = sessionsOf(user.id).filter((session) => !session.archived)
-      items = prs.filter((p) => p.status.code === '30' && p.lines.some((l) => l.remaining > 0)).map((p) => {
+      items = prs.filter((p) => p.status.label === '2차 승인(구매팀)' && p.lines.some((l) => l.requested > 0)).map((p) => {
         const session = activeSessions.find((entry) => entry.prKey === p.request_key)
         return {
           title: `${p.request_key} ${p.title}${p.lines.length > 1 ? ` · 품목 ${p.lines.length}건` : ''}`,

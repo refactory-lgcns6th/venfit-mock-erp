@@ -196,11 +196,11 @@ async function reply(o: ReturnType<typeof outbox>[number]) {
   const estimated = o.vendor === 'V16' // 발주 후 기간으로만 답하는 업체
   const version = (prev?.version ?? 0) + 1
   const source = estimated
-    ? { title: `${o.vendorName} 회신 메일 본문`, lines: [`요청하신 ${line.item_name} ${line.remaining} ${line.uom} 견적 드립니다.`, `단가 ${won(unit)}(VAT 별도), 총 ${won(unit * line.remaining)}입니다.`, `납기는 발주 후 ${days}일 이내 납품 가능합니다.`, `결제는 ${terms.pay} 조건입니다.`, `최소 주문은 ${terms.moq} ${line.uom}부터 가능합니다.`] }
-    : { title: `${o.vendorName} 견적서 · 1쪽`, lines: [`품명: ${line.item_name}, ${line.specification}`, `수량 ${line.remaining} ${line.uom} · 단가 ${won(unit)} · 공급가액 ${won(unit * line.remaining)}`, `부가세 ${won(unit * line.remaining * 0.1)} · 배송비 별도`, `납기: ${mmdd(lead.toISOString())} · 결제: ${terms.pay}`, `최소 주문 수량 ${terms.moq} ${line.uom} · 견적 유효기간 30일`] }
+    ? { title: `${o.vendorName} 회신 메일 본문`, lines: [`요청하신 ${line.item_name} ${line.requested} ${line.uom} 견적 드립니다.`, `단가 ${won(unit)}(VAT 별도), 총 ${won(unit * line.requested)}입니다.`, `납기는 발주 후 ${days}일 이내 납품 가능합니다.`, `결제는 ${terms.pay} 조건입니다.`, `최소 주문은 ${terms.moq} ${line.uom}부터 가능합니다.`] }
+    : { title: `${o.vendorName} 견적서 · 1쪽`, lines: [`품명: ${line.item_name}, ${line.specification}`, `수량 ${line.requested} ${line.uom} · 단가 ${won(unit)} · 공급가액 ${won(unit * line.requested)}`, `부가세 ${won(unit * line.requested * 0.1)} · 배송비 별도`, `납기: ${mmdd(lead.toISOString())} · 결제: ${terms.pay}`, `최소 주문 수량 ${terms.moq} ${line.uom} · 견적 유효기간 30일`] }
   if (o.replyAt || (o.kind !== 'negotiation' && quotes().some((q) => q.rfq === o.rfq && q.sourceId?.startsWith('vdf-mail-')))) return
   recordReply(s, o, o.id, '시연 견적', { vendor: o.vendor, vendorName: o.vendorName, requestKey: o.requestKey, lineNo: o.lineNo, rfq: o.rfq,
-    qty: line.remaining, unit, leadDate: lead.toISOString().slice(0, 10), leadEstimated: estimated, pay: terms.pay, moq: terms.moq,
+    qty: line.requested, unit, leadDate: lead.toISOString().slice(0, 10), leadEstimated: estimated, pay: terms.pay, moq: terms.moq,
     receivedAt: now(), source: { ...source, title: `시연 · ${source.title}` }, version })
 }
 
