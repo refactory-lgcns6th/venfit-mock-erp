@@ -189,7 +189,7 @@ export function Conversation({ id, role, sidebar, stampFromList, takePending, on
       sidebar={sidebar}
       header={<><h1>{session?.title || '새 대화'}</h1>{session?.prKey && <span className="mono muted">{session.prKey}</span>}</>}
       stages={session?.stage ? <StageBar key={id} stage={session.stage} live={busy} held={!!session.hold} /> : undefined}
-      note={role === 'requester' ? '등록 버튼을 누르기 전에는 ERP에 아무것도 올라가지 않아요.' : '메일 발송과 ERP 전송은 승인한 뒤에만 실행돼요.'}
+      note={role === 'requester' ? '등록 버튼을 누르기 전에는 ERP에 아무것도 올라가지 않아요.' : '메일 발송과 ERP 기록은 승인한 뒤에만 실행돼요.'}
       chips={chips}
       predictions={predictions}
       working={busy}

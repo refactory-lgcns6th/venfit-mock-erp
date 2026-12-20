@@ -1,13 +1,13 @@
 # Ven:Fit 화면 목업
 
-벤핏 채팅형 구매 업무 앱의 작동하는 목업입니다. Claude가 대화를 받고 VDF mock ERP에 실제로 조회·등록·전송합니다.
+벤핏 채팅형 구매 업무 앱 목업입니다. 대화에서 VDF mock ERP를 조회하고, 카드 버튼으로 구매요청 등록·메일 발송·ERP 기록을 실행합니다.
 
 - 화면 디자인: 확정 시안(`venfit-ui-proposal`)의 레이아웃·컴포넌트와 세 화면 모드(기본·라이트·다크)
 - 명세 대비 점검: [docs/명세_대비_점검.md](docs/명세_대비_점검.md)
 
 ## 실행
 
-Node 20 이상, 그리고 VDF mock ERP가 떠 있어야 합니다.
+Node 22.18 이상과 VDF mock ERP가 필요합니다. ERP 견적요청 메일을 발송하려면 Mailpit SMTP도 실행합니다. VDF의 기본 SMTP 주소는 `127.0.0.1:1025`입니다.
 
 ```bash
 # 1) 저장소 루트에서 VDF mock ERP (시연 데이터 포함)
@@ -24,15 +24,16 @@ npm run dev            # http://localhost:5180 (화면 + /api)
 - 사이드바 아래 버튼으로 기본·라이트·다크 모드를 바꿉니다. 고른 모드는 브라우저에 저장됩니다.
 - `npm run build && npm start`는 빌드한 화면과 /api를 한 포트(5180)에서 띄웁니다.
 - 데스크톱 앱: 5180을 띄운 채로 `npm run desktop`. 앱 창에서 다른 앱으로 넘어가면 화면 오른쪽 아래에 마스코트가 나오고, 새 알림(회신·대기·확인)을 말풍선으로 띄웁니다. 마스코트나 말풍선을 누르면 앱 창으로 돌아갑니다. 다른 주소는 `VENFIT_URL`로 지정합니다.
-- Claude 없이 버튼 처리와 ERP 연동만 점검: `VENFIT_STORE=/tmp/venfit-check.json VENFIT_REPLY_MS=200 node server/selfcheck.ts` (VDF에 PR과 추천 견적이 실제로 기록됨)
+- `node server/selfcheck.ts`는 VDF 시연 DB와 SMTP를 사용해 협상 흐름(견적 2회·선정 1회), 협상 생략 흐름(견적 1회·선정 1회), PR 등록을 점검합니다. 목업 저장 파일은 기본으로 임시 폴더에 생성합니다. VDF 시연 DB에는 실제 기록이 남습니다.
 
 ## 어떻게 움직이나
 
 - **대화**: 사용자가 보낸 말을 Claude(`claude-opus-5-5`)가 받고, 도구로 VDF ERP를 조회하고 카드를 만듭니다(`server/agent.ts`). 응답 끝의 다음 할 일 버튼, 추천 칩, Tab 자동완성 후보도 Claude가 만듭니다.
-- **쓰기는 버튼으로만**: ERP 구매요청 등록, 견적요청 메일 발송, ERP 추천 견적 전송은 Claude가 직접 하지 않습니다. 카드의 승인 버튼을 눌러야 `server/actions.ts`가 실행합니다.
-- **VDF 연동**: 품목 조회, PR 등록(`POST /purchase/purchase-requests`), 단가·거래처 조회, 추천 견적 전송(`POST /purchase/quote-handoffs`)을 Ven:Fit 외부 API(8101)로 부릅니다. 추천 견적은 ERP에서 2차 승인이 끝난 PR만 받습니다.
-- **업체 회신**: 실제 메일 수신 대신, 보낸 지 20초 뒤 ERP 단가표와 업체 DB로 만든 견적이 도착합니다(`VENFIT_REPLY_MS`). 도착하면 대화 목록에 '회신 N'이 붙습니다.
-- **신규 업체**: 중앙 업체 DB 자리에 `server/data/vendor-db.json` 예시 데이터를 둡니다.
+- **ERP 기록**은 최초 유효 견적, 최종 유효 견적, 업체 선정 결과 순으로 카드에서 승인합니다. 협상을 생략하면 최종 카드에 ‘최초와 같음 · 추가 기록 없음’을 표시합니다. 승인 뒤 견적판이 바뀌면 재승인을 받습니다. 접수 카드에서 문서별 ERP 견적번호·차수·상태와 전체 수신 여부를 확인합니다. 발주서는 ERP 직원이 별도로 생성합니다.
+- **VDF 연동**은 외부 게이트웨이(기본 8101)의 SAP형 OData와 ERP 메일 API를 사용합니다. 견적 쓰기는 `SupplierQuotationS4Request_In`, 선정 쓰기는 `RecordAward`, 접수 조회는 `A_IntegrationDocument`를 사용합니다. 응답을 잃으면 처음 쓴 외부 참조로 조회하거나 동일한 본문으로 재실행합니다.
+- **업체 회신**은 VDF에서 견적요청 메일 초안 생성·승인·발송을 마친 뒤 ERP 받은 메일에서 가져옵니다. RFQ 번호와 연결 상태로 회신을 선별합니다. 줄마다 `단가: 98000`, `수량: 20`, `납기: 2026-12-30`, `결제 조건: 납품 후 30일`, `최소 주문 수량: 1` 형식으로 적힌 회신은 견적 비교에 반영합니다. 자유 형식의 본문과 첨부 파일명은 원문 카드에서 확인합니다.
+- **시연 견적**은 `VENFIT_DEMO_REPLIES=1`일 때 ERP 발송이 확인된 메일에만 추가합니다. `VENFIT_REPLY_MS`는 주입 지연(기본 20초)입니다. 이 견적에는 시연 출처가 표시됩니다.
+- **신규 업체**는 중앙 업체 DB 예시(`server/data/vendor-db.json`)에 표시합니다. ERP 견적요청의 수신자는 VDF에 등록된 거래처 연락처를 사용합니다.
 - **법률 검토**: 저장소 `docs/law_file`의 조문 원문에서 찾아 인용합니다.
 - **저장**: 대화, 발송함, 견적은 `server/data/store.json`(커밋 안 함)에 둡니다. 초기화는 `POST /api/reset`.
 - 거절된 요청을 다른 모델로 다시 시도하는 server-side fallback(`fallbacks: "default"`, 베타)을 켜 두었습니다.

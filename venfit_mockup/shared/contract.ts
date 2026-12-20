@@ -34,6 +34,18 @@ export type Verdict = 'ok' | 'fail' | 'unknown'
 
 export type Evidence = { title: string; verdict: Verdict; quote?: string; source?: string }
 
+export type ErpRecordType = 'first' | 'final' | 'award'
+export type ReceiptRow = {
+  vendor: string
+  externalRef: string
+  status: 'accepted' | 'rejected' | 'failed' | 'pending'
+  supplierQuotation?: string
+  revision?: number
+  snapshotKey?: string
+  receivedAt?: string
+  note?: string
+}
+
 // 대화 속 카드. type별 data 모양이 정해져 있다.
 export type Card =
   | { id: string; type: 'kv'; title: string; meta?: string; rows: { label: string; value: string; note?: string; status?: string }[] }
@@ -67,6 +79,7 @@ export type Card =
       version: number
       kind: 'rfq' | 'reminder' | 'inquiry' | 'negotiation' | 'extension'
       status: 'draft' | 'approved' | 'sent' | 'rejected' | 'cancelled'
+      deliveryNote?: string
       previousApproval?: { version: number; nextVersion?: number }
       actions: CardAction[] // approve / edit(payload: {to, subject, body}) / reject
       done?: { action: string; label: string; by: string; at: string }
@@ -90,6 +103,16 @@ export type Card =
       done?: { action: string; label: string; by: string; at: string }
     }
   | { id: string; type: 'result'; title: string; tone: 'ok' | 'fail'; rows: { label: string; value: string }[]; note?: string; link?: { label: string; href: string } }
+  | {
+      id: string; type: 'erp_record'; title: string; recordType: ErpRecordType; scopeId: string; lineNo: number;
+      meta: string; rows: { label: string; value: string; note?: string }[];
+      status: 'waiting' | 'draft' | 'approved' | 'recorded' | 'partial' | 'invalidated' | 'rejected' | 'skipped';
+      note?: string; actions: CardAction[]; done?: { action: string; label: string; by: string; at: string }
+    }
+  | {
+      id: string; type: 'erp_receipt'; title: string; meta: string; rows: ReceiptRow[];
+      allConfirmedAt?: string; actions: CardAction[]
+    }
   | { id: string; type: 'human_check'; title: string; rows: { label: string; value: string; danger?: boolean }[]; options: { label: string; desc: string }[]; actions: CardAction[]; done?: { action: string; label: string; by: string; at: string } }
   | { id: string; type: 'legal'; title: string; items: { level: '위험' | '주의' | '판단 불가' | '해당 없음'; article: string; why: string; quote?: string; source: string }[]; note?: string }
   | { id: string; type: 'progress'; title: string; meta?: string; held?: boolean; steps: { label: string; state: 'done' | 'now' | 'todo'; at?: string; note?: string }[] }
@@ -112,6 +135,7 @@ export type TraceStep = { text: string; ms: number }
 
 export type WorkEventKind = 'registered' | 'recommended' | 'approved' | 'sent' | 'replied'
   | 'held' | 'resumed' | 'compared' | 'handed_off' | 'approval_invalidated' | 'draft_cancelled'
+  | 'erp_prepared' | 'erp_recorded' | 'erp_rejected' | 'erp_failed' | 'erp_confirmed'
 
 export type WorkEvent = {
   id: string
@@ -122,6 +146,8 @@ export type WorkEvent = {
   cardId?: string
   messageId?: string
   sourceId?: string
+  lineNo?: number
+  scopeId?: string
 }
 
 export type Session = SessionSummary & { messages: ChatMessage[]; work?: WorkEvent[] }

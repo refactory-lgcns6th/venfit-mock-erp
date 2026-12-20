@@ -142,7 +142,7 @@ export function QuoteBars({ rows }: { rows: { cells: string[] }[] }) {
   )
 }
 
-// ERP 전송 성공: 원이 그려지고 체크가 그어짐
+// ERP 처리 성공: 원이 그려지고 체크가 그어짐
 export function SuccessMark() {
   return (
     <span className="success-mark" aria-hidden="true">

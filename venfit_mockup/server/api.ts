@@ -1,18 +1,31 @@
 // /api/* 라우터. Vite 개발 서버(vite.config.ts)와 배포용 server/index.ts가 같이 쓴다.
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import type { Home, StreamEvent, User } from '../shared/contract.ts'
+import type { Home, StreamEvent, User, WorkEventKind } from '../shared/contract.ts'
 import { act, resumeReplies } from './actions.ts'
 import { llmReady, mmdd, runTurn } from './agent.ts'
 import { addMessage, createSession, getSession, ownWork, requestWork, reset, save, sessionsOf, setNotice, summary, syncPending } from './store.ts'
 import { ErpError, vdf } from './vdf.ts'
 import { BUYER, USERS } from './accounts.ts'
 import { queueRecommendation, resumeRecommendations } from './recommendations.ts'
+import { refreshInbox } from './mail.ts'
 
 export { USERS } from './accounts.ts'
 
 resumeReplies()
 resumeRecommendations()
 const busy = new Set<string>() // 한 세션에서 턴이 겹치지 않게
+let pollingInbox = false
+const requesterLabels: Partial<Record<WorkEventKind, string>> = {
+  recommended: '업체 추천', approved: '승인', sent: '메일 발송', replied: '업체 회신', held: '업무 보류',
+  resumed: '업무 재개', erp_recorded: 'ERP 문서 접수', erp_rejected: 'ERP 문서 거절', erp_failed: 'ERP 기록 실패',
+  approval_invalidated: '승인 무효', draft_cancelled: '초안 취소',
+}
+setInterval(async () => {
+  if (pollingInbox) return
+  pollingInbox = true
+  try { await refreshInbox(BUYER) } catch (e) { console.warn('[VDF 받은 메일]', e instanceof Error ? e.message : e) }
+  finally { pollingInbox = false }
+}, 15000).unref()
 
 const json = (res: ServerResponse, status: number, body: unknown) => {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' })
@@ -43,9 +56,10 @@ async function stream(res: ServerResponse, sessionId: string, work: (emit: (e: S
 }
 
 async function home(user: User): Promise<Home> {
-  let erpOk = true
+  let erpOk = false
   let items: Home['items'] = []
   try {
+    erpOk = await vdf.ping(user)
     const prs = (await vdf.prs(user)).sort((a, b) => b.request_key.localeCompare(a.request_key, 'en', { numeric: true }))
     if (user.role === 'buyer') {
       if (user.id === BUYER.id) {
@@ -66,7 +80,7 @@ async function home(user: User): Promise<Home> {
 
     } else {
       // 진행 상황은 대화로 물어 단계 카드로 받음(show_request_progress)
-      items = prs.filter((p) => p.requested_by === user.id).slice(0, 3).map((p) => ({ title: `${p.request_key} ${p.title}`, sub: `${p.status.label} · 희망 입고일 ${mmdd(p.need_by)}`, action: '진행 보기', send: `${p.request_key} 진행 상황 알려 줘` }))
+      items = prs.slice(-3).reverse().map((p) => ({ title: `${p.request_key} ${p.title}`, sub: `${p.status.label} · 희망 입고일 ${mmdd(p.need_by)}`, action: '진행 보기', send: `${p.request_key} 진행 상황 알려 줘` }))
     }
   } catch { erpOk = false }
   if (user.role === 'buyer') {
@@ -110,7 +124,10 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
     if (!m || !s) return json(res, 404, { error: '대화를 찾지 못했어요.' }), true
     if (req.method === 'GET' && !m[3]) {
       const ownIds = new Set(ownWork(s).map((event) => event.id))
-      const work = requestWork(s).map((event) => ownIds.has(event.id) ? event : { ...event, cardId: undefined, messageId: undefined })
+      const work = requestWork(s).map((event) => ownIds.has(event.id) ? event : {
+        ...event, cardId: undefined, messageId: undefined, sourceId: undefined,
+        label: user.role === 'requester' ? requesterLabels[event.kind] ?? event.label : event.label,
+      })
       return json(res, 200, { ...summary(s), messages: s.messages, work }), true
     }
     if (req.method === 'POST' && m[3] === 'read') { setNotice(s); return json(res, 200, summary(s)), true }

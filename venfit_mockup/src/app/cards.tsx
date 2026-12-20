@@ -128,6 +128,10 @@ function Mail({ card: c, busy, held, panel, onAct, onPanel }: Props & { card: Ex
         note={held ? '보류 중이라 보낼 수 없어요.' : undefined}
         onPress={(a: CardAction) => (a.id === 'edit' ? setDraft({ to: c.to, subject: c.subject, body: c.body }) : onAct(c.id, a.id, { version: c.version }))}
       />
+      {c.deliveryNote && <div className="card-body">{c.deliveryNote}</div>}
+      {c.status === 'approved' && c.actions.some((action) => action.id === 'retry_mail') && <div className="card-foot">
+        <button type="button" className="btn btn-sec" disabled={busy || held} onClick={() => onAct(c.id, 'retry_mail', { version: c.version })}>발송 다시 확인</button>
+      </div>}
       {c.status === 'sent' && c.actions.some((action) => action.id === 'edit') && <div className="card-foot">
         <button type="button" className="btn btn-sec" disabled={busy} onClick={() => setDraft({ to: c.to, subject: c.subject, body: c.body })}>새 버전 작성</button>
       </div>}
@@ -162,9 +166,30 @@ export function CardView(p: Props) {
       return (
         <Card title={c.title} meta={c.meta} className={c.type === 'bundle' && !c.done ? 'decide' : ''}>
           <div className="card-body"><KV rows={c.rows.map((r) => [r.label, r.value, r.note])} /></div>
-          <Actions actions={c.actions} done={c.done} busy={busy} stamp={stamp} onPress={(a) => onAct(c.id, a.id)} blocked={(a) => c.type === 'bundle' && !!held && a.id === 'approve'} note={c.type === 'bundle' ? held ? '보류 중이라 보낼 수 없어요.' : 'ERP는 견적을 받기만 하고, 발주는 ERP 담당자가 확정해요.' : undefined} />
+          <Actions actions={c.type === 'bundle' ? [] : c.actions} done={c.done} busy={busy} stamp={stamp} onPress={(a) => onAct(c.id, a.id)} />
         </Card>
       )
+    case 'erp_record':
+      return <Card title={c.title} meta={c.meta} className={c.status === 'draft' ? 'decide' : ''}>
+        {!!c.rows.length && <div className="card-body"><KV rows={c.rows.map((r) => [r.label, r.value, r.note])} /></div>}
+        {c.note && <div className="card-body">{c.note}</div>}
+        <Actions actions={c.actions} done={c.done} busy={busy} stamp={stamp}
+          onPress={(a) => onAct(c.id, a.id)} blocked={() => !!held}
+          note={held && c.status === 'draft' ? '보류 중이라 ERP에 기록할 수 없어요.' : undefined} />
+      </Card>
+    case 'erp_receipt': {
+      const status = { accepted: '접수', rejected: '거절', failed: '실패', pending: '확인 대기' }
+      return <Card title={c.title} meta={c.meta}>
+        <div className="card-body">
+          <KV rows={[
+            ['전체 수신', c.allConfirmedAt ? '모든 문서 접수 확인' : `확인 미완료 · ${c.rows.filter((r) => r.status === 'accepted').length}/${c.rows.length}건 접수`],
+            ...c.rows.map((r): [string, string, string] => [r.vendor, `${status[r.status]} · ERP 번호 ${r.supplierQuotation ?? '—'}${r.revision ? ` · ${r.revision}차` : ''}`,
+              [r.note, `외부 참조 ${r.externalRef}`].filter(Boolean).join(' · ')]),
+          ]} />
+        </div>
+        <Actions actions={c.actions} busy={busy} stamp={stamp} onPress={(a) => onAct(c.id, a.id)} blocked={(a) => !!held && a.id === 'retry'} />
+      </Card>
+    }
     case 'vendors':
       return <Vendors {...p} card={c} />
     case 'mail':

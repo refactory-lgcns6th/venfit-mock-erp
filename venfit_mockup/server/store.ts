@@ -24,6 +24,8 @@ export type Quote = {
   receivedAt: string
   source: { title: string; lines: string[] }
   version: number
+  rfq?: string
+  sourceId?: string
 }
 
 export type Outbox = {
@@ -41,6 +43,8 @@ export type Outbox = {
   lineNo: number
   sentAt: string
   replyAt?: string
+  rfq?: string
+  messageId?: string
 }
 
 export type StoredSession = Session & {
@@ -49,7 +53,7 @@ export type StoredSession = Session & {
   context: { requestKey?: string; lineNo?: number; erpExternalId?: string }
 }
 
-type Db = { sessions: StoredSession[]; outbox: Outbox[]; quotes: Quote[]; seq: number }
+type Db = { sessions: StoredSession[]; outbox: Outbox[]; quotes: Quote[]; quoteHistory?: Quote[]; seq: number }
 
 let db: Db = existsSync(FILE) ? JSON.parse(readFileSync(FILE, 'utf8')) : { sessions: [], outbox: [], quotes: [], seq: 1 }
 
@@ -89,7 +93,7 @@ export function ownWork(s: StoredSession): WorkEvent[] {
     if (!s.work?.some((event) => event.kind === 'sent' && event.cardId === mail.cardId && event.at === mail.sentAt)) {
       legacy.push({ id: `legacy-sent-${mail.id}`, kind: 'sent', label: `${mail.vendorName} 메일 발송`, at: mail.sentAt, cardId: mail.cardId, prKey: mail.requestKey })
     }
-    if (mail.replyAt && !s.work?.some((event) => event.kind === 'replied' && event.sourceId === mail.id)) {
+    if (mail.replyAt && !s.work?.some((event) => event.kind === 'replied' && (event.sourceId === mail.id || event.cardId === mail.cardId))) {
       legacy.push({ id: `legacy-replied-${mail.id}`, kind: 'replied', label: `${mail.vendorName} 회신 도착`, at: mail.replyAt, cardId: mail.cardId, prKey: mail.requestKey })
     }
   }
@@ -105,9 +109,10 @@ export const workOf = (prKey: string): WorkEvent[] => db.sessions.flatMap((other
   .sort((a, b) => a.at.localeCompare(b.at))
 
 function stageOf(s: StoredSession, work: WorkEvent[]): SessionSummary['stage'] {
-  const steps = ['업체 추천', '견적 요청', '업체 회신', '견적 비교', 'ERP 전송']
-  const completed = (['recommended', 'sent', 'replied', 'compared', 'handed_off'] as const)
+  const steps = ['업체 추천', '견적 요청', '업체 회신', '견적 비교', 'ERP 기록']
+  const completed = (['recommended', 'sent', 'replied', 'compared'] as const)
     .map((kind) => work.some((event) => event.kind === kind))
+  completed.push(!!erpConfirmedAt(work))
   if (USERS.some((user) => user.id === s.owner && user.role === 'requester')) {
     // 요청자 머리줄은 요청 처리 절차(ERP 등록까지)만. 구매 진행은 물으면 진행 상황 카드로 보여 줌
     const cards = s.messages.flatMap((message) => message.cards)
@@ -145,6 +150,9 @@ export function addMessage(s: StoredSession, m: Omit<ChatMessage, 'id' | 'at'>):
     const kind = card.type === 'vendors' ? 'recommended'
       : card.type === 'table' && card.title.startsWith('견적 비교') ? 'compared' : undefined
     if (kind) recordWork(s, { kind, label: card.title, cardId: card.id, at: msg.at })
+    if (card.type === 'erp_record' && card.recordType === 'first' && !s.work?.some((e) => e.kind === 'erp_prepared' && e.scopeId === card.scopeId)) {
+      recordWork(s, { kind: 'erp_prepared', label: 'ERP 기록 승인 준비', cardId: card.id, scopeId: card.scopeId, lineNo: card.lineNo, at: msg.at })
+    }
   }
   save()
   return msg
@@ -169,13 +177,13 @@ export function setNotice(s: StoredSession, notice?: Notice, text?: string) {
   save()
 }
 
-// 아직 처리하지 않은 카드로 알림을 맞춤: 쓰기 승인 카드(ERP 등록·메일 발송·ERP 전송)는 '승인 대기',
+// 아직 처리하지 않은 카드로 알림을 맞춤: ERP 등록·메일 발송·ERP 기록 승인은 '승인 대기',
 // 사람 확인 카드는 '확인 필요'. 안 읽은 업체 회신 알림은 덮지 않음
-const APPROVAL = new Set<Card['type']>(['erp_item', 'mail', 'bundle'])
+const APPROVAL = new Set<Card['type']>(['erp_item', 'mail', 'erp_record'])
 export function syncPending(s: StoredSession) {
   if (s.notice === 'reply') return
-  const open = s.messages.flatMap((m) => m.cards).filter((c) => 'actions' in c && !c.done)
-  const wait = open.filter((c) => APPROVAL.has(c.type)).length
+  const open = s.messages.flatMap((m) => m.cards).filter((c) => 'actions' in c && !('done' in c && c.done) && c.actions.length)
+  const wait = open.filter((c) => APPROVAL.has(c.type) && (c.type !== 'erp_record' || c.status === 'draft')).length
   const check = open.filter((c) => c.type === 'human_check').length
   if (wait) setNotice(s, 'wait', `승인 대기 ${wait}`)
   else if (check) setNotice(s, 'check', `확인 필요 ${check}`)
@@ -184,11 +192,21 @@ export function syncPending(s: StoredSession) {
 
 export const outbox = () => db.outbox
 export const quotes = () => db.quotes
+export const firstQuote = (q: Quote) => (db.quoteHistory ?? []).find((old) =>
+  old.requestKey === q.requestKey && old.lineNo === q.lineNo && old.vendor === q.vendor && old.rfq === q.rfq) ?? q
 export function addOutbox(o: Outbox) { db.outbox.push(o); save() }
 export function addQuote(q: Quote) {
+  const previous = db.quotes.find((x) => x.vendor === q.vendor && x.requestKey === q.requestKey && x.lineNo === q.lineNo)
+  if (previous) (db.quoteHistory ??= []).push(previous)
   db.quotes = db.quotes.filter((x) => !(x.vendor === q.vendor && x.requestKey === q.requestKey && x.lineNo === q.lineNo))
   db.quotes.push(q)
   save()
+}
+
+export function erpConfirmedAt(work: WorkEvent[]) {
+  const scopes = new Map(work.filter((e) => e.scopeId && e.kind === 'erp_prepared').map((e) => [e.lineNo, e.scopeId]))
+  const confirmed = work.filter((e) => e.kind === 'erp_confirmed')
+  return scopes.size && [...scopes.values()].every((id) => confirmed.some((e) => e.scopeId === id)) ? confirmed.at(-1)?.at : undefined
 }
 
 export function reset() {
