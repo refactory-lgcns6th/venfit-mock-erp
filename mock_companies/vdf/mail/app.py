@@ -56,9 +56,11 @@ def decode(content) -> bytes:
 
 
 def utc(text) -> str:
-    """시간대가 있는 ISO-8601 → CURRENT_TIMESTAMP 와 같은 UTC 'YYYY-MM-DD HH:MM:SS'."""
+    """시간대가 있는 ISO-8601 문자열(날짜와 시각 사이는 T 또는 공백) → CURRENT_TIMESTAMP 와 같은 UTC 'YYYY-MM-DD HH:MM:SS'."""
     try:
-        t = datetime.fromisoformat(str(text).strip())
+        if not (isinstance(text, str) and re.fullmatch(r"[^\sT]+[T ][^\sT]+", text)):
+            raise ValueError
+        t = datetime.fromisoformat(text)
         if t.tzinfo is None:
             raise ValueError
         return t.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
@@ -235,11 +237,12 @@ def dispatch(req):
         return doc_view(c, load_doc(c, user, req.params["doc_id"]))
 
 
-# 받은 메일 한 통. 보낸 메일(d)은 같은 회사·사업장 것만 잇고, 그 밖을 가리키면 미연결로 본다.
+# 받은 메일 한 통. 보낸 메일(d)은 같은 회사·사업장 것만 잇고, 그 밖을 가리키면 미연결로 본다. order_id·supplier 도 이었을 때만 낸다.
 # request_for_quotation = 회신한 견적요청 메일이 속한 RFQ 키(구매 서비스 rfq_id), 발주서 메일 회신·미연결이면 null.
 INBOX = ("SELECT i.id, i.message_id, i.in_reply_to, i.references_header AS \"references\", d.id AS reply_to, d.template AS reply_to_template, "
          "d.subject AS reply_to_subject, CASE WHEN d.id IS NULL THEN 'unlinked' ELSE 'linked' END AS link_state, "
-         "CASE d.template WHEN 'RFQ' THEN CAST(i.rfq_id AS TEXT) END AS request_for_quotation, i.res_id AS order_id, i.supplier, "
+         "CASE d.template WHEN 'RFQ' THEN CAST(i.rfq_id AS TEXT) END AS request_for_quotation, "
+         "CASE WHEN d.id IS NOT NULL THEN i.res_id END AS order_id, CASE WHEN d.id IS NOT NULL THEN i.supplier END AS supplier, "
          "i.sender, i.sender_name, i.subject, i.body, "
          "COALESCE(i.attachment_name, (SELECT filename FROM inbound_attachment WHERE inbound_id=i.id ORDER BY idx LIMIT 1)) AS attachment_name, "
          "i.received_at, i.read_at FROM mail_inbound i "
@@ -266,7 +269,7 @@ def inbox(req):
     require_role(user, "buyer")
     sql, args = INBOX, [user.company, user.plant]
     if "order_id" in req.query:
-        sql += " AND i.res_id=?"; args.append(int(req.query["order_id"]) if req.query["order_id"].isdigit() else -1)
+        sql += " AND d.id IS NOT NULL AND i.res_id=?"; args.append(int(req.query["order_id"]) if req.query["order_id"].isdigit() else -1)
     if "request_for_quotation" in req.query:
         sql += " AND d.template='RFQ' AND CAST(i.rfq_id AS TEXT)=?"; args.append(req.query["request_for_quotation"])
     if "link_state" in req.query:
@@ -326,7 +329,7 @@ def receive(req):
     mid, sender, subject = (str(v).strip() for v in need(data, "message_id", "sender", "subject"))
     if not MSG_ID.fullmatch(mid):
         raise HttpError(400, "message_id 는 <아이디@도메인> 형식이어야 합니다.")
-    received_at = utc(data["received_at"]) if data.get("received_at") else None
+    received_at = utc(data["received_at"]) if "received_at" in data else None
     items, files, total = objs(data, "attachments"), [], 0
     if len(items) > MAX_FILES:
         raise HttpError(413, f"첨부는 한 통에 {MAX_FILES}개까지입니다.")
@@ -341,9 +344,9 @@ def receive(req):
     if master(f"/internal/plants/{company}/{plant}")[0] != 200:
         raise HttpError(404, "메일함(사업장)을 찾을 수 없습니다.")
     in_reply_to = str(data.get("in_reply_to") or "").strip() or None
-    references = str(data.get("references") or "").strip() or None
+    references = None if data.get("references") is None else str(data["references"])  # 원문 그대로 보관하고, 앞뒤 공백은 후보 탐색에서만 자른다
     with store.read() as c:
-        d = replied_doc(c, company, plant, in_reply_to or "", references or "")
+        d = replied_doc(c, company, plant, in_reply_to or "", (references or "").strip())
     o = None
     if d:  # 발송 건의 RFQ·공급사. 구매 서비스가 확인해 주지 못하면 미연결로 받는다(재시도는 하지 않는다)
         try:

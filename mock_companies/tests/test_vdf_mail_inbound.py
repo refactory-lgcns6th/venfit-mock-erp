@@ -56,10 +56,12 @@ class VdfMailInboundTest(unittest.TestCase):
         self.assertEqual(self.vf_park("GET", f"/mail/documents/{doc['id']}")[1]["replies"], doc["replies"] + 1, "보낸 메일의 회신 수")
 
         # In-Reply-To 가 모르는 메일이어도 References 에 보낸 메일이 있으면 잇는다. References 원문과 메일함 도착 시각(UTC)을 보존한다
-        refs = f"{doc['message_id']} <unknown@supplier.example>"
+        refs = f"  {doc['message_id']}\r\n <unknown@supplier.example> "
         st, ref = self.receive(message_id=new_id(), in_reply_to="<unknown@supplier.example>", references=refs, received_at="2026-12-20T09:30:00+09:00")
         self.assertEqual((st, ref["link_state"], ref["reply_to"], ref["references"], ref["received_at"]),
-                         (201, "linked", doc["id"], refs, "2026-12-20 00:30:00"), ref)
+                         (201, "linked", doc["id"], refs, "2026-12-20 00:30:00"), "References 는 받은 그대로")
+        st, spaced = self.receive(message_id=new_id(), received_at="2026-12-20 09:30:00+09:00")
+        self.assertEqual((st, spaced["received_at"]), (201, "2026-12-20 00:30:00"), "날짜와 시각 사이 공백도 받는다")
         self.assertIsNotNone(m["received_at"], "도착 시각이 없으면 받은 시각")
 
         # Ven:Fit 외부 조회: RFQ 키로 거르고(발송 건 번호로는 안 걸린다), 상세에는 첨부 내용까지
@@ -148,12 +150,16 @@ class VdfMailInboundTest(unittest.TestCase):
         # 이관 등으로 다른 사업장 보낸 메일을 가리키는 행이 있어도 그 메일 정보는 섞지 않고 미연결로 본다
         pt_doc = self.web("GET", "/mail/documents", X_Erp_User="C01/PT/lee")[1][0]
         with sqlite3.connect(os.environ["VDF_MAIL_DB"]) as db:
-            odd = db.execute("INSERT INTO mail_inbound(company_id,plant_code,reply_to,res_id,sender,sender_name,subject,body,received_at) "
-                             "VALUES ('C01','IC',?,?,'a@b.example','a','RE: x','',CURRENT_TIMESTAMP)", (pt_doc["id"], pt_doc["order_id"])).lastrowid
+            odd = db.execute("INSERT INTO mail_inbound(company_id,plant_code,reply_to,res_id,supplier,sender,sender_name,subject,body,received_at) "
+                             "VALUES ('C01','IC',?,?,'V12','a@b.example','a','RE: x','',CURRENT_TIMESTAMP)", (pt_doc["id"], pt_doc["order_id"])).lastrowid
         db.close()
         got = self.vf_park("GET", f"/mail/inbox/{odd}")[1]
-        self.assertEqual((got["link_state"], got["reply_to"], got["reply_to_subject"], got["reply_to_template"]), ("unlinked", None, None, None), got)
+        self.assertEqual((got["link_state"], got["reply_to"], got["reply_to_subject"], got["reply_to_template"], got["order_id"], got["supplier"]),
+                         ("unlinked", None, None, None, None, None), got)
+        listed = next(x for x in self.vf_park("GET", "/mail/inbox")[1] if x["id"] == odd)
+        self.assertEqual((listed["order_id"], listed["supplier"]), (None, None), "목록도 같은 범위")
         self.assertIn(odd, self.ids("/mail/inbox?link_state=unlinked"))
+        self.assertNotIn(odd, self.ids(f"/mail/inbox?order_id={pt_doc['order_id']}"), "order_id 필터도 같은 범위")
 
     def test_5_bad_input_is_400(self):
         doc = self.rfq
@@ -165,7 +171,9 @@ class VdfMailInboundTest(unittest.TestCase):
                      {"message_id": new_id(), "attachments": ["x"]}, {"message_id": new_id(), "attachments": [{"filename": "a.pdf", "content_base64": "!!"}]},
                      {"message_id": new_id(), "attachments": [{"mime_type": "application/pdf"}]},
                      {"message_id": new_id(), "received_at": "어제"}, {"message_id": new_id(), "received_at": "2026-12-20T09:30:00"},
-                     {"message_id": new_id(), "received_at": ["2026-12-20T00:30:00Z"]}):
+                     {"message_id": new_id(), "received_at": ["2026-12-20T00:30:00Z"]}, {"message_id": new_id(), "received_at": ""},
+                     {"message_id": new_id(), "received_at": False}, {"message_id": new_id(), "received_at": 0},
+                     {"message_id": new_id(), "received_at": "2026-12-20X09:30:00+09:00"}):
             self.assertEqual(self.receive(**body)[0], 400, body)
 
     def test_6_attachment_limits(self):
