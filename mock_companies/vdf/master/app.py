@@ -5,6 +5,7 @@ from math import gcd
 from decimal import Decimal
 
 from vdf.common import SEED_ENV, db_env, parse_user
+from kit.quote_receipts import money_scale
 from kit.web import App, HttpError, Store, need, one, rows, save, scalars
 
 store = Store(db_env("master"), Path(__file__).parent, "vdf-master.sqlite3", SEED_ENV)
@@ -256,7 +257,8 @@ def projection(c, company, plant, entity):
                    "ConditionValidityEndDate": odata_date(price["valid_to"])}
         elif entity == "A_PurchasingPriceCondition":
             yield {"PurchasingInfoRecord": info, "ConditionRecord": condition, "Currency": price["currency"],
-                   "UnitPrice": str(price["unit_minor"]), "PriceBasisQuantity": "1",
+                   "UnitPrice": format(Decimal(price["unit_minor"]) / money_scale(price["currency"]), "f"),
+                   "PriceBasisQuantity": "1",
                    "MinimumQuantity": format(Decimal(price["minimum_qty_milli"]) / 1000, "f"),
                    "OrderQuantityUnit": price["uom_code"], "LeadDays": price["lead_days"]}
         elif price["record_id"] == price["info_id"]:

@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 from kit.events import emit
-from kit.quote_receipts import check_date, lookup_document, receive_document, reference
+from kit.quote_receipts import check_date, lookup_document, money_scale, receive_document, reference
 from kit.web import HttpError, objs, one, rows, scalars
 from vdf.common import master, require_role, resolve_user
 from vdf.purchase import app as purchase
@@ -47,10 +47,6 @@ def decimal(data, name, scale, maximum, minimum=1):
 
 def units(value, scale=1000):
     return None if value is None else format(Decimal(value) / scale, "f")
-
-
-def money_scale(currency):
-    return {"KRW": 1, "JPY": 1, "VND": 1, "BHD": 1000, "KWD": 1000, "OMR": 1000}.get(currency, 100)
 
 
 def timestamp(value):

@@ -75,6 +75,8 @@ class VdfMasterTest(unittest.TestCase):
             ("contacts", {"vendor": "V09", "code": "S1", "name": "새한 영업", "email": "sales@saehan.example"}),
             ("prices", {"vendor": "V09", "item_code": "PUMP-50", "valid_from": "2026-01-01", "currency": "KRW",
                         "minimum_qty_milli": 1000, "unit_minor": 450000, "lead_days": 7}),
+            ("prices", {"vendor": "V09", "item_code": "PUMP-50", "valid_from": "2026-01-01", "currency": "USD",
+                        "minimum_qty_milli": 1000, "unit_minor": 12345, "lead_days": 7}),
         ):
             self.assertEqual(self.admin(entity, body)[0], 200, f"{entity} {body}")
 
@@ -104,6 +106,11 @@ class VdfMasterTest(unittest.TestCase):
         st, prices = api("GET", filtered(ODATA + "/API_INFORECORD_PROCESS_SRV/A_PurchasingInfoRecord", Material="PUMP-50"),
                          X_Erp_User="C01/GS/yoon")
         self.assertEqual((st, [p["Supplier"] for p in prices["d"]["results"]]), (200, ["V09"]))
+        info = prices["d"]["results"][0]["PurchasingInfoRecord"]
+        st, conditions = api("GET", filtered(ODATA + "/ZMOCK_PROCUREMENT_SRV/A_PurchasingPriceCondition", PurchasingInfoRecord=info),
+                             X_Erp_User="C01/GS/yoon")
+        self.assertEqual((st, {row["Currency"]: row["UnitPrice"] for row in conditions["d"]["results"]}),
+                         (200, {"KRW": "450000", "USD": "123.45"}))
 
 
 class DodamMasterTest(unittest.TestCase):

@@ -13,6 +13,15 @@ def reference(value):
     return value
 
 
+def money_scale(currency):
+    if currency in {"BIF", "CLP", "DJF", "GNF", "ISK", "JPY", "KMF", "KRW", "PYG", "RWF",
+                    "UGX", "UYI", "VND", "VUV", "XAF", "XOF", "XPF"}:
+        return 1
+    if currency in {"BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND"}:
+        return 1000
+    return 10000 if currency in {"CLF", "UYW"} else 100
+
+
 def quote_input(data, vendor_field, number_field, unit_field):
     """두 기존 API의 필드 이름은 유지하면서 접수에 필요한 값만 정규화한다."""
     vendor = data.get(vendor_field)
