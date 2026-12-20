@@ -526,17 +526,25 @@ def legacy_receipt(c, user, ref):
                          (user.company, user.plant, ref)))
 
 
+def receipt_body(found):
+    response = json.loads(found["response"])
+    if found["http_status"] == 422:
+        return response["error"]["details"]["receipt"]
+    response.pop("__etag", None)
+    return response
+
+
 def get_receipt(c, user, ref):
     ref = reference(ref)
     if found := lookup_document(c, (user.company, user.plant, "default"), ref):
-        response = json.loads(found["response"])
-        if found["http_status"] == 422:
-            return response["error"]["details"]["receipt"]
-        response.pop("__etag", None)
-        return response
+        return receipt_body(found)
     old = legacy_receipt(c, user, ref)
     if not old:
         raise HttpError(404, "접수 기록을 찾을 수 없습니다.")
+    return legacy_body(c, user, ref, old)
+
+
+def legacy_body(c, user, ref, old):
     snap = {}
     log = {"code": "ACCEPTED", "message": "문서가 접수되었습니다."}
     if old["status"] == "accepted":
@@ -686,7 +694,38 @@ def get_rfq_for_mail(req):
         return {"request_for_quotation": number(oid, 10), "order_id": oid}
 
 
+def list_receipts(req):
+    """직원용 인터페이스 처리 결과: 이 사업장의 접수 R(구형 견적 접수 포함), 최근 것부터.
+    from·to = 접수일(UTC, YYYY-MM-DD), operation = QUOTE|AWARD, status = accepted|rejected."""
+    user = resolve_user(req)
+    require_role(user, "buyer")
+    q = req.query
+    for name in ("from", "to"):
+        if name in q:
+            check_date(q[name], name)
+    if q.get("operation", "QUOTE") not in ("QUOTE", "AWARD") or q.get("status", "accepted") not in ("accepted", "rejected"):
+        raise HttpError(400, "operation은 QUOTE·AWARD, status는 accepted·rejected 중 하나입니다.")
+    scope = (user.company, user.plant)
+    with store.read() as c:
+        found = [receipt_body(r) for r in rows(c.execute("SELECT * FROM document_receipt WHERE company=? AND site=?", scope))]
+        found += [legacy_body(c, user, r["external_ref"], r) for r in rows(c.execute("SELECT * FROM integration_document WHERE company=? AND site=?", scope))]
+    keep = [r for r in found if q.get("from", "") <= r["ReceivedAt"][:10] <= q.get("to", "9999-12-31")
+            and q.get("operation", r["Operation"]) == r["Operation"] and q.get("status", r["Status"]) == r["Status"]]
+    return sorted(keep, key=lambda r: r["ReceivedAt"], reverse=True)
+
+
+def quotation_history(req):
+    """직원용 견적판 이력(읽기 전용 스냅샷). 외부 A_SupplierQuotationHistory 와 같은 내용."""
+    user = resolve_user(req)
+    require_role(user, "buyer")
+    with store.read() as c:
+        order = purchase.load_order(c, user, req.params["order_id"])
+        return history(c, user, {"SupplierQuotation": number(order["id"], 10)})
+
+
 def mount(app):
+    app.route("GET", "/integration-documents")(list_receipts)
+    app.route("GET", "/purchase-orders/{order_id}/quotation-history")(quotation_history)
     app.route("GET", "/internal/sap/{entity}")(read)
     app.route("POST", "/internal/sap/{entity}")(write)
     app.route("POST", "/internal/mail-rfq/{action}")(prepare_rfq)

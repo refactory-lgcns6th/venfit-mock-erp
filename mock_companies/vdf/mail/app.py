@@ -86,6 +86,7 @@ def doc_view(c, d: dict) -> dict:
     out = {k: d[k] for k in ("id", "res_id", "author", "template", "subject", "body", "attachment_id", "recipient", "revision", "state")}
     out["order_id"] = out.pop("res_id")
     out["message_id"] = message_id(d)
+    out["external_ref"] = (c.execute("SELECT external_ref FROM outbound_document WHERE document_id=?", (d["id"],)).fetchone() or [None])[0]  # 연계 메일이면 외부 참조
     out["deliveries"] = rows(c.execute("SELECT recipient, approval_key, revision, status FROM mail_delivery WHERE company_id=? AND message_id=?", (d["company_id"], d["id"])))
     out["attempts"] = rows(c.execute("SELECT recipient, attempt, outcome, happened_at FROM mail_attempt WHERE company_id=? AND message_id=? ORDER BY attempt", (d["company_id"], d["id"])))
     out["replies"] = c.execute("SELECT COUNT(*) FROM mail_inbound WHERE company_id=? AND plant_code=? AND reply_to=?",
@@ -196,6 +197,8 @@ def approve(req):
     approval_key, revision = need(req.json, "approval_key", "revision")
     with store.write() as c:
         d = load_doc(c, user, req.params["doc_id"])
+        if c.execute("SELECT 1 FROM outbound_document WHERE document_id=?", (d["id"],)).fetchone():
+            raise HttpError(409, "연계 메일은 외부 시스템이 승인 키와 판을 지정해 승인합니다.")
         require_open(d)
         prev = one(c.execute("SELECT * FROM mail_delivery WHERE company_id=? AND approval_key=?", (user.company, approval_key)))
         if prev:
