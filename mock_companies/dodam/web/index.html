@@ -489,18 +489,23 @@ async function rfqDetail(s, p, cmp) {
   const pad = seen || fixer ? "<td></td>" : "";
   // 저장하지 못한 묶음(실패·보내지 않음)의 거래처 선택과 사유는 다시 그려도 되살린다. 확정된 행의 정정이면 입력을 열어 둔다
   const draft = s.fixDraft?.rfq === r.rfq_no ? s.fixDraft : {}, dr = ln => draft.lines?.[ln.line_no], shut = ln => fixed[key(ln)] && !dr(ln) ? "hidden" : "";
+  // 되살린 행은 처음 작업(새 확정이면 정정 대상 없음, 정정이면 그 번호)과 견적 응답 ID를 같이 갖고 있다. 재조회에서 이 값이 바뀌었으면
+  // 입력은 보여 주되 잠가서 저장 대상에서 뺀다. 사용자가 그 행의 [확정단가 수정]을 직접 열어야 최신 확정·견적으로 저장된다
+  const moved = ln => { const d = dr(ln); return !d ? "" : fixed[key(ln)]?.selection_no !== d.corrects ? "다른 담당자가 먼저 확정했습니다. 최신 확정을 확인하고 [확정단가 수정]으로 정정하세요."
+    : r.vendors.find(v => v.vendor_code === d.vendor)?.response?.response_id !== d.response ? "견적이 새 회차로 바뀌었습니다. 최신 견적을 확인하고 [확정단가 수정]으로 다시 고르세요." : ""; };
   // 외부 연계 견적 등록만 원본 위치(source_ref)와 원 요청 수량(basis_qty_milli)을 남긴다. 직원 응답 등록은 둘 다 비어 있다
   const linked = q => q.source_ref != null || q.lines.some(l => l.basis_qty_milli != null);
   const cell = (ln, v) => { const x = v.response.lines.find(y => y.line_no === ln.line_no), cur = fixed[key(ln)];
     return x ? `${x.offered} × ${quoteAmount(x.unit_price_minor, v.response.currency)}<br><small>납기 ${x.delivery_on ? esc(x.delivery_on) : x.lead_days != null ? `${x.lead_days}일` : "미확인"}${x.moq_milli ? ` · MOQ ${x.moq_milli / 1000}` : ""}${x.maker || x.model_no ? ` · ${esc([x.maker, x.model_no].filter(Boolean).join(" "))}` : ""}</small>`
       + (x.is_substitute ? `<br><span class="badge submitted">대체품</span> ${esc(x.offered_product)}` : "") + (Object.keys(x.attrs).length ? `<br><small>${at(x.attrs)}</small>` : "")
       + (cur?.quote_response === v.response.response_id && cur.quote_line === ln.line_no ? '<br><span class="badge approved">확정</span>' : "")
-      + (fixer ? `<br><label ${shut(ln)} data-edit><input type="radio" name="fix_${ln.line_no}" value="${esc(v.vendor_code)}" ${dr(ln)?.vendor === v.vendor_code ? "checked" : ""}> 확정 선택</label>` : "") : '<span class="muted">공급 불가</span>'; };
-  const fixCell = ln => { const cur = fixed[key(ln)], why = `<input name="why_${ln.line_no}" maxlength="200" placeholder="선정 사유" aria-label="${ln.line_no}번 선정 사유" value="${esc(dr(ln)?.reason)}">`;
-    if (!cur) return fixer ? why : '<span class="muted">미확정</span>';
+      + (fixer ? `<br><label ${shut(ln)} data-edit><input type="radio" name="fix_${ln.line_no}" value="${esc(v.vendor_code)}" ${dr(ln)?.vendor === v.vendor_code ? "checked" : ""} ${moved(ln) ? "disabled" : ""}> 확정 선택</label>` : "") : '<span class="muted">공급 불가</span>'; };
+  const fixCell = ln => { const cur = fixed[key(ln)], warn = moved(ln), why = `<input name="why_${ln.line_no}" maxlength="200" placeholder="선정 사유" aria-label="${ln.line_no}번 선정 사유" value="${esc(dr(ln)?.reason)}" ${warn ? "disabled" : ""}>`;
+    const reopen = warn ? `<br><small class="req">${warn}</small><br>${btn("fix-edit", "확정단가 수정")}` : "";
+    if (!cur) return fixer ? why + reopen : '<span class="muted">미확정</span>';
     return `<span class="badge approved">확정</span> ${esc(cur.selection_no)} · ${esc(cur.vendor_code)} ${quoteAmount(cur.unit_price_minor, cur.currency)}`
       + `<br><small>${esc(cur.rfq_no)} ${cur.revision}회차 · ${esc(empName(cur.selected_by))} ${esc(cur.selected_at)}<br>사유: ${esc(cur.reason)}</small>`
-      + (fixer ? `<br>${btn("fix-edit", "확정단가 수정", shut(ln) ? "" : "hidden")}<span ${shut(ln)} data-edit>${why}</span>` : ""); };
+      + (fixer ? `<br>${warn ? "" : btn("fix-edit", "확정단가 수정", shut(ln) ? "" : "hidden")}<span ${shut(ln)} data-edit>${why}</span>${reopen}` : ""); };
   // 조회 권한 없이 등록만 있으면 기존 확정이 보이지 않아 새 확정만 할 수 있다(이미 확정된 행이면 서버가 409 로 거절한다)
   const blind = fixer && !has("PRC_FIX", "read") ? " 단가확정 조회 권한이 없어 이미 확정된 행인지 보이지 않습니다. 새 확정만 저장할 수 있습니다." : "";
   const compare = got.length ? `<form id="fix-form">${draft.notes ? `<ul class="next">${draft.notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}<div class="grid-wrap"><table class="cmp"><thead><tr><th scope="col">품목</th>${got.map(v => `<th scope="col">${esc(v.vendor_code)} ${esc(vendorName(v.vendor_code))} <small>${esc(v.response.quote_no)} ${v.response.revision}회차</small>`
@@ -536,18 +541,22 @@ const responseForm = (r, p) => `<form class="card save" id="resp-form"><label>�
 // 저장을 시작할 때 사업장·사번을 고정하고, 끝날 때까지 저장 버튼과 사번·사업장 선택기를 잠근다. 한 묶음이 실패하면 뒤 묶음은 보내지 않는다
 async function savePriceFix(f) {
   if (fixing) return;
-  const r = cache.rfq, s = S_(cur), groups = {}, draft = {};
+  const r = cache.rfq, s = S_(cur), groups = {}, draft = {}, held = {};
   for (const ln of r.lines) {
-    const vendor = f.querySelector(`input[name=fix_${ln.line_no}]:checked`)?.value;
-    if (!vendor) continue;
-    const reason = f.elements[`why_${ln.line_no}`].value.trim(), corrects = cache.fixed[`${ln.source_request}/${ln.source_line}`]?.selection_no;
+    const box = f.querySelector(`input[name=fix_${ln.line_no}]:checked`);
+    // 재조회에서 확정·견적이 바뀌어 잠근 행은 [확정단가 수정]을 직접 열기 전에는 보내지 않고, 처음 작업과 입력을 그대로 들고 간다
+    if (box?.disabled) { held[ln.line_no] = s.fixDraft.lines[ln.line_no]; continue; }
+    if (!box) continue;
+    const vendor = box.value, reason = f.elements[`why_${ln.line_no}`].value.trim(), corrects = cache.fixed[`${ln.source_request}/${ln.source_line}`]?.selection_no;
+    const response = r.vendors.find(v => v.vendor_code === vendor).response.response_id;
     if (!reason) return say(`${ln.line_no}. ${ln.item_name}: 선정 사유를 적어 주세요.`, true);
-    draft[ln.line_no] = { vendor, reason };
+    draft[ln.line_no] = { vendor, reason, corrects, response };
     (groups[[ln.source_request, vendor, corrects]] ||= { no: ln.source_request, vendor, corrects, lines: [] }).lines.push(
-      { request_line: ln.source_line, quote_response: r.vendors.find(v => v.vendor_code === vendor).response.response_id, quote_line: ln.line_no, reason });
+      { request_line: ln.source_line, quote_response: response, quote_line: ln.line_no, reason });
   }
   const list = Object.values(groups), site = $("#site").value, emp = $("#emp").value, lock = [$("#site"), $("#emp"), f.querySelector("button[type=submit]")];
-  if (!list.length) return say("단가확정할 품목의 거래처를 고르세요.", true);
+  const skip = Object.keys(held).length ? ` ${Object.keys(held).join(", ")}번 품목은 확정이나 견적이 바뀌어 저장하지 않았습니다. 최신 내용을 확인하고 [확정단가 수정]으로 직접 정정하세요.` : "";
+  if (!list.length) return say(skip.trim() || "단가확정할 품목의 거래처를 고르세요.", true);
   fixing = true; lock.forEach(x => x.disabled = true); say(`단가확정 ${list.length}건을 저장하는 중입니다. 끝날 때까지 사번·사업장을 바꿀 수 없습니다.`);
   try {
     for (const g of list) {
@@ -557,11 +566,11 @@ async function savePriceFix(f) {
   } finally { fixing = false; lock.forEach(x => x.disabled = false); }
   const saved = list.filter(g => g.saved).map(g => g.saved), bad = list.find(g => g.error);
   const label = g => `${g.no} · ${g.vendor} ${vendorName(g.vendor)}${g.corrects ? ` · ${g.corrects} 정정` : ""} · 품목 ${g.lines.map(x => x.quote_line).join(", ")}`;
-  s.fixDraft = bad && { rfq: r.rfq_no, lines: Object.fromEntries(list.filter(g => !g.saved).flatMap(g => g.lines.map(x => [x.quote_line, draft[x.quote_line]]))),
+  s.fixDraft = (bad || skip) && { rfq: r.rfq_no, lines: { ...held, ...Object.fromEntries(list.filter(g => !g.saved).flatMap(g => g.lines.map(x => [x.quote_line, draft[x.quote_line]]))) },
     notes: list.map(g => `${label(g)}: ${g.saved ? `저장됨 (${g.saved})` : g.error ? `실패 (${g.error})` : "보내지 않음"}`) };
   await draw();
-  if (!bad) return say(`단가확정 ${saved.join(", ")}을(를) 저장했습니다. 확정 건은 [발주등록]에서 불러와 발주합니다.`);
-  say(list.length > 1 ? `${saved.length ? `${saved.join(", ")}은(는) 저장했습니다. ` : ""}${bad.no} ${bad.vendor}: ${bad.error} 저장하지 못한 묶음의 선택과 사유는 그대로 두었습니다.` : bad.error, true);
+  if (!bad) return say(`단가확정 ${saved.join(", ")}을(를) 저장했습니다. 확정 건은 [발주등록]에서 불러와 발주합니다.${skip}`);
+  say((list.length > 1 ? `${saved.length ? `${saved.join(", ")}은(는) 저장했습니다. ` : ""}${bad.no} ${bad.vendor}: ${bad.error} 저장하지 못한 묶음의 선택과 사유는 그대로 두었습니다.` : bad.error) + skip, true);
 }
 function dialog(kind, title, body, foot) {
   $("#dlg").innerHTML = `<form id="dlg-form" data-kind="${kind}"><header><span id="dlg-title">${title}</span><button type="button" data-x aria-label="닫기">✕</button></header>
@@ -697,7 +706,7 @@ document.addEventListener("click", e => {
     "to-rfq": () => { Object.assign(S_("rfqReg"), { sel: "new", prefill: { request: s.sel } }); openScreen("rfqReg").catch(fail); },
     "rfq-vendors": () => vendorDialog(),
     "rfq-sent": () => run(() => api("POST", `/purchase${S()}/rfqs/${s.sel}/vendors/${d.vendor}/sent`, {}), `${d.vendor} 발송 처리했습니다.`),
-    "fix-edit": () => { b.closest("tr").querySelectorAll("[data-edit]").forEach(x => x.hidden = false); b.hidden = true; },
+    "fix-edit": () => { const tr = b.closest("tr"); tr.querySelectorAll("[data-edit]").forEach(x => x.hidden = false); tr.querySelectorAll("input:disabled").forEach(x => x.disabled = false); b.hidden = true; },
     "close-req": () => closeDialog("req", s.sel),
     "close-ord": () => closeDialog("ord", s.sel),
     "to-order": () => { Object.assign(S_("ordReg"), { sel: "new", prefill: { request: s.sel } }); openScreen("ordReg").catch(fail); },
