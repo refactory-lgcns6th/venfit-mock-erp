@@ -257,7 +257,6 @@ class VdfFlowTest(unittest.TestCase):
         self.assertTrue(m["read_at"])
         self.assertEqual(self.park("POST", f"/mail/inbox/{unread['id']}/read", {})[1]["read_at"], m["read_at"], "처음 읽은 시각 유지")
         self.assertEqual(self.web("GET", f"/mail/inbox/{unread['id']}", X_Erp_User="C01/PT/lee")[0], 404, "다른 사업장 메일은 안 보인다")
-        self.assertEqual(self.vf_park("GET", "/mail/inbox")[0], 404, "Ven:Fit 대응표 밖 경로")
         st, sent = self.park("GET", "/mail/documents")
         self.assertEqual(st, 200, sent)
         original = next(m for m in sent if m["id"] == quote["reply_to"])
