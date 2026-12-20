@@ -4,12 +4,13 @@
 첫 발송이 성공하면 MailDispatched 이벤트로 구매 서비스에 알린다(RFQ 문서 draft → sent).
 구매 서비스가 발주 확정·취소를 알려 오면(PurchaseOrderAwarded/Confirmed/Cancelled) 그 문서의 견적요청(RFQ) 메일을 closed 로 닫는다.
 메일 서버가 넘긴 공급사 회신은 사업장 메일함에 넣는다(/internal/inbox). 같은 Message-ID 는 한 번만 저장하고,
-In-Reply-To·References 로 우리가 보낸 메일을 찾아 그 구매 문서·공급사에 잇는다. 못 찾으면 미연결로 둔다. 받은 메일은 /inbox 로 본다.
+In-Reply-To·References 로 우리가 실제로 보낸(발송 수락된) 메일을 찾아 그 구매 문서·RFQ·공급사에 잇는다. 근거가 모자라면 미연결로 둔다. 받은 메일은 /inbox 로 본다.
 발주서(PO) 메일은 발주가 확정된 문서에만 쓴다. 견적요청 본문({rfq})은 구매 서비스가 RFQ 작성 정책대로 만들어 준다.
 """
 import base64
 import re
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 
 from vdf.common import SEED_ENV, URLS, db_env, master, require_role, resolve_user
@@ -35,6 +36,7 @@ app.on_startup(lambda: consume(store, "vdf-mail", ["vdf.purchase.events"],
 
 MAIL_HOST = "mail.vdf.example"
 MSG_ID = re.compile(r"<[^<>\s]+@[^<>\s]+>")
+MAX_FILES, MAX_BYTES = 10, 16 * 1024 * 1024  # 받은 메일 한 통의 첨부 개수·디코딩 총량
 
 
 def message_id(d: dict) -> str:
@@ -51,6 +53,17 @@ def decode(content) -> bytes:
     if len(blob) > 4 * 1024 * 1024:
         raise HttpError(413, "첨부는 4MB까지입니다.")
     return blob
+
+
+def utc(text) -> str:
+    """시간대가 있는 ISO-8601 → CURRENT_TIMESTAMP 와 같은 UTC 'YYYY-MM-DD HH:MM:SS'."""
+    try:
+        t = datetime.fromisoformat(str(text).strip())
+        if t.tzinfo is None:
+            raise ValueError
+        return t.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    except (ValueError, OverflowError):
+        raise HttpError(400, "received_at 은 시간대가 있는 ISO-8601 이어야 합니다(예: 2026-12-20T09:30:00+09:00).")
 
 
 def require_open(d: dict):
@@ -72,7 +85,8 @@ def doc_view(c, d: dict) -> dict:
     out["message_id"] = message_id(d)
     out["deliveries"] = rows(c.execute("SELECT recipient, approval_key, revision, status FROM mail_delivery WHERE company_id=? AND message_id=?", (d["company_id"], d["id"])))
     out["attempts"] = rows(c.execute("SELECT recipient, attempt, outcome, happened_at FROM mail_attempt WHERE company_id=? AND message_id=? ORDER BY attempt", (d["company_id"], d["id"])))
-    out["replies"] = c.execute("SELECT COUNT(*) FROM mail_inbound WHERE company_id=? AND reply_to=?", (d["company_id"], d["id"])).fetchone()[0]
+    out["replies"] = c.execute("SELECT COUNT(*) FROM mail_inbound WHERE company_id=? AND plant_code=? AND reply_to=?",
+                               (d["company_id"], d["plant_code"], d["id"])).fetchone()[0]
     return out
 
 
@@ -221,39 +235,44 @@ def dispatch(req):
         return doc_view(c, load_doc(c, user, req.params["doc_id"]))
 
 
-# 받은 메일 한 통. request_for_quotation = 회신한 견적요청 메일의 구매 문서(발송 건) 번호, 발주서 메일 회신·미연결이면 null.
-INBOX = ("SELECT i.id, i.message_id, i.in_reply_to, i.reply_to, d.template AS reply_to_template, d.subject AS reply_to_subject, "
-         "CASE WHEN i.reply_to IS NULL THEN 'unlinked' ELSE 'linked' END AS link_state, "
-         "CASE d.template WHEN 'RFQ' THEN CAST(i.res_id AS TEXT) END AS request_for_quotation, i.res_id AS order_id, i.supplier, "
+# 받은 메일 한 통. 보낸 메일(d)은 같은 회사·사업장 것만 잇고, 그 밖을 가리키면 미연결로 본다.
+# request_for_quotation = 회신한 견적요청 메일이 속한 RFQ 키(구매 서비스 rfq_id), 발주서 메일 회신·미연결이면 null.
+INBOX = ("SELECT i.id, i.message_id, i.in_reply_to, i.references_header AS \"references\", d.id AS reply_to, d.template AS reply_to_template, "
+         "d.subject AS reply_to_subject, CASE WHEN d.id IS NULL THEN 'unlinked' ELSE 'linked' END AS link_state, "
+         "CASE d.template WHEN 'RFQ' THEN CAST(i.rfq_id AS TEXT) END AS request_for_quotation, i.res_id AS order_id, i.supplier, "
          "i.sender, i.sender_name, i.subject, i.body, "
          "COALESCE(i.attachment_name, (SELECT filename FROM inbound_attachment WHERE inbound_id=i.id ORDER BY idx LIMIT 1)) AS attachment_name, "
-         "i.received_at, i.read_at FROM mail_inbound i LEFT JOIN mail_document d ON d.id=i.reply_to "
+         "i.received_at, i.read_at FROM mail_inbound i "
+         "LEFT JOIN mail_document d ON d.id=i.reply_to AND d.company_id=i.company_id AND d.plant_code=i.plant_code "
          "WHERE i.company_id=? AND i.plant_code=?")
 
 
 def inbound_view(c, m: dict, content: bool = False) -> dict:
     """첨부 메타데이터(이름·형식·크기)를 붙인다. 상세(content)에는 내용도 base64 로. 예전 시연 데이터는 이름만 있다."""
-    files = rows(c.execute("SELECT filename, mime_type, content FROM inbound_attachment WHERE inbound_id=? ORDER BY idx", (m["id"],)))
-    files = files or ([{"filename": m["attachment_name"], "mime_type": None, "content": None}] if m["attachment_name"] else [])
-    for f in files:
-        blob = f.pop("content")
-        f["bytes"] = None if blob is None else len(blob)
-        if content:
-            f["content_base64"] = None if blob is None else base64.b64encode(blob).decode()
+    files = rows(c.execute(f"SELECT filename, mime_type, length(content) AS bytes{', content' if content else ''} FROM inbound_attachment WHERE inbound_id=? ORDER BY idx",
+                           (m["id"],)))
+    files = files or ([{"filename": m["attachment_name"], "mime_type": None, "bytes": None}] if m["attachment_name"] else [])
+    for f in files if content else ():
+        blob = f.pop("content", None)
+        f["content_base64"] = None if blob is None else base64.b64encode(blob).decode()
     return {**m, "attachments": files}
 
 
 @app.route("GET", "/inbox")
 def inbox(req):
     """받은 메일(공급사 회신), 최근 것부터. 구매 담당자가 자기 사업장 메일함만 본다.
-    order_id 를 주면 그 구매 문서의 회신만, request_for_quotation 을 주면 그 견적요청 메일의 회신만."""
+    order_id 를 주면 그 구매 문서의 회신만, request_for_quotation 을 주면 그 RFQ 견적요청 메일의 회신만, link_state=linked|unlinked 로 연결 여부를 거른다."""
     user = resolve_user(req)
     require_role(user, "buyer")
     sql, args = INBOX, [user.company, user.plant]
     if "order_id" in req.query:
         sql += " AND i.res_id=?"; args.append(int(req.query["order_id"]) if req.query["order_id"].isdigit() else -1)
     if "request_for_quotation" in req.query:
-        sql += " AND d.template='RFQ' AND CAST(i.res_id AS TEXT)=?"; args.append(req.query["request_for_quotation"])
+        sql += " AND d.template='RFQ' AND CAST(i.rfq_id AS TEXT)=?"; args.append(req.query["request_for_quotation"])
+    if "link_state" in req.query:
+        if req.query["link_state"] not in ("linked", "unlinked"):
+            raise HttpError(400, "link_state 는 linked 또는 unlinked 입니다.")
+        sql += " AND d.id IS NOT NULL" if req.query["link_state"] == "linked" else " AND d.id IS NULL"
     with store.read() as c:
         return [inbound_view(c, m) for m in rows(c.execute(sql + " ORDER BY i.received_at DESC, i.id DESC", args))]
 
@@ -285,10 +304,13 @@ def read_inbound(req):
 
 
 def replied_doc(c, company: str, plant: str, in_reply_to: str, references: str) -> dict | None:
-    """In-Reply-To, 그다음 References(가까운 것부터)에서 이 메일함이 보낸 메일을 찾는다."""
+    """In-Reply-To, 그다음 References(가까운 것부터)에서 이 메일함이 실제로 보낸 메일을 찾는다.
+    발송이 수락된(mail_delivery accepted) 메일만 후보다. 초안·발송 실패 메일을 가리키면 근거가 없어 미연결."""
     for ref in MSG_ID.findall(in_reply_to) + MSG_ID.findall(references)[::-1]:
         m = re.fullmatch(rf"<(\d{{1,18}})\.{re.escape(company)}@{re.escape(MAIL_HOST)}>", ref)
-        d = m and one(c.execute("SELECT * FROM mail_document WHERE id=? AND company_id=? AND plant_code=?", (int(m[1]), company, plant)))
+        d = m and one(c.execute("SELECT * FROM mail_document d WHERE id=? AND company_id=? AND plant_code=? AND EXISTS "
+                                "(SELECT 1 FROM mail_delivery WHERE company_id=d.company_id AND message_id=d.id AND status='accepted')",
+                                (int(m[1]), company, plant)))
         if d:
             return d
     return None
@@ -296,35 +318,49 @@ def replied_doc(c, company: str, plant: str, in_reply_to: str, references: str) 
 
 @app.route("POST", "/internal/inbox/{company}/{plant}")
 def receive(req):
-    """메일 서버가 사업장 메일함에 들어온 메일을 넘긴다. 새 메일은 201, 이미 받은 Message-ID 는 처음 저장한 것을 200 으로 돌려준다.
+    """메일 서버가 사업장 메일함에 들어온 메일을 넘긴다. 새 메일은 201, 같은 메일함에 이미 받은 Message-ID 는 처음 저장한 것을 200 으로 돌려준다.
+    같은 회사의 다른 메일함에 있는 Message-ID 면 원문 없이 409. received_at(선택) = 메일함 도착 시각, 없으면 지금.
     shortcut: Mailpit 을 읽지 않고 메일 서버·시연 도구가 이 내부 API 로 넣는다, 수신 연동(Mailpit API·IMAP 폴링)이 정해지면 그 폴러가 이 경로를 부른다"""
     company, plant, data = req.params["company"], req.params["plant"], req.json
-    scalars(data, "message_id", "in_reply_to", "references", "sender", "sender_name", "subject", "body")
+    scalars(data, "message_id", "in_reply_to", "references", "sender", "sender_name", "subject", "body", "received_at")
     mid, sender, subject = (str(v).strip() for v in need(data, "message_id", "sender", "subject"))
     if not MSG_ID.fullmatch(mid):
         raise HttpError(400, "message_id 는 <아이디@도메인> 형식이어야 합니다.")
-    files = []
-    for a in objs(data, "attachments"):
+    received_at = utc(data["received_at"]) if data.get("received_at") else None
+    items, files, total = objs(data, "attachments"), [], 0
+    if len(items) > MAX_FILES:
+        raise HttpError(413, f"첨부는 한 통에 {MAX_FILES}개까지입니다.")
+    for a in items:
         scalars(a, "filename", "mime_type", "content_base64")
         (name,) = need(a, "filename")
-        files.append((str(name), str(a.get("mime_type") or "application/octet-stream"), decode(a["content_base64"]) if a.get("content_base64") else None))
+        blob = decode(a["content_base64"]) if a.get("content_base64") else None
+        total += len(blob or b"")
+        if total > MAX_BYTES:
+            raise HttpError(413, f"첨부는 한 통에 모두 {MAX_BYTES >> 20}MiB까지입니다.")
+        files.append((str(name), str(a.get("mime_type") or "application/octet-stream"), blob))
     if master(f"/internal/plants/{company}/{plant}")[0] != 200:
         raise HttpError(404, "메일함(사업장)을 찾을 수 없습니다.")
     in_reply_to = str(data.get("in_reply_to") or "").strip() or None
+    references = str(data.get("references") or "").strip() or None
     with store.read() as c:
-        d = replied_doc(c, company, plant, in_reply_to or "", str(data.get("references") or ""))
-    supplier = None
-    if d:  # 발송 건의 공급사. 구매 서비스가 문서를 못 찾으면 공급사만 비워 두고 원문은 받는다
-        st, o = call(URLS["purchase"], "GET", f"/internal/purchase-orders/{d['res_id']}", {"X-Erp-User": f"{company}/{plant}/{d['author']}"})
-        supplier = o["supplier"] if st == 200 else None
+        d = replied_doc(c, company, plant, in_reply_to or "", references or "")
+    o = None
+    if d:  # 발송 건의 RFQ·공급사. 구매 서비스가 확인해 주지 못하면 미연결로 받는다(재시도는 하지 않는다)
+        try:
+            st, o = call(URLS["purchase"], "GET", f"/internal/purchase-orders/{d['res_id']}", {"X-Erp-User": f"{company}/{plant}/{d['author']}"})
+        except HttpError:
+            st = 503
+        d, o = (d, o) if st == 200 else (None, None)
     with store.write() as c:
         old = one(c.execute("SELECT id, plant_code FROM mail_inbound WHERE company_id=? AND message_id=?", (company, mid)))
+        if old and old["plant_code"] != plant:
+            raise HttpError(409, "같은 Message-ID 메일이 다른 메일함에 이미 있습니다.")
         if old:
-            return 200, load_inbound(c, company, old["plant_code"], str(old["id"]))
-        cur = c.execute("INSERT INTO mail_inbound(company_id,plant_code,message_id,in_reply_to,reply_to,res_id,supplier,sender,sender_name,subject,body,received_at) "
-                        "VALUES (?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)",
-                        (company, plant, mid, in_reply_to, d and d["id"], d and d["res_id"], supplier, sender,
-                         str(data.get("sender_name") or sender), subject, str(data.get("body") or "")))
+            return 200, load_inbound(c, company, plant, str(old["id"]))
+        cur = c.execute("INSERT INTO mail_inbound(company_id,plant_code,message_id,in_reply_to,references_header,reply_to,res_id,rfq_id,supplier,"
+                        "sender,sender_name,subject,body,received_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,COALESCE(?,CURRENT_TIMESTAMP))",
+                        (company, plant, mid, in_reply_to, references, d and d["id"], d and d["res_id"], o and o["rfq_id"], o and o["supplier"],
+                         sender, str(data.get("sender_name") or sender), subject, str(data.get("body") or ""), received_at))
         c.executemany("INSERT INTO inbound_attachment(inbound_id,idx,filename,mime_type,content) VALUES (?,?,?,?,?)",
                       [(cur.lastrowid, n, *f) for n, f in enumerate(files, 1)])
         return 201, load_inbound(c, company, plant, str(cur.lastrowid))
