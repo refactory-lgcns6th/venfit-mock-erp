@@ -8,7 +8,6 @@
 | [manuals/src/](manuals/src/) | 매뉴얼 원본(HTML)과 공통 스타일, PDF를 다시 만드는 `build.py` |
 | [images/](images/) | README와 매뉴얼이 쓰는 화면 캡처. ERP별 폴더(`vdf/`, `dodam/`, `erp-first/`, `narugyeol/`)와 로고(`brand/`) |
 | [law_file/](law_file/) | 법령 공식 원문 보관본과 검색용 출처 목록. ERP_first 법령 검토가 읽음 |
-| [agent-log.md](agent-log.md) | AI 에이전트 작업 기록 |
 
 ## 매뉴얼 다시 만들기
 

@@ -177,7 +177,6 @@ Python 3.11 이상만 있으면 됩니다. 저장소 루트에서 실행합니�
 | [ERP_first/README.md](ERP_first/README.md) · [SYSTEM_FLOW.md](ERP_first/SYSTEM_FLOW.md) | 기존 시연 ERP의 실행, 데이터 구조, 화면·버튼별 API |
 | [ERP_second/README.md](ERP_second/README.md) · [MANUAL.md](ERP_second/MANUAL.md) | 나루결 ERP 실행과 인수인계 |
 | [docs/README.md](docs/README.md) | docs 폴더 안내 (매뉴얼, 이미지, 법령 원문) |
-| [docs/agent-log.md](docs/agent-log.md) | AI 작업 기록 |
 
 ## 저장소 구조
 
@@ -194,8 +193,7 @@ venfit-mock-erp/
 └── docs/
     ├── manuals/           ERP별 사용 매뉴얼 PDF + 원본(src/)
     ├── images/            README·매뉴얼 화면 캡처와 로고(brand/)
-    ├── law_file/          법령 공식 원문 보관본 (ERP_first 법령 검토가 읽음)
-    └── agent-log.md
+    └── law_file/          법령 공식 원문 보관본 (ERP_first 법령 검토가 읽음)
 ```
 
 ## 준비물과 포트
@@ -229,7 +227,6 @@ python -B -m unittest discover -s ERP_second/tests -v
 
 - `feature/*` → `develop` → `main` 순서로 PR로만 합칩니다. 이슈·PR은 [org `.github` 레포](https://github.com/refactory-lgcns6th/.github)의 템플릿을 따릅니다.
 - 다른 사람 폴더를 고쳐야 하면 먼저 담당자에게 알립니다.
-- AI가 한 작업은 [docs/agent-log.md](docs/agent-log.md)에 남깁니다.
 
 <div align="center">
 <br>
