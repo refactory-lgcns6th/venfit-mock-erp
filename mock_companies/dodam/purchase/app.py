@@ -1,18 +1,20 @@
 """도담푸드 구매 서비스 (K-ERP 참고 모델): 청구품의 → (견적요청서 → 공급사 응답) → 발주.
 
-벤핏이 쓰는 곳: 청구품의 등록(POST .../approval-requests), 추천 견적 접수함(POST .../quote-inbox).
-발주는 ERP 구매 담당자의 일이다. 단가 출처 다섯 가지와 잔량 규칙을 여기서 강제한다.
+벤핏이 쓰는 곳: 청구품의 등록(POST .../approval-requests, submit=true 면 상신까지), 견적 기록(.../quotes), 단가확정 기록(.../selections).
+발주는 ERP 구매 담당자의 일이다(단가확정 건은 발주등록에서 불러온다). 단가 출처 다섯 가지와 잔량 규칙을 여기서 강제한다.
 청구품의 항목과 견적요청서(RFQ)는 Ven:Fit 가상 고객사 구매요청서 양식과 RFQ 작성 정책(policy.py)을 따른다(2026-12-07).
 """
 import base64
+import json
+import re
 from datetime import date, datetime
 from pathlib import Path
 
-from dodam.common import COMPANY, MST, PUR_ORD, PUR_REQ, QT_IN, RFQ, SEED_ENV, URLS, authorize, db_env, master
+from dodam.common import COMPANY, MST, PRC_FIX, PUR_ORD, PUR_REQ, RFQ, SEED_ENV, URLS, authorize, db_env, master
 from dodam.purchase import policy
 from kit.events import consume
-from kit.quote_receipts import get_receipt, quote_input, receive_quote
-from kit.web import App, HttpError, Store, call, fingerprint, need, one, qty, rows
+from kit.quote_receipts import get_receipt, quote_input, receive_quote, reference
+from kit.web import App, HttpError, Store, call, fingerprint, need, objs, one, qty, rows, scalars
 
 store = Store(db_env("purchase"), Path(__file__).parent, "dodam-purchase.sqlite3", SEED_ENV)
 app = App("dodam-purchase")
@@ -49,7 +51,7 @@ def now() -> str:
 
 def next_no(c, table: str, col: str, prefix: str, site: str, day: str, sep: str = "") -> str:
     base = f"{prefix}{sep}{day.replace('-', '')}{sep}"
-    n = c.execute(f"SELECT count(*) FROM {table} WHERE company_code=? AND site_code=? AND {col} LIKE ?", (COMPANY, site, base + "%")).fetchone()[0]
+    n = c.execute(f"SELECT count(DISTINCT {col}) FROM {table} WHERE company_code=? AND site_code=? AND {col} LIKE ?", (COMPANY, site, base + "%")).fetchone()[0]
     return f"{base}{n + 1:03d}"
 
 
@@ -75,8 +77,9 @@ def log_event(c, site: str, no: str, action: str, emp: str, comment: str = ""):
               (COMPANY, site, no, seq, action, emp, now(), comment))
 
 
-def add_files(c, site: str, emp: str, owner: str, owner_no: str, files, line_no: int = 0):
-    for f in files or []:
+def add_files(c, site: str, emp: str, owner: str, owner_no: str, data: dict, line_no: int = 0):
+    for f in objs(data, "attachments"):
+        scalars(f, "filename", "mime_type")
         filename, mime, content = need(f, "filename", "mime_type", "content_base64")
         try:
             blob = base64.b64decode(content, validate=True)
@@ -107,15 +110,36 @@ def put_attrs(c, table: str, keys: dict, line_no: int, values: dict):
                   [(*keys.values(), line_no, k, v) for k, v in values.items()])
 
 
-def ordered_milli(c, site: str, no: str, line: int) -> int:
+def permitted(site: str, emp: str, menu: str, action: str) -> bool:
+    """권한이 있는지만 본다(없거나 사업장이 없으면 False). 응답 일부를 권한에 따라 빼거나 다른 사업장 자료를 참조할 때 쓴다."""
+    status, res = master(f"/internal/permissions/{site}/{emp}/{menu}/{action}")
+    if status not in (200, 404):
+        raise HttpError(502, "기준정보 서비스 응답 오류")
+    return status == 200 and bool(res["allowed"])
+
+
+def issued_milli(c, site: str, cond: str, args) -> int:
+    """취소되지 않은 발주의 발주 수량 합계. 종결된 발주도 낸 수량만큼 센다."""
     return c.execute(
         "SELECT COALESCE(SUM(l.ordered_qty_milli),0) FROM purchase_order_line l JOIN purchase_order h "
         "ON h.company_code=l.company_code AND h.site_code=l.site_code AND h.order_no=l.order_no "
-        "WHERE l.company_code=? AND l.site_code=? AND l.source_request=? AND l.source_request_line=? AND h.order_state='issued'",
-        (COMPANY, site, no, line)).fetchone()[0]
+        f"WHERE l.company_code=? AND l.site_code=? AND {cond} AND h.order_state='issued'", (COMPANY, site, *args)).fetchone()[0]
 
 
-def request_view(c, r: dict, detail: bool) -> dict:
+def ordered_milli(c, site: str, no: str, line: int) -> int:
+    return issued_milli(c, site, "l.source_request=? AND l.source_request_line=?", (no, line))
+
+
+def line_items(data: dict) -> list[dict]:
+    """필수 품목행. objs 는 거짓값({}·false·0)을 빈 배열로 읽으므로 비었으면 여기서 400."""
+    lines = objs(data, "lines")
+    if not lines:
+        raise HttpError(400, "lines 에 품목행이 하나 이상 필요합니다.")
+    return lines
+
+
+def request_view(c, r: dict, detail: bool, selections: bool = False) -> dict:
+    """selections: 상세에 단가확정 건(확정 거래처·단가·사유)을 넣을지. 그 사업장의 PRC_FIX/read 가 있을 때만 True 로 부른다."""
     site, no = r["site_code"], r["request_no"]
     lines = rows(c.execute("SELECT line_no, item_code, requested_qty_milli, item_name, spec, uom_code, need_by, equipment, note FROM approval_request_line "
                            "WHERE company_code=? AND site_code=? AND request_no=? ORDER BY line_no", (COMPANY, site, no)))
@@ -137,8 +161,8 @@ def request_view(c, r: dict, detail: bool) -> dict:
             "SELECT DISTINCT h.order_no, h.vendor_code, h.order_state FROM purchase_order h JOIN purchase_order_line l "
             "ON l.company_code=h.company_code AND l.site_code=h.site_code AND l.order_no=h.order_no "
             "WHERE h.company_code=? AND h.site_code=? AND l.source_request=? ORDER BY h.order_no", (COMPANY, site, no)))
-        out["quote_inbox"] = [x["handoff_key"] for x in rows(c.execute(
-            "SELECT handoff_key FROM quote_inbox WHERE company_code=? AND site_code=? AND request_no=? ORDER BY received_at", (COMPANY, site, no)))]
+        if selections:
+            out["selections"] = selection_lines(c, "s.request_no=? AND s.superseded_at IS NULL", (site, no))  # 발주등록에서 불러올 확정 건
         out["rfqs"] = rows(c.execute(
             "SELECT DISTINCT r.rfq_no, r.rfq_type, r.title, r.due_at FROM rfq r JOIN rfq_line l ON l.company_code=r.company_code AND l.site_code=r.site_code "
             "AND l.rfq_no=r.rfq_no WHERE r.company_code=? AND r.site_code=? AND l.source_request=? ORDER BY r.rfq_no", (COMPANY, site, no)))
@@ -159,13 +183,16 @@ def create_request(req):
     site = req.params["site"]
     emp = authorize(req, PUR_REQ, "create")
     data = req.json
-    reason, lines = need(data, "reason", "lines")
+    scalars(data, "reason", "title", "remark", "need_by", "requested_on", "doc_type", "interface_key")
+    reason, _ = need(data, "reason", "lines")
+    lines = line_items(data)
     ikey = str(data["interface_key"]) if data.get("interface_key") else None
     doc_type = data.get("doc_type") or "ZCON"
     if doc_type not in DOC_TYPES:
         raise HttpError(400, f"문서유형은 {', '.join(DOC_TYPES)} 중 하나입니다: {doc_type}")
     checked = []
     for i, ln in enumerate(lines, 1):
+        scalars(ln, "item_name", "spec", "uom_code", "need_by", "equipment", "note")
         code, m = ln.get("item_code"), to_milli(ln)
         if m <= 0:
             raise HttpError(400, f"{i}번 라인의 수량이 필요합니다.")
@@ -180,7 +207,10 @@ def create_request(req):
     today = data.get("requested_on") or date.today().isoformat()
     state = "submitted" if data.get("submit") else "draft"
     with store.write() as c:
+        # 연계 키는 회사 전체에서 하나지만 처음 번호는 같은 사업장 요청에만 돌려준다(다른 사업장 품의 번호를 알려 주지 않는다, 감사 B18)
         if ikey and (dup := one(c.execute("SELECT site_code, request_no FROM approval_request WHERE company_code=? AND interface_key=?", (COMPANY, ikey)))):
+            if dup["site_code"] != site:
+                raise HttpError(409, "다른 사업장에서 이미 쓴 interface_key 입니다.")
             raise HttpError(409, "같은 interface_key 로 등록된 청구품의가 있습니다.", site=dup["site_code"], request_no=dup["request_no"])
         no = next_no(c, "approval_request", "request_no", "QP", site, today)
         c.execute("INSERT INTO approval_request(company_code,site_code,request_no,requested_by,requested_on,need_by,reason,approval_state,title,doc_type,dept,remark,interface_key) "
@@ -190,7 +220,7 @@ def create_request(req):
         c.executemany("INSERT INTO approval_request_line(company_code,site_code,request_no,line_no,item_code,requested_qty_milli,item_name,spec,uom_code,need_by,equipment,note) "
                       "VALUES (:c,:s,:no,:line_no,:item_code,:requested_qty_milli,:item_name,:spec,:uom_code,:need_by,:equipment,:note)",
                       [{"c": COMPANY, "s": site, "no": no, **x} for x in checked])
-        add_files(c, site, emp, "approval_request", no, data.get("attachments"))
+        add_files(c, site, emp, "approval_request", no, data)
         log_event(c, site, no, "create", emp)
         if state == "submitted":
             log_event(c, site, no, "submit", emp)
@@ -215,15 +245,18 @@ def list_requests(req):
 
 @app.route("GET", "/sites/{site}/approval-requests/{no}")
 def get_request(req):
+    """상세. 단가확정 건(selections)은 이 사업장의 단가확정 조회 권한(PRC_FIX/read)이 있을 때만 넣는다."""
     site = req.params["site"]
-    authorize(req, PUR_REQ, "read")
+    emp = authorize(req, PUR_REQ, "read")
+    show = permitted(site, emp, PRC_FIX, "read")
     with store.read() as c:
-        return request_view(c, load_request(c, site, req.params["no"]), detail=True)
+        return request_view(c, load_request(c, site, req.params["no"]), detail=True, selections=show)
 
 
 def _move(req, action, frm, to, extra=""):
     site = req.params["site"]
     emp = authorize(req, PUR_REQ, "create" if action == "submit" else "approve")
+    show = permitted(site, emp, PRC_FIX, "read")
     with store.write() as c:
         r = load_request(c, site, req.params["no"])
         if r["closed_at"]:
@@ -233,7 +266,7 @@ def _move(req, action, frm, to, extra=""):
         c.execute(f"UPDATE approval_request SET approval_state=?{extra} WHERE company_code=? AND site_code=? AND request_no=?",
                   (to, *((emp, now()) if extra else ()), COMPANY, site, r["request_no"]))
         log_event(c, site, r["request_no"], action, emp, str(req.json.get("comment", "")).strip())
-        return request_view(c, load_request(c, site, r["request_no"]), detail=True)
+        return request_view(c, load_request(c, site, r["request_no"]), detail=True, selections=show)
 
 
 @app.route("POST", "/sites/{site}/approval-requests/{no}/submit")
@@ -257,6 +290,7 @@ def close_request(req):
     site = req.params["site"]
     emp = authorize(req, PUR_REQ, "close")
     (reason,) = need(req.json, "reason")
+    show = permitted(site, emp, PRC_FIX, "read")
     with store.write() as c:
         r = load_request(c, site, req.params["no"])
         if r["closed_at"]:
@@ -264,7 +298,7 @@ def close_request(req):
         c.execute("UPDATE approval_request SET closed_at=?, closed_by=?, closure_reason=? WHERE company_code=? AND site_code=? AND request_no=?",
                   (now(), emp, reason, COMPANY, site, r["request_no"]))
         log_event(c, site, r["request_no"], "close", emp, reason)
-        return request_view(c, load_request(c, site, r["request_no"]), detail=True)
+        return request_view(c, load_request(c, site, r["request_no"]), detail=True, selections=show)
 
 
 @app.route("GET", "/sites/{site}/attachments/{att_id}")
@@ -413,7 +447,8 @@ def create_rfq(req):
 
 
 def record_rfq(c, site, emp, data):
-    rtype, title, due_at, lines = need(data, "rfq_type", "title", "due_at", "lines")
+    rtype, title, due_at, _ = need(data, "rfq_type", "title", "due_at", "lines")
+    lines = line_items(data)
     datetime.fromisoformat(due_at)  # 틀리면 400
     st, me = call(URLS["master"], "GET", f"/sites/{site}/me", {"X-Emp-No": emp})
     site_name = next((s["name"] for s in master("/accounts")[1].get("sites", []) if s["site_code"] == site), site)
@@ -450,8 +485,8 @@ def record_rfq(c, site, emp, data):
                    int(ln.get("substitute_ok", True)), ln.get("quality", ""), ln.get("note", "")))
         put_attrs(c, "rfq_attr", {"company_code": COMPANY, "site_code": site, "rfq_no": no}, line_no,
                   policy.check(rtype, require, "line", ln.get("attrs"), ln.get("applies", ())))
-        add_files(c, site, emp, "rfq", no, ln.get("attachments"), line_no)
-    add_files(c, site, emp, "rfq", no, data.get("attachments"))
+        add_files(c, site, emp, "rfq", no, ln, line_no)
+    add_files(c, site, emp, "rfq", no, data)
     add_vendors(c, site, no, data.get("vendors"))
     return load_rfq(c, site, no)
 
@@ -574,7 +609,7 @@ def external_response_view(c, response_id):
 @app.route("POST", "/sites/{site}/approval-requests/{no}/quotes")
 def register_external_quote(req):
     site, no = req.params["site"], req.params["no"]
-    emp = authorize(req, QT_IN, "create")
+    emp = authorize(req, RFQ, "create")
     data = quote_input(req.json, "vendor_code", "quote_no", "unit_price_minor")
     with store.read() as c:
         load_request(c, site, no)
@@ -623,8 +658,189 @@ def register_external_quote(req):
 
 @app.route("GET", "/sites/{site}/integration-documents/quote/{external_ref}")
 def get_external_quote_receipt(req):
-    authorize(req, QT_IN, "read")
+    authorize(req, RFQ, "read")
     return get_receipt(store, (COMPANY, req.params["site"]), req.params["external_ref"], external_response_view)
+
+
+# ---------- 단가확정 (Ven:Fit 선정 기록, #68) ----------
+def selection_lines(c, cond: str, args) -> list[dict]:
+    """단가확정 행과 근거 견적행의 확정 단가·통화. 발주등록 불러오기와 접수 조회가 같이 쓴다."""
+    return rows(c.execute(
+        "SELECT s.selection_no, s.request_line, s.vendor_code, s.reason, s.selected_by, s.selected_at, s.superseded_at, p.selection_no AS replaces, "
+        "s.response_id AS quote_response, s.response_line AS quote_line, d.external_ref AS quote_external_ref, h.rfq_no, h.revision, h.currency, "
+        "h.valid_till, l.unit_price_minor, l.quoted_total_minor, l.offered_qty_milli FROM supplier_selection s "
+        "JOIN rfq_response h ON h.response_id=s.response_id JOIN rfq_response_line l ON l.response_id=s.response_id AND l.line_no=s.response_line "
+        "LEFT JOIN supplier_selection p ON p.selection_id=s.replaces LEFT JOIN integration_document d ON d.document_type='quote' AND d.quote_id=s.response_id "
+        f"WHERE s.company_code=? AND s.site_code=? AND {cond} ORDER BY s.request_line", (COMPANY, *args)))
+
+
+def selection_input(data: dict, external: bool = True) -> dict:
+    """형식 검사(400, 접수 기록 없음). 근거 견적행은 외부 연동이면 견적 외부 참조, 직원 확정이면 견적 응답 품목행(quote_response·quote_line).
+    행은 품의 행 순서로 정렬해 같은 내용이면 같은 지문이 되게 한다."""
+    vendor, lines = data.get("vendor_code"), objs(data, "lines")
+    if not isinstance(vendor, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", vendor):
+        raise HttpError(400, "vendor_code 값이 올바르지 않습니다.")
+    if not lines:
+        raise HttpError(400, "단가확정 품목행이 필요합니다.")
+    out = []
+    for ln in lines:
+        n, reason = ln.get("request_line"), ln.get("reason")
+        if type(n) is not int or not 1 <= n <= 1_000_000_000:
+            raise HttpError(400, "request_line 값이 올바르지 않습니다.")
+        if not isinstance(reason, str) or not reason.strip():
+            raise HttpError(400, f"{n}번 품목행의 선정 사유(reason)가 필요합니다.")
+        if external:
+            basis = {"quote_external_ref": reference(ln.get("quote_external_ref"))}
+        else:
+            basis = {k: ln.get(k) for k in ("quote_response", "quote_line")}
+            if any(type(v) is not int or not 1 <= v <= (1 << 62) for v in basis.values()):
+                raise HttpError(400, f"{n}번 품목행의 quote_response·quote_line 값이 올바르지 않습니다.")
+        out.append({"request_line": n, **basis, "reason": reason})
+    if len({x["request_line"] for x in out}) != len(out):
+        raise HttpError(400, "같은 품의 행이 중복되었습니다.")
+    result = {"vendor_code": vendor, "lines": sorted(out, key=lambda x: x["request_line"])}
+    return {**result, "external_ref": reference(data.get("external_ref"))} if external else result
+
+
+def save_selection(c, site: str, no: str, emp: str, data: dict, corrects: str | None) -> str:
+    """업무 검증과 저장. 거절(422·409)은 접수 결과로 남고 문서 전체가 저장되지 않는다. 정정은 대상 행의 이전 확정을 끝내고 새 확정으로 바꾼다."""
+    request = load_request(c, site, no)
+    if request["approval_state"] != "approved":
+        raise HttpError(422, "승인되지 않은 청구품의입니다.", code="REQUEST_NOT_APPROVED")
+    if request["closed_at"]:
+        raise HttpError(422, "종결된 청구품의입니다.", code="REQUEST_CLOSED")
+    request_lines = {x[0] for x in c.execute("SELECT line_no FROM approval_request_line WHERE company_code=? AND site_code=? AND request_no=?", (COMPANY, site, no))}
+    number = next_no(c, "supplier_selection", "selection_no", "PF", site, date.today().isoformat())
+    for ln in data["lines"]:
+        n = ln["request_line"]
+        if n not in request_lines:
+            raise HttpError(422, "청구품의에 없는 품목행입니다.", code="REQUEST_LINE_NOT_FOUND", request_line=n)
+        if "quote_external_ref" in ln:  # 외부 연동: 접수된 견적판
+            which, args = ("h.response_id=(SELECT quote_id FROM integration_document WHERE company=h.company_code AND site=h.site_code "
+                           "AND document_type='quote' AND status='accepted' AND external_ref=?)"), (ln["quote_external_ref"],)
+        else:  # 직원 확정: 견적 응답 품목행
+            which, args = "h.response_id=? AND l.line_no=?", (ln["quote_response"], ln["quote_line"])
+        quote = one(c.execute("SELECT l.response_id, l.line_no, l.unit_price_minor, h.valid_till FROM rfq_response h JOIN rfq_response_line l ON l.response_id=h.response_id "
+                              "JOIN rfq_line q ON q.company_code=h.company_code AND q.site_code=h.site_code AND q.rfq_no=h.rfq_no AND q.line_no=l.line_no "
+                              f"WHERE h.company_code=? AND h.site_code=? AND h.vendor_code=? AND q.source_request=? AND q.source_line=? AND {which}",
+                              (COMPANY, site, data["vendor_code"], no, n, *args)))
+        if not quote:
+            raise HttpError(422, "이 품의 행·거래처로 접수된 견적행이 아닙니다.", code="QUOTE_LINE_NOT_FOUND", request_line=n)
+        missing = [k for k in ("unit_price_minor", "valid_till") if quote[k] is None]
+        if missing:  # 발주에 못 쓰는 확정이 유효하게 남지 않게 확정할 때 막는다(B4)
+            raise HttpError(422, f"{n}번 품목행의 견적에 발주에 필요한 단가·유효기한이 없습니다.", code="QUOTE_NOT_ORDERABLE", request_line=n, missing=missing)
+        current = one(c.execute("SELECT selection_id, selection_no FROM supplier_selection WHERE company_code=? AND site_code=? AND request_no=? "
+                                "AND request_line=? AND superseded_at IS NULL", (COMPANY, site, no, n)))
+        if corrects is None and current:
+            raise HttpError(409, f"{n}번 품목행은 이미 단가확정되었습니다. 바꾸려면 정정하세요.", code="SELECTION_EXISTS",
+                            request_line=n, selection_no=current["selection_no"])
+        if corrects is not None and (not current or current["selection_no"] != corrects):
+            raise HttpError(409, f"{n}번 품목행의 유효한 단가확정이 {corrects}이(가) 아닙니다.", code="SELECTION_SUPERSEDED", request_line=n)
+        if current:
+            c.execute("UPDATE supplier_selection SET superseded_at=? WHERE selection_id=?", (now(), current["selection_id"]))
+        c.execute("INSERT INTO supplier_selection(company_code,site_code,selection_no,request_no,request_line,vendor_code,response_id,response_line,reason,selected_by,replaces) "
+                  "VALUES (?,?,?,?,?,?,?,?,?,?,?)", (COMPANY, site, number, no, n, data["vendor_code"], quote["response_id"], quote["line_no"],
+                                                    ln["reason"], emp, current and current["selection_id"]))
+    return number
+
+
+def selection_receipt(c, site: str, ref: str) -> dict | None:
+    return one(c.execute("SELECT * FROM integration_document WHERE company=? AND site=? AND document_type='selection' AND external_ref=?", (COMPANY, site, reference(ref))))
+
+
+def selection_receipt_view(c, receipt: dict) -> dict:
+    body = {key: receipt[key] for key in ("external_ref", "document_type", "request_no", "vendor", "status", "processed_at")}
+    if receipt["status"] == "rejected":
+        return {**body, "error": json.loads(receipt["error_json"]), "erp_registration_no": None, "lines": []}
+    return {**body, "erp_registration_no": receipt["selection_no"], "lines": selection_lines(c, "s.selection_no=?", (receipt["site"], receipt["selection_no"]))}
+
+
+# shortcut: receive_quote와 같은 규칙의 중복, I1의 VDF 선정 접수와 통합할 때 kit로 합친다
+def receive_selection(site: str, no: str, corrects: str | None, data: dict, emp: str):
+    """같은 external_ref 재호출은 200과 같은 선정 번호를 주고, 본문은 처음 응답이 아니라 현재 상태(정정되면 superseded_at)다. 이력은 접수 조회 GET이 맡는다."""
+    ref, digest = data["external_ref"], fingerprint([no, corrects, data])
+    with store.write() as c:
+        existing = selection_receipt(c, site, ref)
+        if existing:
+            if existing["content_hash"] != digest:
+                raise HttpError(409, "같은 외부 참조에 다른 단가확정이 접수되었습니다.", code="EXTERNAL_REF_CONFLICT")
+            return (200 if existing["status"] == "accepted" else existing["http_status"]), selection_receipt_view(c, existing)
+        c.execute("SAVEPOINT selection_document")
+        try:
+            number, status, state, error = save_selection(c, site, no, emp, data, corrects), 201, "accepted", None
+        except HttpError as exc:
+            if exc.status not in (409, 422):
+                raise
+            c.execute("ROLLBACK TO selection_document")
+            number, status, state = None, exc.status, "rejected"
+            error = json.dumps({"status": exc.status, "message": exc.message, **exc.extra}, ensure_ascii=False)
+        c.execute("RELEASE selection_document")
+        c.execute("INSERT INTO integration_document(company,site,document_type,external_ref,request_no,vendor,content_hash,status,http_status,selection_no,error_json) "
+                  "VALUES (?,?,'selection',?,?,?,?,?,?,?,?)", (COMPANY, site, ref, no, data["vendor_code"], digest, state, status, number, error))
+        return status, selection_receipt_view(c, selection_receipt(c, site, ref))
+
+
+def selection_target(c, site: str, no: str, corrects: str | None):
+    """경로의 품의와 정정 대상 단가확정이 없으면 404(접수 기록 없음)."""
+    load_request(c, site, no)
+    if corrects and not c.execute("SELECT 1 FROM supplier_selection WHERE company_code=? AND site_code=? AND request_no=? AND selection_no=?",
+                                  (COMPANY, site, no, corrects)).fetchone():
+        raise HttpError(404, "단가확정을 찾을 수 없습니다.")
+
+
+def record_selection(req, corrects: str | None):
+    """Ven:Fit 이 승인받은 업체 선정을 단가확정으로 기록한다. 발주는 만들지 않는다(직원이 발주등록에서 불러온다)."""
+    site, no = req.params["site"], req.params["no"]
+    emp = authorize(req, PRC_FIX, "create")
+    data = selection_input(req.json)
+    with store.read() as c:
+        selection_target(c, site, no, corrects)
+    return receive_selection(site, no, corrects, data, emp)
+
+
+def fix_price(req, corrects: str | None):
+    """직원 단가확정(이카운트 [확정단가선택/수정] → [단가확정/저장]): 견적접수비교에서 견적 응답 품목행을 직접 고른다.
+    외부 참조와 접수 기록(integration_document) 없이, 저장 규칙(행마다 유효한 확정 하나, 409, 정정)은 외부 선정과 같다."""
+    site, no = req.params["site"], req.params["no"]
+    emp = authorize(req, PRC_FIX, "create")
+    data = selection_input(req.json, external=False)
+    with store.write() as c:
+        selection_target(c, site, no, corrects)
+        number = save_selection(c, site, no, emp, data, corrects)
+        return 201, {"selection_no": number, "request_no": no, "vendor_code": data["vendor_code"], "lines": selection_lines(c, "s.selection_no=?", (site, number))}
+
+
+@app.route("POST", "/sites/{site}/approval-requests/{no}/price-fixes")
+def staff_price_fix(req):
+    return fix_price(req, None)
+
+
+@app.route("POST", "/sites/{site}/approval-requests/{no}/price-fixes/{selection_no}/corrections")
+def staff_price_fix_correction(req):
+    return fix_price(req, req.params["selection_no"])
+
+
+@app.route("POST", "/sites/{site}/approval-requests/{no}/selections")
+def register_selection(req):
+    """품의 행마다 유효한 단가확정은 하나다. 이미 확정된 행이 섞이면 문서 전체를 409 SELECTION_EXISTS 로 거절한다."""
+    return record_selection(req, None)
+
+
+@app.route("POST", "/sites/{site}/approval-requests/{no}/selections/{selection_no}/corrections")
+def correct_selection(req):
+    """URL 의 단가확정이 대상 행마다 지금 유효해야 한다. 이미 바뀌었으면 409 SELECTION_SUPERSEDED. 이전 확정은 원래 외부 참조로 계속 조회된다."""
+    return record_selection(req, req.params["selection_no"])
+
+
+@app.route("GET", "/sites/{site}/integration-documents/selection/{external_ref}")
+def get_selection_receipt(req):
+    site = req.params["site"]
+    authorize(req, PRC_FIX, "read")
+    with store.read() as c:
+        found = selection_receipt(c, site, req.params["external_ref"])
+        if found is None:
+            raise HttpError(404, "단가확정 접수 기록을 찾을 수 없습니다.")
+        return selection_receipt_view(c, found)
 
 
 # ---------- 발주 ----------
@@ -636,9 +852,10 @@ def order_view(c, site: str, no: str) -> dict:
         "SELECT l.line_no, l.source_request, l.source_request_line, r.item_code, l.ordered_qty_milli, l.price_basis, l.price_id, "
         "(SELECT COALESCE(SUM(x.qty_milli),0) FROM order_line_receipt x WHERE x.company_code=l.company_code AND x.site_code=l.site_code "
         "AND x.order_no=l.order_no AND x.order_line=l.line_no) AS posted_qty_milli, "
-        "l.prior_order_site, l.prior_order_no, l.prior_order_line, l.currency, l.unit_price_minor, l.quote_response, l.quote_line, q.rfq_no AS quote_rfq FROM purchase_order_line l "
+        "l.prior_order_site, l.prior_order_no, l.prior_order_line, l.currency, l.unit_price_minor, l.quote_response, l.quote_line, q.rfq_no AS quote_rfq, "
+        "s.selection_no AS quote_selection FROM purchase_order_line l "
         "JOIN approval_request_line r ON r.company_code=l.company_code AND r.site_code=l.site_code AND r.request_no=l.source_request AND r.line_no=l.source_request_line "
-        "LEFT JOIN rfq_response q ON q.response_id=l.quote_response "
+        "LEFT JOIN rfq_response q ON q.response_id=l.quote_response LEFT JOIN supplier_selection s ON s.selection_id=l.selection_id "
         "WHERE l.company_code=? AND l.site_code=? AND l.order_no=? ORDER BY l.line_no", (COMPANY, site, no)))
     total = 0
     for ln in lines:
@@ -651,7 +868,7 @@ def order_view(c, site: str, no: str) -> dict:
         else:
             for k in ("prior_order_site", "prior_order_no", "prior_order_line"):
                 ln.pop(k)
-        quote = {"response_id": ln.pop("quote_response"), "line": ln.pop("quote_line"), "rfq_no": ln.pop("quote_rfq")}
+        quote = {"response_id": ln.pop("quote_response"), "line": ln.pop("quote_line"), "rfq_no": ln.pop("quote_rfq"), "selection_no": ln.pop("quote_selection")}
         if quote["response_id"]:
             ln["quote"] = quote
     return {"site": site, "order_no": no, "vendor_code": h["vendor_code"], "policy_version": h["policy_version"], "ordered_on": h["ordered_on"],
@@ -660,9 +877,10 @@ def order_view(c, site: str, no: str) -> dict:
             "lines": lines, "supply_amount_minor": total}
 
 
-def _price_for(c, site: str, ln: dict, item: str, vendor: str, ordered_on: str, src: tuple, m: int) -> tuple:
-    """단가 출처 규칙. 반환: (price_id, prior(site,no,line), quote(response,line), currency, unit_price)"""
-    basis, none3, none2 = ln.get("price_basis"), (None, None, None), (None, None)
+def _price_for(c, site: str, emp: str, ln: dict, item: str, vendor: str, ordered_on: str, src: tuple, m: int, quoted: dict) -> tuple:
+    """단가 출처 규칙. 반환: (price_id, prior(site,no,line), quote(response,line,selection_id), currency, unit_price)
+    quoted: 이번 발주에서 견적 응답 품목행별로 앞 라인들이 쓴 수량(같은 견적행 분할 발주의 합계 검사용)."""
+    basis, none3 = ln.get("price_basis"), (None, None, None)
     if basis in ("item", "vendor"):
         pid = ln.get("price_id")
         if not pid:
@@ -678,12 +896,17 @@ def _price_for(c, site: str, ln: dict, item: str, vendor: str, ordered_on: str, 
             raise HttpError(409, f"발주 거래처({vendor})의 단가가 아닙니다: {pid}")
         if not (p["valid_from"] <= ordered_on and (p["valid_to"] is None or ordered_on < p["valid_to"])):
             raise HttpError(409, f"발주일 {ordered_on} 에 유효하지 않은 단가입니다: {pid} ({p['valid_from']} ~ {p['valid_to'] or ''})")
-        return pid, none3, none2, p["currency"], p["unit_price_minor"]
+        return pid, none3, none3, p["currency"], p["unit_price_minor"]
     if basis in ("last_item", "last_vendor"):
         prior = ln.get("prior") or {}
-        psite, pno, pline = prior.get("site", site), prior.get("order_no"), prior.get("line")
+        if not isinstance(prior, dict):
+            raise HttpError(400, "prior 는 객체여야 합니다.")
+        scalars(prior, "site", "order_no", "line")
+        psite, pno, pline = str(prior.get("site") or site), prior.get("order_no"), prior.get("line")
         if not pno or not pline:
             raise HttpError(400, f"price_basis={basis} 에는 prior.order_no 와 prior.line 이 필요합니다.")
+        if psite != site and not permitted(psite, emp, PUR_ORD, "read"):
+            raise HttpError(403, f"권한이 없습니다: {psite} / {PUR_ORD} / read (다른 사업장의 직전 발주를 참조하려면 그 사업장의 발주 조회 권한이 필요합니다)")
         pl = one(c.execute(
             "SELECT l.*, h.vendor_code, h.order_state, r.item_code FROM purchase_order_line l "
             "JOIN purchase_order h ON h.company_code=l.company_code AND h.site_code=l.site_code AND h.order_no=l.order_no "
@@ -695,11 +918,17 @@ def _price_for(c, site: str, ln: dict, item: str, vendor: str, ordered_on: str, 
             raise HttpError(409, f"직전 발주 라인의 품목({pl['item_code']})이 다릅니다.")
         if basis == "last_vendor" and pl["vendor_code"] != vendor:
             raise HttpError(409, f"직전 발주 라인의 거래처({pl['vendor_code']})가 다릅니다.")
-        return None, (psite, pno, int(pline)), none2, pl["currency"], pl["unit_price_minor"]
+        return None, (psite, pno, int(pline)), none3, pl["currency"], pl["unit_price_minor"]
     if basis == "quote":
-        rid, qline = ln.get("quote_response"), ln.get("quote_line")
+        rid, qline, sel = ln.get("quote_response"), ln.get("quote_line"), None
+        if ln.get("selection_no"):  # 단가확정 불러오기(이카운트 발주서입력 [단가요청]): 확정 건이 가리키는 견적판의 견적행으로 발주한다
+            sel = one(c.execute("SELECT selection_id, response_id, response_line FROM supplier_selection WHERE company_code=? AND site_code=? AND selection_no=? "
+                                "AND request_no=? AND request_line=? AND superseded_at IS NULL", (COMPANY, site, ln["selection_no"], *src)))
+            if not sel:
+                raise HttpError(409, f"{src[0]}/{src[1]} 의 유효한 단가확정이 아닙니다: {ln['selection_no']}")
+            rid, qline = sel["response_id"], sel["response_line"]
         if not rid or not qline:
-            raise HttpError(400, "price_basis=quote 에는 quote_response 와 quote_line 이 필요합니다.")
+            raise HttpError(400, "price_basis=quote 에는 selection_no 나 quote_response·quote_line 이 필요합니다.")
         q = one(c.execute("SELECT h.*, l.offered_qty_milli, l.unit_price_minor, q.source_request, q.source_line FROM rfq_response h "
                           "JOIN rfq_response_line l ON l.response_id=h.response_id "
                           "JOIN rfq_line q ON q.company_code=h.company_code AND q.site_code=h.site_code AND q.rfq_no=h.rfq_no AND q.line_no=l.line_no "
@@ -710,7 +939,8 @@ def _price_for(c, site: str, ln: dict, item: str, vendor: str, ordered_on: str, 
             raise HttpError(409, f"발주 거래처({vendor})의 견적이 아닙니다: {q['rfq_no']} {q['vendor_code']}")
         latest = c.execute("SELECT MAX(revision) FROM rfq_response WHERE company_code=? AND site_code=? AND rfq_no=? AND vendor_code=?",
                            (COMPANY, site, q["rfq_no"], vendor)).fetchone()[0]
-        if q["revision"] < latest:
+        # 단가확정은 확정할 때의 견적판(읽기 전용 스냅샷, G2)을 가리킨다. 견적이 나중에 개정돼도 그 판으로 발주하고, 새 판으로 바꾸려면 정정한다
+        if not sel and q["revision"] < latest:
             raise HttpError(409, f"{q['rfq_no']} {vendor} 응답 {q['revision']}회차는 {latest}회차로 바뀌었습니다. 최신 회차로 발주하세요.")
         if q["unit_price_minor"] is None or q["valid_till"] is None:
             raise HttpError(409, "견적 단가와 유효기간을 확인한 뒤 발주하세요.")
@@ -718,9 +948,14 @@ def _price_for(c, site: str, ln: dict, item: str, vendor: str, ordered_on: str, 
             raise HttpError(409, f"견적 유효기간({q['valid_till']})이 지났습니다.")
         if (q["source_request"], q["source_line"]) != src:
             raise HttpError(409, f"이 견적 라인은 {q['source_request']}/{q['source_line']} 의 견적입니다.")
-        if m > q["offered_qty_milli"]:
-            raise HttpError(409, f"견적 수량({qty(q['offered_qty_milli'])})보다 많이 발주할 수 없습니다.")
-        return None, none3, (int(rid), int(qline)), q["currency"], q["unit_price_minor"]
+        key = (int(rid), int(qline))  # 같은 견적행을 여러 발주(행)로 나눠도 합계가 견적 수량을 넘지 않는다. 취소분은 품의 잔량처럼 빼고 센다
+        used, planned = issued_milli(c, site, "l.quote_response=? AND l.quote_line=?", key), quoted.get(key, 0) + m
+        if used + planned > q["offered_qty_milli"]:
+            left = q["offered_qty_milli"] - used
+            raise HttpError(409, f"견적 수량({qty(q['offered_qty_milli'])}) 중 남은 {qty(left)}보다 많이 발주할 수 없습니다.",
+                            remaining=qty(left), requested=qty(planned))
+        quoted[key] = planned
+        return None, none3, (*key, sel and sel["selection_id"]), q["currency"], q["unit_price_minor"]
     raise HttpError(400, "price_basis 는 item | vendor | last_item | last_vendor | quote 중 하나입니다.")
 
 
@@ -750,7 +985,9 @@ def create_order(req):
     site = req.params["site"]
     emp = authorize(req, PUR_ORD, "create")
     data = req.json
-    vendor, lines = need(data, "vendor_code", "lines")
+    scalars(data, "vendor_code", "ordered_on")
+    vendor, _ = need(data, "vendor_code", "lines")
+    lines = line_items(data)
     ordered_on = data.get("ordered_on") or date.today().isoformat()
     if master(f"/internal/vendors/{vendor}")[0] != 200:
         raise HttpError(400, f"등록되지 않은 거래처입니다: {vendor}")
@@ -759,8 +996,10 @@ def create_order(req):
         raise HttpError(409, "사업장 구매 단계 설정이 없습니다.")
     with store.write() as c:
         planned: dict[tuple, int] = {}
+        quoted: dict[tuple, int] = {}
         built = []
         for i, ln in enumerate(lines, 1):
+            scalars(ln, "source_request", "selection_no")
             src, src_line, m = ln.get("source_request"), ln.get("source_line"), to_milli(ln)
             if not src or not src_line or m <= 0:
                 raise HttpError(400, f"{i}번 라인의 source_request, source_line, 수량이 필요합니다.")
@@ -779,10 +1018,10 @@ def create_order(req):
             if planned[key] > remaining:
                 raise HttpError(409, f"{src}/{src_line} 잔량({qty(remaining)})보다 많이 발주할 수 없습니다.", remaining=qty(remaining), requested=qty(planned[key]))
             item = assign_item(c, site, rl, ln.get("item_code"), emp)
-            pid, prior, quote, cur, unit = _price_for(c, site, ln, item, vendor, ordered_on, key, m)
+            pid, prior, quote, cur, unit = _price_for(c, site, emp, ln, item, vendor, ordered_on, key, m, quoted)
             built.append({"line_no": i, "source_request": src, "source_request_line": int(src_line), "ordered_qty_milli": m, "price_basis": ln["price_basis"],
                           "price_id": pid, "prior_order_site": prior[0], "prior_order_no": prior[1], "prior_order_line": prior[2],
-                          "currency": cur, "unit_price_minor": unit, "quote_response": quote[0], "quote_line": quote[1]})
+                          "currency": cur, "unit_price_minor": unit, "quote_response": quote[0], "quote_line": quote[1], "selection_id": quote[2]})
         no = next_no(c, "purchase_order", "order_no", "PO", site, ordered_on)
         c.execute("INSERT INTO purchase_order(company_code,site_code,order_no,vendor_code,policy_version,ordered_on,ordered_by,order_state) VALUES (?,?,?,?,?,?,?,'issued')",
                   (COMPANY, site, no, vendor, stage["policy_version"], ordered_on, emp))
@@ -856,66 +1095,6 @@ def internal_order_line(req):
         raise HttpError(404, "발주 라인 없음")
     return {"order_state": o["order_state"], "closed": o["closed"], "vendor_code": o["vendor_code"], "policy_version": o["policy_version"],
             "item_code": ln["item_code"], "ordered_qty_milli": ln["ordered_qty_milli"]}
-
-
-# ---------- 추천 견적 접수함 (벤핏 쓰기 지점 2) ----------
-@app.route("POST", "/sites/{site}/quote-inbox")
-def receive_quotes(req):
-    """수행계획서 v1.0 시나리오 07 / FR-15. 추천 견적을 순위대로 접수만 한다.
-    같은 handoff_key 로 같은 내용을 다시 보내면 처음 결과를, 품의·사업장·견적 내용 중 하나라도 다르면 409."""
-    site = req.params["site"]
-    emp = authorize(req, QT_IN, "create")
-    data = req.json
-    key, no, reason, offers = need(data, "handoff_key", "request_no", "selection_reason", "offers")
-    sent = fingerprint([site, no, offers])
-    with store.write() as c:
-        r = load_request(c, site, no)
-        prev = one(c.execute("SELECT * FROM quote_inbox WHERE company_code=? AND handoff_key=?", (COMPANY, key)))
-        if prev:
-            if prev["content_hash"] != sent:
-                raise HttpError(409, "같은 handoff_key 로 다른 내용이 이미 접수되었습니다.")
-            return 200, inbox_view(c, key, replay=True)
-        if r["approval_state"] != "approved" or r["closed_at"]:
-            raise HttpError(409, "승인되고 종결되지 않은 청구품의만 견적을 접수할 수 있습니다.")
-        req_lines = {x["line_no"]: x for x in rows(c.execute(
-            "SELECT * FROM approval_request_line WHERE company_code=? AND site_code=? AND request_no=?", (COMPANY, site, no)))}
-        receipt = next_no(c, "quote_inbox", "receipt_no", "QI", site, date.today().isoformat())
-        c.execute("INSERT INTO quote_inbox(company_code,site_code,handoff_key,request_no,sender_emp,selection_reason,content_hash,receipt_no) VALUES (?,?,?,?,?,?,?,?)",
-                  (COMPANY, site, key, no, emp, reason, sent, receipt))
-        for i, off in enumerate(offers, 1):
-            rank = int(off.get("rank") or i)
-            for ln in off.get("lines", []):
-                rl = req_lines.get(int(ln.get("request_line", 0)))
-                if not rl:
-                    raise HttpError(400, f"{no} 에 없는 라인입니다: {ln.get('request_line')}")
-                c.execute("INSERT INTO quote_inbox_line VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                          (COMPANY, key, rank, rl["line_no"], off["vendor_code"], off.get("vendor_name", ""), rl["item_code"],
-                           to_milli(ln), int(ln["unit_price_minor"]), ln["delivery_on"], off.get("source_ref", "")))
-        return 201, inbox_view(c, key, replay=False)
-
-
-def inbox_view(c, key: str, replay: bool) -> dict:
-    h = one(c.execute("SELECT * FROM quote_inbox WHERE company_code=? AND handoff_key=?", (COMPANY, key)))
-    lines = rows(c.execute("SELECT * FROM quote_inbox_line WHERE company_code=? AND handoff_key=? ORDER BY rank, request_line", (COMPANY, key)))
-    offers: dict[int, dict] = {}
-    for ln in lines:
-        o = offers.setdefault(ln["rank"], {"rank": ln["rank"], "vendor_code": ln["vendor_code"], "vendor_name": ln["vendor_name"], "source_ref": ln["source_ref"], "lines": []})
-        o["lines"].append({"request_line": ln["request_line"], "item_code": ln["item_code"], "offered": qty(ln["offered_qty_milli"]),
-                           "unit_price_minor": ln["unit_price_minor"], "delivery_on": ln["delivery_on"]})
-    return {"receipt_no": h["receipt_no"], "handoff_key": key, "site": h["site_code"], "request_no": h["request_no"], "sender_emp": h["sender_emp"],
-            "selection_reason": h["selection_reason"], "received_at": h["received_at"], "replay": replay, "offers": list(offers.values())}
-
-
-@app.route("GET", "/sites/{site}/quote-inbox")
-def list_inbox(req):
-    site = req.params["site"]
-    authorize(req, QT_IN, "read")
-    sql = "SELECT handoff_key FROM quote_inbox WHERE company_code=? AND site_code=?"
-    args: list = [COMPANY, site]
-    if req.query.get("request_no"):
-        sql += " AND request_no=?"; args.append(req.query["request_no"])
-    with store.read() as c:
-        return [inbox_view(c, r["handoff_key"], replay=False) for r in rows(c.execute(sql + " ORDER BY received_at", args))]
 
 
 @app.route("GET", "/sites/{site}/purchase-history")
