@@ -6,7 +6,7 @@ INSERT INTO employee VALUES
 INSERT INTO site_permission VALUES
  ('D01','IC','E1001','PUR_REQ','create'),('D01','IC','E1001','PUR_REQ','read'),('D01','IC','E1001','MST','read'),
  ('D01','IC','E2001','PUR_REQ','read'),('D01','IC','E2001','PUR_REQ','create'),('D01','IC','E2001','PUR_ORD','create'),('D01','IC','E2001','PUR_ORD','read'),
- ('D01','IC','E2001','PUR_ORD','close'),('D01','IC','E2001','QT_IN','create'),('D01','IC','E2001','QT_IN','read'),('D01','IC','E2001','MST','read'),('D01','IC','E2001','RCV','read'),
+ ('D01','IC','E2001','PUR_ORD','close'),('D01','IC','E2001','PRC_FIX','create'),('D01','IC','E2001','PRC_FIX','read'),('D01','IC','E2001','MST','read'),('D01','IC','E2001','RCV','read'),
  ('D01','IC','E2002','PUR_REQ','read'),('D01','IC','E2002','PUR_REQ','approve'),('D01','IC','E2002','PUR_REQ','close'),('D01','IC','E2002','PUR_ORD','read'),
  ('D01','IC','E3001','RCV','create'),('D01','IC','E3001','RCV','read'),('D01','IC','E3001','RCV','post'),('D01','IC','E3001','PUR_ORD','read'),
  ('D01','IC','E3002','QC','create'),('D01','IC','E3002','RCV','read'),
@@ -50,7 +50,7 @@ INSERT INTO site_permission VALUES
  ('D01','AS','E9004','RCV','read'),
  ('D01','AS','E9004','RCV','post'),
  ('D01','AS','E9004','PUR_ORD','read'),
- ('D01','AS','E9001','QT_IN','read'),
+ ('D01','AS','E9001','PRC_FIX','read'),
  ('D01','AS','E9001','RCV','read');
 INSERT INTO item(company_code,item_code,name,spec,uom_code) VALUES
  ('D01','PK-FILM-500','포장 필름','PE, 500mm x 1000m','RL'),

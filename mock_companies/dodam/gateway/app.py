@@ -1,7 +1,7 @@
 """도담푸드의 Ven:Fit 전용 외부 API. 회사 밖(Ven:Fit)은 이 주소 하나만 안다.
 
-Ven:Fit 대응표(docs/venfit-integration.md)에 있는 경로만 연다. 발주 등록·승인·입고 같은
-ERP 내부 업무는 직원용 web 서비스로만 들어온다.
+Ven:Fit 대응표(docs/venfit-integration.md)에 있는 경로만 연다. 발주 등록·승인·입고 처리 같은
+ERP 내부 업무는 직원용 web 서비스로만 들어온다(입고 행은 조회만 연다).
 
 인증: Authorization: Bearer <회사가 발급한 토큰> + X-Emp-No (사번)
 """
@@ -15,13 +15,13 @@ VENFIT_ROUTES = [(m, re.compile(p)) for m, p in (
     ("GET", r"/master/sites/[^/]+/(items|me|vendors|prices)"),
     ("GET", r"/purchase/sites/[^/]+/purchase-history"),
     ("GET", r"/purchase/sites/[^/]+/approval-requests(/[^/]+)?"),
-    ("POST", r"/purchase/sites/[^/]+/approval-requests"),
-    ("POST", r"/purchase/sites/[^/]+/approval-requests/[^/]+/submit"),
+    ("POST", r"/purchase/sites/[^/]+/approval-requests"),  # 상신은 등록 때 submit=true 로만 한다(별도 /submit 은 직원용)
     ("POST", r"/purchase/sites/[^/]+/approval-requests/[^/]+/quotes"),
-    ("GET", r"/purchase/sites/[^/]+/integration-documents/quote/[A-Za-z0-9_-]{1,64}"),
-    ("GET", r"/purchase/sites/[^/]+/quote-inbox"),
-    ("POST", r"/purchase/sites/[^/]+/quote-inbox"),
+    ("POST", r"/purchase/sites/[^/]+/approval-requests/[^/]+/selections"),
+    ("POST", r"/purchase/sites/[^/]+/approval-requests/[^/]+/selections/[^/]+/corrections"),
+    ("GET", r"/purchase/sites/[^/]+/integration-documents/(quote|selection)/[A-Za-z0-9_-]{1,64}"),
     ("GET", r"/purchase/sites/[^/]+/purchase-orders"),
+    ("GET", r"/receiving/sites/[^/]+/receipts"),
 )]
 
 

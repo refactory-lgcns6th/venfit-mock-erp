@@ -16,8 +16,8 @@ URLS = {
 TOKEN = os.environ.get("DODAM_API_TOKEN", "dodam-demo-token")
 SEED_ENV = "DODAM_SEED"
 
-# 메뉴 코드 (RFQ: 견적요청서·공급사 응답, 2026-12-07 추가)
-PUR_REQ, PUR_ORD, QT_IN, RFQ, RCV, QC, MST = "PUR_REQ", "PUR_ORD", "QT_IN", "RFQ", "RCV", "QC", "MST"
+# 메뉴 코드 (RFQ: 견적요청서·공급사 응답, 2026-12-07 추가 / PRC_FIX: 단가확정, 2026-12-20 추가)
+PUR_REQ, PUR_ORD, RFQ, PRC_FIX, RCV, QC, MST = "PUR_REQ", "PUR_ORD", "RFQ", "PRC_FIX", "RCV", "QC", "MST"
 
 
 def db_env(service: str) -> str:
