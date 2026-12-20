@@ -147,7 +147,7 @@ class DodamFlowTest(unittest.TestCase):
         self.assertEqual(rows("HOSE-FD-25"), [("PO20261110001", 7.5, 0, None)], "아직 입고 없음")
 
     def test_6_bad_shapes_are_400(self):
-        """배열·객체 자리가 틀린 입력은 500이 아니라 400(#79 D1·D2·D3·D15 청구품의, D12 발주). 비었거나 거짓값인 lines 도 400."""
+        """배열·객체 자리가 틀린 입력은 500이 아니라 400(#79 D1·D2·D3·D15 청구품의, D12 발주). 비었거나 거짓값인 lines 도 400(청구품의·발주·견적요청서)."""
         path, line = "/purchase/sites/IC/approval-requests", {"item_code": "CL-50", "qty": 1}
         empty = ({"lines": []}, {"lines": {}}, {"lines": False}, {"lines": 0})
         before = len(self.buyer("GET", path)[1])
@@ -163,6 +163,12 @@ class DodamFlowTest(unittest.TestCase):
                     {"lines": [{**src, "price_basis": "last_item", "prior": ["x"]}]}, {"lines": [{**src, "price_basis": "last_item", "prior": {"order_no": ["x"], "line": 1}}]}):
             st, err = self.buyer("POST", "/purchase/sites/IC/purchase-orders", {"vendor_code": "V100", "lines": [src], **bad})
             self.assertEqual(st, 400, (bad, err))
+        rfqs = len(self.buyer("GET", "/purchase/sites/IC/rfqs")[1])
+        for bad in ({"lines": {"a": 1}}, {"lines": ["x"]}, *empty):
+            st, err = self.buyer("POST", "/purchase/sites/IC/rfqs", {"rfq_type": "STANDARD", "title": "형식 검사", "due_at": "2026-12-31 18:00",
+                                                                      "lines": [{"source_request": r["request_no"], "source_line": 1}], **bad})
+            self.assertEqual(st, 400, (bad, err))
+        self.assertEqual(len(self.buyer("GET", "/purchase/sites/IC/rfqs")[1]), rfqs, "품목 없는 견적요청서를 만들지 않는다")
 
     def test_7_receipt_lines(self):
         """입고 행 조회(C2): 입고일·수량·검사·재고 반영과 발주 행 참조. 거래처·품목은 구매 서비스 /internal 로 확인해 붙인다."""

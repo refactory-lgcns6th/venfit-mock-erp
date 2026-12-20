@@ -447,7 +447,8 @@ def create_rfq(req):
 
 
 def record_rfq(c, site, emp, data):
-    rtype, title, due_at, lines = need(data, "rfq_type", "title", "due_at", "lines")
+    rtype, title, due_at, _ = need(data, "rfq_type", "title", "due_at", "lines")
+    lines = line_items(data)
     datetime.fromisoformat(due_at)  # 틀리면 400
     st, me = call(URLS["master"], "GET", f"/sites/{site}/me", {"X-Emp-No": emp})
     site_name = next((s["name"] for s in master("/accounts")[1].get("sites", []) if s["site_code"] == site), site)
