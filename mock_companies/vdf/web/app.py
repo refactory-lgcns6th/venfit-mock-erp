@@ -1,6 +1,6 @@
 """VDF디스플레이 직원용 진입점. 회사 안 사람만 쓰고, 모든 업무 경로를 내부 서비스로 넘긴다.
 
-권한은 각 서비스가 X-Erp-User 로 판단한다. Ven:Fit 은 이 서비스가 아니라 gateway 로 붙는다.
+권한은 각 서비스가 X-Erp-User 로 판단한다. 외부 시스템은 이 서비스가 아니라 gateway 로 붙는다.
 """
 from pathlib import Path
 

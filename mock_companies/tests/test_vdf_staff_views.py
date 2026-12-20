@@ -1,6 +1,7 @@
 """VDF 직원 화면용 읽기 경로: 인터페이스 처리 결과 목록, 견적판 이력, 연계 메일 표시와 승인 차단."""
 import sqlite3
 import unittest
+from contextlib import closing
 from datetime import date
 from unittest.mock import patch
 
@@ -69,7 +70,7 @@ class StaffViewTest(unittest.TestCase):
                  "Note": "납기 충족", "Items": [{"SupplierQuotationItem": "00001", "PurchaseRequisition": pr,
                                               "PurchaseRequisitionItem": "00001", "AwardedQuantity": "6"}]}
         self.assertEqual(self.api("POST", AWARD, award, If_Match='"rev-1"')[0], 200)
-        with sqlite3.connect(self.db_path) as db:  # #67 시절 구형 거절 접수
+        with closing(sqlite3.connect(self.db_path)) as db, db:  # #67 시절 구형 거절 접수. 바깥은 닫기, 안쪽은 커밋
             db.execute("INSERT INTO integration_document(company,site,document_type,external_ref,request_no,vendor,content_hash,status,http_status,error_json,processed_at) "
                        "VALUES ('C01','IC','quote','staff-receipt-legacy','PR-1','V01','x','rejected',409,'{\"code\":\"OLD\",\"message\":\"구형 거절\"}','2026-01-02 03:04:05')")
         mine = {"staff-receipt-q1", "staff-receipt-bad", "staff-receipt-award", "staff-receipt-legacy"}
