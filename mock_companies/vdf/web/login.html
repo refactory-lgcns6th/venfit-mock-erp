@@ -4,13 +4,31 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>VDF디스플레이 ERP 로그온</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 22'><rect width='22' height='22' rx='4' fill='%23212226'/><rect x='4' y='4' width='6' height='6' rx='1' fill='%23B0124F'/><rect x='12' y='4' width='6' height='6' rx='1' fill='%23fff'/><rect x='4' y='12' width='6' height='6' rx='1' fill='%23fff'/><rect x='12' y='12' width='6' height='6' rx='1' fill='%23fff'/></svg>">
+  <!-- SAP 로그온 화면 모양: 가운데 카드에 사용자·비밀번호·언어·[로그온]. 색은 SAP Horizon 공개 값, 서체는 "72" 없으면 Arial. SAP 로고·상표 이미지는 쓰지 않는다 -->
+  <style>
+    * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; font: 14px/1.5 "72", "72full", Arial, Helvetica, "Malgun Gothic", sans-serif; color: #131e29; background: #f5f6f7; }
+    main { width: min(380px, 92vw); padding: 32px; border-radius: 16px; background: #fff; box-shadow: 0 0 2px rgba(34, 53, 72, .2), 0 8px 24px rgba(34, 53, 72, .15); }
+    h1 { display: flex; align-items: center; gap: 10px; margin: 0 0 24px; font-size: 20px; font-weight: 700; }
+    form { display: grid; gap: 14px; }
+    label { display: grid; gap: 4px; color: #556b81; font-size: 13px; }
+    input, select { min-height: 36px; padding: 5px 9px; border: 1px solid #556b81; border-radius: 4px; background: #fff; font: inherit; color: #131e29; }
+    select:disabled { border-color: #bcc3ca; background: #f5f6f7; opacity: 1; }
+    :focus-visible { outline: 2px solid #0070f2; outline-offset: 2px; }
+    button { min-height: 36px; margin-top: 8px; border: 0; border-radius: 8px; background: #0070f2; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+    button:hover { background: #0064d9; } button:disabled { opacity: .6; cursor: default; }
+    #message { margin: 0; color: #aa0808; }
+    #message:empty { display: none; }
+  </style>
 </head>
 <body>
   <main>
-    <h1>VDF디스플레이 ERP 로그온</h1>
+    <h1><svg width="24" height="24" viewBox="0 0 22 22" aria-hidden="true"><rect width="10" height="10" rx="1.5" fill="#B0124F"/><rect x="12" width="10" height="10" rx="1.5" fill="#131e29"/><rect y="12" width="10" height="10" rx="1.5" fill="#131e29"/><rect x="12" y="12" width="10" height="10" rx="1.5" fill="#131e29"/></svg>VDF디스플레이 ERP 로그온</h1>
     <form id="login">
       <label>사용자 <input id="user" autocomplete="username" required></label>
       <label>비밀번호 <input id="password" type="password" autocomplete="current-password" required></label>
+      <label>언어 <select id="language" disabled><option>한국어</option></select></label>
       <button id="logon">로그온</button>
       <p id="message" role="status"></p>
     </form>
@@ -27,7 +45,7 @@
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ user: user.value.trim(), password: password.value })
         });
-        if (!res.ok) throw new Error((await res.json()).error.message);
+        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error?.message || `로그온 실패 (${res.status})`);
         location.replace("/");
       } catch (err) {
         message.textContent = err.message;
