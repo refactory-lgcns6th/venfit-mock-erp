@@ -11,6 +11,25 @@ FIXTURE = Path(__file__).with_name("fixtures") / "vdf_purchase_v1.sql"
 PURCHASE = Path(__file__).resolve().parents[1] / "vdf" / "purchase"
 
 
+class VdfMasterMigrationTest(unittest.TestCase):
+    def test_upgrade_preserves_member_and_foreign_keys(self):
+        temp = self.enterContext(tempfile.TemporaryDirectory())
+        store = Store("TEST_VDF_MIGRATION_DB", PURCHASE.parent / "master", str(Path(temp) / "master.sqlite3"), "TEST_VDF_MIGRATION_SEED")
+        with closing(sqlite3.connect(store.path)) as c:
+            c.executescript(FIXTURE.with_name("vdf_master_v1.sql").read_text(encoding="utf-8"))
+        for _ in range(2):
+            store.init()
+            with store.read() as c:
+                self.assertEqual(c.execute("PRAGMA user_version").fetchone()[0], len(store.migrations))
+                self.assertEqual(c.execute("PRAGMA foreign_key_check").fetchall(), [])
+                self.assertEqual(tuple(c.execute("SELECT * FROM member").fetchone()),
+                                 ("C01", "IC", "park", "PUR", "buyer", "박구매", None, 0))
+        with store.write() as c:
+            c.execute("INSERT INTO member(company_id,plant_code,login,dept_code,role) VALUES ('C01','IC','COMM','PUR','reader')")
+            with self.assertRaises(sqlite3.IntegrityError):
+                c.execute("INSERT INTO member(company_id,plant_code,login,dept_code,role) VALUES ('C01','IC','bad','NONE','reader')")
+
+
 class VdfMigrationTest(unittest.TestCase):
     def setUp(self):
         temp = self.enterContext(tempfile.TemporaryDirectory())

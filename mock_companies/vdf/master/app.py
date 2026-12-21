@@ -3,8 +3,10 @@ from pathlib import Path
 from datetime import date
 from math import gcd
 from decimal import Decimal
+from uuid import uuid4
 
 from vdf.common import SEED_ENV, db_env, parse_user
+from kit.auth import hash_secret, verify_secret
 from kit.quote_receipts import money_scale
 from kit.web import App, HttpError, Store, need, one, rows, save, scalars
 
@@ -13,12 +15,22 @@ app = App("vdf-master")
 app.on_startup(store.init)
 
 
-def _scope(req) -> tuple[str, str]:
-    company, plant, login = parse_user(req.header("X-Erp-User"))
+def _member(company, plant, login):
     with store.read() as c:
-        if not one(c.execute("SELECT 1 FROM member WHERE company_id=? AND plant_code=? AND login=?", (company, plant, login))):
-            raise HttpError(401, "등록되지 않은 ERP 사용자입니다.")
-    return company, plant
+        return one(c.execute("SELECT company_id, plant_code, login, dept_code, role, name, locked FROM member "
+                             "WHERE company_id=? AND plant_code=? AND login=?", (company, plant, login)))
+
+
+def _staff(req):
+    member = _member(*parse_user(req.header("X-Erp-User")))
+    if not member or member["locked"]:
+        raise HttpError(401, "사용자가 없거나 잠겼습니다.")
+    return member
+
+
+def _scope(req) -> tuple[str, str]:
+    member = _staff(req)
+    return member["company_id"], member["plant_code"]
 
 
 # ---- 기준정보 관리 (관리자, 직원용 화면). 게이트웨이 허용 목록에 없어 Ven:Fit 은 못 부른다 ----
@@ -26,7 +38,7 @@ def _scope(req) -> tuple[str, str]:
 ADMIN = {
     "plants": ("plant", ("code",), ("name", "ship_to", "purchasing_dept"), True),
     "departments": ("department", ("plant_code", "code"), ("name",), True),
-    "members": ("member", ("plant_code", "login"), ("dept_code", "role", "name"), True),
+    "members": ("member", ("plant_code", "login"), ("dept_code", "role", "name", "locked"), True),
     "units": ("uom", ("code",), ("label_ko",), False),
     "items": ("item", ("code",), ("name", "specification", "uom_code", "pack_uom_code", "pack_qty_milli", "purchase_uom_code"), True),
     "suppliers": ("supplier", ("code",), ("name", "active"), True),
@@ -38,25 +50,22 @@ ADMIN = {
 
 
 def _admin(req) -> tuple[str, tuple]:
-    company, plant, login = parse_user(req.header("X-Erp-User"))
     entity = ADMIN.get(req.params["entity"])
     if not entity:
         raise HttpError(404, "경로 없음")
-    with store.read() as c:
-        m = one(c.execute("SELECT role FROM member WHERE company_id=? AND plant_code=? AND login=?", (company, plant, login)))
-    if not m:
-        raise HttpError(401, "등록되지 않은 ERP 사용자입니다.")
+    m = _staff(req)
     if m["role"] != "admin":
         raise HttpError(403, f"기준정보는 관리자(admin)만 바꿀 수 있습니다. (현재 역할: {m['role']})")
-    return company, entity
+    return m["company_id"], entity
 
 
 @app.route("GET", "/admin/{entity}")
 def admin_list(req):
-    company, (table, keys, _, scoped) = _admin(req)
+    company, (table, keys, cols, scoped) = _admin(req)
+    fields = ", ".join(("company_id", *keys, *cols)) if table == "member" else "*"
     with store.read() as c:
         where, args = ("WHERE company_id=?", (company,)) if scoped else ("", ())
-        return rows(c.execute(f"SELECT * FROM {table} {where} ORDER BY {', '.join(keys)}", args))
+        return rows(c.execute(f"SELECT {fields} FROM {table} {where} ORDER BY {', '.join(keys)}", args))
 
 
 @app.route("PUT", "/admin/{entity}")
@@ -66,14 +75,18 @@ def admin_save(req):
     d = req.json
     scalars(d, *keys, *cols)
     pk = {**({"company_id": company} if scoped else {}), **dict(zip(keys, need(d, *keys)))}
+    values = {k: d[k] for k in cols if k in d}
+    if table == "member" and "password" in d:
+        values["password_hash"] = hash_secret(d["password"])
+    fields = ", ".join((*pk, *cols)) if table == "member" else "*"
     with store.write() as c:
-        save(c, table, pk, {k: d[k] for k in cols if k in d})
-        return one(c.execute(f"SELECT * FROM {table} WHERE {' AND '.join(f'{k}=?' for k in pk)}", list(pk.values())))
+        save(c, table, pk, values)
+        return one(c.execute(f"SELECT {fields} FROM {table} WHERE {' AND '.join(f'{k}=?' for k in pk)}", list(pk.values())))
 
 
 @app.route("GET", "/accounts")
 def accounts(req):
-    """직원용 화면의 계정 선택 목록. shortcut: 로그인 대신 계정을 고른다(web/app.py 참고), 운영이면 SSO."""
+    """직원용 조직 및 계정 목록."""
     with store.read() as c:
         return rows(c.execute(
             "SELECT m.company_id AS company, co.name AS company_name, m.plant_code AS plant, p.name AS plant_name, p.purchasing_dept, m.login, m.name, m.role, m.dept_code, d.name AS dept "
@@ -82,11 +95,67 @@ def accounts(req):
 
 
 # ---- 회사 안의 다른 서비스가 부르는 내부 API (게이트웨이가 막음) ----
+@app.route("POST", "/internal/auth/password")
+def authenticate(req):
+    d = req.json
+    scalars(d, "login")
+    with store.read() as c:
+        member = one(c.execute("SELECT company_id AS company, plant_code AS plant, login, role, name, locked, password_hash "
+                               "FROM member WHERE login=?", (d.get("login"),)))
+    if not member or member["locked"] or not verify_secret(d.get("password"), member["password_hash"]):
+        raise HttpError(401, "로그인 정보가 올바르지 않습니다.")
+    del member["locked"], member["password_hash"]
+    return member
+
+
+GRANT_FIELDS = "grant_id, company, plant, login, client_id, scope, revoked_at IS NOT NULL AS revoked"
+
+
+@app.route("POST", "/internal/oauth/grants")
+def create_grant(req):
+    login, client_id, scope = need(req.json, "login", "client_id", "scope")
+    scalars(req.json, "login", "client_id", "scope")
+    grant_id = uuid4().hex
+    with store.write() as c:
+        member = one(c.execute("SELECT company_id, plant_code, locked FROM member WHERE login=?", (login,)))
+        if not member or member["locked"]:
+            raise HttpError(401, "사용자가 없거나 잠겼습니다.")
+        c.execute("INSERT INTO oauth_grant(grant_id, company, plant, login, client_id, scope) VALUES (?,?,?,?,?,?)",
+                  (grant_id, member["company_id"], member["plant_code"], login, client_id, scope))
+    return 201, {"grant_id": grant_id}
+
+
+@app.route("GET", "/internal/oauth/grants/{grant_id}")
+def get_grant(req):
+    with store.read() as c:
+        grant = one(c.execute(f"SELECT {GRANT_FIELDS} FROM oauth_grant WHERE grant_id=?", (req.params["grant_id"],)))
+    if not grant:
+        raise HttpError(404, "OAuth 동의 없음")
+    return {**grant, "revoked": bool(grant["revoked"])}
+
+
+@app.route("GET", "/internal/oauth/grants")
+def list_grants(req):
+    login, = need(req.query, "login")
+    with store.read() as c:
+        return [{**grant, "revoked": bool(grant["revoked"])} for grant in rows(c.execute(
+            f"SELECT {GRANT_FIELDS} FROM oauth_grant WHERE login=? ORDER BY created_at, grant_id", (login,)))]
+
+
+@app.route("DELETE", "/internal/oauth/grants/{grant_id}")
+def revoke_grant(req):
+    login, = need(req.query, "login")
+    with store.write() as c:
+        changed = c.execute("UPDATE oauth_grant SET revoked_at=COALESCE(revoked_at, CURRENT_TIMESTAMP) WHERE grant_id=? AND login=?",
+                            (req.params["grant_id"], login)).rowcount
+        if not changed:
+            raise HttpError(404, "OAuth 동의 없음")
+    return 204, {}
+
+
 @app.route("GET", "/internal/members/{company}/{plant}/{login}")
 def internal_member(req):
-    p = req.params
-    with store.read() as c:
-        m = one(c.execute("SELECT * FROM member WHERE company_id=? AND plant_code=? AND login=?", (p["company"], p["plant"], p["login"])))
+    m = _member(**req.params)
     if not m:
         raise HttpError(404, "사용자 없음")
     return m
@@ -142,9 +211,7 @@ def internal_plant(req):
 # ---- 외부(벤핏 등)에 공개하는 조회 API ----
 @app.route("GET", "/me")
 def me(req):
-    company, plant, login = parse_user(req.header("X-Erp-User"))
-    req.params.update(company=company, plant=plant, login=login)
-    return internal_member(req)
+    return _staff(req)
 
 
 @app.route("GET", "/items")

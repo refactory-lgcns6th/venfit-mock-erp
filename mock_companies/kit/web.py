@@ -15,6 +15,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from contextlib import contextmanager
+from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -44,6 +45,13 @@ class Request:
 
     def header(self, name: str) -> str | None:
         return self.headers.get(name)
+
+    def cookie(self, name: str) -> str | None:
+        try:
+            cookie = SimpleCookie(self.header("Cookie") or "").get(name)
+        except CookieError:
+            return None
+        return cookie.value if cookie else None
 
 
 class App:
@@ -109,7 +117,9 @@ def make_handler(app: App):
             length = int(self.headers.get("Content-Length") or 0)
             body = self.rfile.read(length) if length else b""
             status, payload, *reply_headers = app.dispatch(self.command, self.path, self.headers, body)
-            if isinstance(payload, (bytes, bytearray)):
+            if status == 204:
+                data, ctype = b"", "application/json; charset=utf-8"
+            elif isinstance(payload, (bytes, bytearray)):
                 data, ctype = bytes(payload), "text/html; charset=utf-8"  # 바이트 응답은 직원용 화면(index.html)뿐이다
             else:
                 data, ctype = json.dumps(payload, ensure_ascii=False).encode(), "application/json; charset=utf-8"
@@ -303,22 +313,21 @@ def qty(milli: int | None):
     return milli // 1000 if milli % 1000 == 0 else milli / 1000
 
 
-def make_gateway(name: str, upstreams: dict[str, str], authorize, forward_headers: tuple[str, ...]) -> App:
+def make_gateway(name: str, upstreams: dict[str, str], authorize) -> App:
     """prefix → 서비스 주소로 넘기는 회사별 게이트웨이. /internal 경로는 막는다."""
     app = App(name)
 
-    def proxy(req: Request):
-        authorize(req)
-        svc, rest = req.params["svc"], "/" + req.params.get("rest", "")
-        if svc not in upstreams:
-            raise HttpError(404, "알 수 없는 서비스")
+    def proxy(req: Request, svc: str):
+        req.params["svc"] = svc
+        headers = authorize(req)
+        rest = "/" + req.params["rest"].lstrip("/")
         if rest.startswith("/internal"):
             raise HttpError(404, "경로 없음")
         qs = ("?" + urllib.parse.urlencode(req.query)) if req.query else ""
-        headers = {h: req.header(h) for h in forward_headers if req.header(h)}
         body = req.json if req.method in ("POST", "PUT") else None
         return call(upstreams[svc], req.method, rest + qs, headers, body)
 
-    for method in ("GET", "POST", "PUT", "DELETE"):
-        app.route(method, "/{prefix}/{svc}/{rest:path}")(proxy)
+    for svc in upstreams:
+        for method in ("GET", "POST", "PUT", "DELETE"):
+            app.route(method, f"/{{prefix}}/{svc}/{{rest:path}}")(lambda req, svc=svc: proxy(req, svc))
     return app

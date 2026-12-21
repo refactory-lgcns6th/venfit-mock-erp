@@ -10,7 +10,7 @@ import re
 from datetime import date, datetime
 from pathlib import Path
 
-from dodam.common import COMPANY, MST, PRC_FIX, PUR_ORD, PUR_REQ, RFQ, SEED_ENV, URLS, authorize, db_env, master
+from dodam.common import COMPANY, MST, PRC_FIX, PUR_ORD, PUR_REQ, RCV, RFQ, SEED_ENV, URLS, authorize, db_env, emp_no, master
 from dodam.purchase import policy
 from kit.events import consume
 from kit.quote_receipts import get_receipt, quote_input, receive_quote, reference
@@ -113,7 +113,7 @@ def put_attrs(c, table: str, keys: dict, line_no: int, values: dict):
 def permitted(site: str, emp: str, menu: str, action: str) -> bool:
     """권한이 있는지만 본다(없거나 사업장이 없으면 False). 응답 일부를 권한에 따라 빼거나 다른 사업장 자료를 참조할 때 쓴다."""
     status, res = master(f"/internal/permissions/{site}/{emp}/{menu}/{action}")
-    if status not in (200, 404):
+    if status not in (200, 403, 404):
         raise HttpError(502, "기준정보 서비스 응답 오류")
     return status == 200 and bool(res["allowed"])
 
@@ -229,11 +229,30 @@ def create_request(req):
 
 @app.route("GET", "/sites/{site}/approval-requests")
 def list_requests(req):
-    site = req.params["site"]
     authorize(req, PUR_REQ, "read")
+    return _list_requests(req)
+
+
+@app.route("GET", "/sites/{site}/approved-requests")
+def list_approved_requests(req):
+    _purchase_reader(req)
+    return _list_requests(req, approved_only=True)
+
+
+def _purchase_reader(req):
+    # 구매 담당은 승인된 품의만 견적요청·발주에 불러온다.
+    if permitted(req.params["site"], emp_no(req), RFQ, "read"):
+        return emp_no(req)
+    return authorize(req, PUR_ORD, "read")
+
+
+def _list_requests(req, approved_only=False):
+    site = req.params["site"]
     sql = "SELECT * FROM approval_request WHERE company_code=? AND site_code=?"
     args: list = [COMPANY, site]
-    if req.query.get("state"):
+    if approved_only:
+        sql += " AND approval_state='approved'"
+    elif req.query.get("state"):
         sql += " AND approval_state=?"; args.append(req.query["state"])
     if req.query.get("open") == "1":
         sql += " AND closed_at IS NULL"
@@ -246,11 +265,23 @@ def list_requests(req):
 @app.route("GET", "/sites/{site}/approval-requests/{no}")
 def get_request(req):
     """상세. 단가확정 건(selections)은 이 사업장의 단가확정 조회 권한(PRC_FIX/read)이 있을 때만 넣는다."""
-    site = req.params["site"]
     emp = authorize(req, PUR_REQ, "read")
+    return _get_request(req, emp)
+
+
+@app.route("GET", "/sites/{site}/approved-requests/{no}")
+def get_approved_request(req):
+    return _get_request(req, _purchase_reader(req), approved_only=True)
+
+
+def _get_request(req, emp, approved_only=False):
+    site = req.params["site"]
     show = permitted(site, emp, PRC_FIX, "read")
     with store.read() as c:
-        return request_view(c, load_request(c, site, req.params["no"]), detail=True, selections=show)
+        request = load_request(c, site, req.params["no"])
+        if approved_only and request["approval_state"] != "approved":
+            raise HttpError(404, "승인된 청구품의 없음")
+        return request_view(c, request, detail=True, selections=show)
 
 
 def _move(req, action, frm, to, extra=""):
@@ -1050,6 +1081,19 @@ def get_order(req):
     authorize(req, PUR_ORD, "read")
     with store.read() as c:
         return order_view(c, site, req.params["no"])
+
+
+@app.route("GET", "/sites/{site}/receipt-orders")
+def receipt_orders(req):
+    authorize(req, RCV, "read")
+    with store.read() as c:
+        orders = rows(c.execute("SELECT order_no, vendor_code FROM purchase_order WHERE company_code=? AND site_code=? "
+                                "AND order_state='issued' AND closed_at IS NULL ORDER BY order_no DESC",
+                                (COMPANY, req.params["site"])))
+        for order in orders:
+            order["lines"] = rows(c.execute("SELECT line_no FROM purchase_order_line WHERE company_code=? AND site_code=? AND order_no=? ORDER BY line_no",
+                                            (COMPANY, req.params["site"], order["order_no"])))
+        return orders
 
 
 @app.route("POST", "/sites/{site}/purchase-orders/{no}/cancel")

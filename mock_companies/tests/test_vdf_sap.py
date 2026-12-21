@@ -9,7 +9,7 @@ from threading import Barrier, local
 from urllib.parse import urlencode
 from unittest.mock import patch
 
-from tests.support import Client, later, start
+from tests.support import StaffClients, Client, later, start
 
 ODATA = "/sap/opu/odata/sap"
 PR = ODATA + "/API_PURCHASEREQ_PROCESS_SRV"
@@ -46,7 +46,7 @@ class SapPurchaseTest(unittest.TestCase):
         cls.url = env["vdf"].removesuffix("/api")
         cls.headers = {"X-Api-Key": "vdf-demo-key", "X-Erp-User": "C01/IC/park"}
         cls.api = Client(cls.url, cls.headers)
-        cls.staff = Client(env["vdf_web"], {})
+        cls.staff = StaffClients(env["vdf_web"])
         cls.db_path = env["data"] / "vdf.purchase.sqlite3"
 
     def post_with_etag(self, path, body=None, match=None, method="POST"):
@@ -63,8 +63,7 @@ class SapPurchaseTest(unittest.TestCase):
         self.assertEqual(status, 201, body)
         pr = body["d"]["PurchaseRequisition"]
         for step, user in (("review", "jung"), ("approve", "choi")):
-            status, response = self.staff("POST", f"/purchase/purchase-requests/PR-{int(pr)}/{step}", {},
-                                          X_Erp_User=f"C01/IC/{user}")
+            status, response = self.staff[user]("POST", f"/purchase/purchase-requests/PR-{int(pr)}/{step}", {})
             self.assertEqual(status, 200, response)
         return pr
 
@@ -145,8 +144,8 @@ class SapPurchaseTest(unittest.TestCase):
         self.assertEqual(self.api("GET", MOCK + "/A_PurchaseOrderHistory")[1], initial_pos)
         with sqlite3.connect(self.db_path) as db:
             self.assertEqual(db.execute("SELECT note FROM quotation_selection WHERE order_id=?", (int(qtn),)).fetchone(), ("납기 충족",))
-        st, po = self.staff("POST", f"/purchase/purchase-orders/{int(rfq)}/award",
-                            {"offer_id": int(revised["SnapshotKey"])}, X_Erp_User="C01/IC/park")
+        st, po = self.staff["park"]("POST", f"/purchase/purchase-orders/{int(rfq)}/award",
+                            {"offer_id": int(revised["SnapshotKey"])})
         self.assertEqual((st, po["total"]["net_minor"]), (200, 330000))
         st, history = self.api("GET", filtered(MOCK + "/A_PurchaseOrderHistory", PurchaseOrder=rfq))
         self.assertEqual((st, [(item["OrderQuantity"], item["PriceBasisQuantity"]) for item in history["d"]["results"]]),
@@ -192,7 +191,7 @@ class SapPurchaseTest(unittest.TestCase):
                          "Items": [{"SupplierQuotationItem": "00001", "PurchaseRequisition": pr,
                                     "PurchaseRequisitionItem": "00001", "AwardedQuantity": str(external_qty)}]}
                 self.assertEqual(self.api("POST", AWARD, award, If_Match='"rev-1"')[0], 200)
-                staff = Client(self.staff.base, {"X-Erp-User": "C01/IC/park"})
+                staff = self.staff["park"]
                 status, made = staff("POST", f"/purchase/purchase-requests/PR-{int(pr)}/rfqs",
                                      {"suppliers": [{"supplier": "V02"}], "line_nos": [1]})
                 self.assertEqual(status, 201, made)
@@ -230,7 +229,7 @@ class SapPurchaseTest(unittest.TestCase):
 
     def test_staff_mail_cannot_be_approved_through_external_api(self):
         pr = self.create_pr("sap-staff-mail-pr")
-        staff = Client(self.staff.base, {"X-Erp-User": "C01/IC/park"})
+        staff = self.staff["park"]
         st, made = staff("POST", f"/purchase/purchase-requests/PR-{int(pr)}/rfqs", {"suppliers": [{"supplier": "V01"}]})
         self.assertEqual(st, 201, made)
         st, doc = staff("POST", "/mail/documents", {"order_id": made["documents"][0]["order_id"]})

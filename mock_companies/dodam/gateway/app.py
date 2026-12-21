@@ -34,6 +34,7 @@ def authorize(req):
     path = f"/{req.params['svc']}/{req.params.get('rest', '')}".rstrip("/")
     if not any(m == req.method and p.fullmatch(path) for m, p in VENFIT_ROUTES):
         raise HttpError(404, "경로 없음")
+    return {"X-Emp-No": emp} if (emp := req.header("X-Emp-No")) else {}
 
 
-app = make_gateway("dodam-gateway", URLS, authorize, ("X-Emp-No",))
+app = make_gateway("dodam-gateway", URLS, authorize)

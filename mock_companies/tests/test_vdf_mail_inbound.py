@@ -10,7 +10,7 @@ import uuid
 from unittest import mock
 
 from kit.web import HttpError
-from tests.support import Client, start
+from tests.support import StaffClients, Client, start
 
 
 PDF = base64.b64encode(b"PDF").decode()
@@ -25,15 +25,15 @@ class VdfMailInboundTest(unittest.TestCase):
     def setUpClass(cls):
         env = start()
         cls.raw = Client(env["vdf"], {"X-Api-Key": "vdf-demo-key"})
-        cls.web = Client(env["vdf_web"], {})
+        cls.web = StaffClients(env["vdf_web"])
         cls.mail = Client(os.environ["VDF_MAIL_URL"], {})  # 메일 서버 자리: 서비스 내부 주소로 직접 넣는다
-        docs = cls.web("GET", "/mail/documents", X_Erp_User="C01/IC/park")[1]
+        docs = cls.web["park"]("GET", "/mail/documents")[1]
         cls.rfq = next(d for d in docs if d["template"] == "RFQ")
         cls.po = next(d for d in docs if d["template"] == "PO")
 
     def vf(self, who, m, p, b=None): return self.raw(m, p, b, X_Erp_User=who)
     def vf_park(self, *a): return self.vf("C01/IC/park", *a)
-    def park(self, m, p, b=None): return self.web(m, p, b, X_Erp_User="C01/IC/park")
+    def park(self, m, p, b=None): return self.web["park"](m, p, b)
     def ids(self, path): return {x["id"] for x in self.vf_park("GET", path)[1]}
 
     def receive(self, plant="IC", **body):
@@ -102,7 +102,7 @@ class VdfMailInboundTest(unittest.TestCase):
         self.assertEqual(st, 201, m)
         self.assertEqual((m["link_state"], m["reply_to"], m["order_id"], m["request_for_quotation"], m["supplier"], m["attachments"]),
                          ("unlinked", None, None, None, None, []))
-        pt_doc = self.web("GET", "/mail/documents", X_Erp_User="C01/PT/lee")[1][0]
+        pt_doc = self.web["lee"]("GET", "/mail/documents")[1][0]
         st, cross = self.receive(message_id=new_id(), in_reply_to=pt_doc["message_id"])
         self.assertEqual((st, cross["link_state"]), (201, "unlinked"), "다른 사업장이 보낸 메일에는 잇지 않는다")
 
@@ -144,13 +144,13 @@ class VdfMailInboundTest(unittest.TestCase):
         self.assertNotIn(m["id"], [x["id"] for x in self.vf("C01/PT/lee", "GET", "/mail/inbox")[1]])
         self.assertEqual(self.vf("C01/IC/kim", "GET", "/mail/inbox")[0], 403, "구매 담당자만")
         self.assertEqual(self.vf("C01/IC/kim", "GET", f"/mail/inbox/{m['id']}")[0], 403)
-        self.assertEqual(self.web("GET", f"/mail/inbox/{m['id']}", X_Erp_User="C01/IC/kim")[0], 403, "직원 화면도 같은 규칙")
+        self.assertEqual(self.web["kim"]("GET", f"/mail/inbox/{m['id']}")[0], 403, "직원 화면도 같은 규칙")
         self.assertEqual(self.vf_park("POST", "/mail/internal/inbox/C01/IC", {"message_id": new_id(), "sender": "a@b", "subject": "x"})[0], 404, "수신은 내부 경로")
         self.assertEqual(self.vf_park("POST", f"/mail/inbox/{m['id']}/read", {})[0], 404, "Ven:Fit 은 읽음 표시를 못 한다")
         self.assertEqual(self.receive(plant="ZZ", message_id=new_id())[0], 404, "없는 메일함")
 
         # 이관 등으로 다른 사업장 보낸 메일을 가리키는 행이 있어도 그 메일 정보는 섞지 않고 미연결로 본다
-        pt_doc = self.web("GET", "/mail/documents", X_Erp_User="C01/PT/lee")[1][0]
+        pt_doc = self.web["lee"]("GET", "/mail/documents")[1][0]
         with sqlite3.connect(os.environ["VDF_MAIL_DB"]) as db:
             odd = db.execute("INSERT INTO mail_inbound(company_id,plant_code,reply_to,res_id,supplier,sender,sender_name,subject,body,received_at) "
                              "VALUES ('C01','IC',?,?,'V12','a@b.example','a','RE: x','',CURRENT_TIMESTAMP)", (pt_doc["id"], pt_doc["order_id"])).lastrowid
