@@ -39,6 +39,12 @@ class StaffAuthTest(unittest.TestCase):
         client = Client(self.dodam, {})
         self.assertEqual(client("POST", "/session", {**login_data(self.dodam, "E1001"), "com_code": "C01"})[0], 401)
 
+    def test_session_cookie_found_among_other_apps_cookies(self):
+        with Client(self.vdf, {}).open("POST", "/session", login_data(self.vdf, "kim")) as res:
+            sid = res.headers["Set-Cookie"].split(";")[0]
+        mixed = f'theme={{"dark":true}}; a=b c; x=a"b; {sid}'  # 같은 호스트 다른 포트 앱의 규칙 밖 쿠키
+        self.assertEqual(Client(self.vdf, {})("GET", "/session", Cookie=mixed)[0], 200)
+
     def test_session_expires_after_30_minutes_of_inactivity(self):
         with patch("kit.auth.monotonic", return_value=100) as clock:
             client = staff_client(self.vdf, "park")
