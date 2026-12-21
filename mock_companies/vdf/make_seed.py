@@ -10,6 +10,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from kit.auth import hash_secret
+from vdf.common import doc_no
 from vdf.purchase import policy
 
 HERE = Path(__file__).parent
@@ -337,13 +338,13 @@ def new_doc(rid, name, plant, vendor, lines, on, buyer):
     B.po.append([B.po_id, "C01", f"{name}-{vendor}", rid, name, vendor, "S1", plant, "KRW", SHIP[plant], "draft", None])
     for n, (pid, pl, code, qty_, need) in enumerate(lines, 1):
         B.pol.append(["C01", B.po_id, n * 10, pid, pl, code, ITEM[code][3], qty_ * 1000, None, None, None])
-    B.ev(at(on, "11:05"), plant, buyer, "purchase_order", str(B.po_id), None, "draft", f"{name} 발송 건 생성 ({vendor})")
+    B.ev(at(on, "11:05"), plant, buyer, "purchase_order", str(B.po_id), None, "draft", f"{doc_no('RFQ', B.po_id)} 발송 건 생성 ({vendor})")
     return B.po_id
 
 
-def rfq_body(rid):
+def rfq_body(rid, oid):
     r = next(x for x in B.rfq if x[0] == rid)
-    out = [f"견적요청서 {r[3]} (일반 물품 견적)", f"제목: {r[5]}", f"구매기업: VDF디스플레이 / 구매 담당자: {r[9]}",
+    out = [f"견적요청서 {doc_no('RFQ', oid)} (일반 물품 견적)", f"제목: {r[5]}", f"구매기업: VDF디스플레이 / 구매 담당자: {r[9]}",
            f"요청일: {r[7]} / 견적 제출 기한: {r[10]}", f"통화: KRW / 지급 조건: {r[12]}", "요구 견적 유효기간: 견적 제출일로부터 30일 이상",
            "부분 견적: 허용", "", "[구매 요청 품목]"]
     for ln in (x for x in B.rfql if x[1] == rid):
@@ -357,10 +358,10 @@ def mail(oid, plant, buyer, template, when, state):
     B.mail_id += 1
     vendor = o[5]
     if template == "RFQ":
-        subject, body = f"[VDF디스플레이] 견적 요청 {o[2]}", f"{SUP[vendor]} 담당자님께,\n\n아래와 같이 견적을 요청드립니다.\n\n{rfq_body(o[3])}\n\nVDF디스플레이 구매팀 드림"
+        subject, body = f"[VDF디스플레이] 견적 요청 {doc_no('RFQ', oid)}", f"{SUP[vendor]} 담당자님께,\n\n아래와 같이 견적을 요청드립니다.\n\n{rfq_body(o[3], oid)}\n\nVDF디스플레이 구매팀 드림"
     else:
         lines = "\n".join(f"- {l[5]} {l[7] // 1000}{l[6]} × {l[8]:,}원, 납기 {l[10]}" for l in B.pol if l[1] == oid and l[7] > 0)
-        subject = f"[VDF디스플레이] 발주서 {o[2]}"
+        subject = f"[VDF디스플레이] 발주서 {doc_no('PO', oid)}"
         body = f"{SUP[vendor]} 담당자님께,\n\n아래와 같이 발주합니다. 납기 안에 납품해 주시고, 일정이 바뀌면 회신 부탁드립니다.\n\n{lines}\n\n납품 장소: {SHIP[plant]}\nVDF디스플레이 구매팀 드림"
     to = EMAIL.get(vendor, f"sales@{vendor.lower()}.example")
     B.mail.append(("C01", B.mail_id, oid, buyer, plant, template, subject, body, None, to, 1, state))
@@ -418,7 +419,7 @@ def offer(oid, plant, buyer, received, lines, valid=30, partial=False):
         due = (D(received[:10]) + timedelta(days=lead)).isoformat()
         B.offl.append(("C01", B.off_id, oid, n * 10, qty_ * 1000, unit, 1000, due))
         got[n * 10] = (qty_ * 1000, unit, due)
-    B.ev(received, plant, buyer, "vendor_offer", str(B.off_id), None, "rev1", f"{o[2]} 회신 견적 등록")
+    B.ev(received, plant, buyer, "vendor_offer", str(B.off_id), None, "rev1", f"{doc_no('RFQ', oid)} 회신 견적 등록")
     return B.off_id, got
 
 
@@ -656,17 +657,17 @@ def inbound():
                         rows_.append(f"- {ln[5]} {ln[6]} {g[4] // 1000}{ln[9]} × {g[5]:,}원, 납기 {g[7]}")
                     else:
                         rows_.append(f"- {ln[5]} {ln[6]}: 당사 취급 품목이 아니어서 이번 견적에서 제외했습니다.")
-                body = (f"요청하신 견적요청 {o[4]} 건 견적서를 첨부와 같이 보내드립니다.\n\n[견적 요약] 견적번호 {off[4]}\n" + "\n".join(rows_)
+                body = (f"요청하신 견적요청 {doc_no('RFQ', o[0])} 건 견적서를 첨부와 같이 보내드립니다.\n\n[견적 요약] 견적번호 {off[4]}\n" + "\n".join(rows_)
                         + f"\n배송비: {off[8]:,}원 / 부가세 별도 / 지급 조건: {off[7]} / 견적 유효기한: {off[5]}\n\n검토 후 회신 부탁드립니다. 감사합니다.")
                 reply(m, off[9], body, f"견적서_{off[4]}.pdf")
             elif o[10] == "sent":  # 회신 대기: 기한 연장 요청 또는 규격 문의
                 r = next(x for x in B.rfq if x[0] == o[3])
                 ln = lines[0]
                 if irng.random() < 0.5:
-                    body = (f"견적요청 {o[4]} 건 관련하여 제조사 재고를 확인하고 있습니다.\n견적 제출 기한({r[10][:10]})을 "
+                    body = (f"견적요청 {doc_no('RFQ', o[0])} 건 관련하여 제조사 재고를 확인하고 있습니다.\n견적 제출 기한({r[10][:10]})을 "
                             f"{(D(r[10][:10]) + timedelta(days=2)).isoformat()}까지 연장해 주실 수 있을지 문의드립니다.\n가능하시면 회신 부탁드립니다.")
                 else:
-                    body = (f"견적요청 {o[4]} 건 견적 준비 중 확인할 사항이 있어 연락드립니다.\n{ln[5]} {ln[6]}({ln[7]}) 건은 기존 설비 장착 제품과 같은 사양으로 보면 될까요?\n"
+                    body = (f"견적요청 {doc_no('RFQ', o[0])} 건 견적 준비 중 확인할 사항이 있어 연락드립니다.\n{ln[5]} {ln[6]}({ln[7]}) 건은 기존 설비 장착 제품과 같은 사양으로 보면 될까요?\n"
                             "도면이나 기존 제품 사진을 보내 주시면 호환 여부를 확인해 견적드리겠습니다.")
                 received = shifted(sent[m[1]], 1, f"{irng.choice([9, 10, 13, 15]):02d}:{irng.choice([5, 25, 40]):02d}")
                 reply(m, received, body, read=received < UNREAD_FROM)
@@ -676,17 +677,17 @@ def inbound():
             k = irng.random()
             if k < 0.12 and lines:
                 l = lines[0]
-                body = (f"발주서 {o[2]} 잘 받았습니다.\n다만 {l[5]} {ITEM[l[5]][1]} 건은 제조사 입고가 늦어져 납기를 {l[10]}에서 "
+                body = (f"발주서 {doc_no('PO', o[0])} 잘 받았습니다.\n다만 {l[5]} {ITEM[l[5]][1]} 건은 제조사 입고가 늦어져 납기를 {l[10]}에서 "
                         f"{(D(l[10]) + timedelta(days=5)).isoformat()}로 조정 요청드립니다.\n나머지 품목은 예정대로 납품하겠습니다. 양해 부탁드립니다.")
                 reply(m, received, body, read=received < UNREAD_FROM)
             elif k < 0.75:
-                body = f"발주서 {o[2]} 잘 받았습니다.\n요청하신 납기에 맞춰 {SHIP[m[4]]}로 납품하겠습니다. 주문 확인서를 첨부합니다.\n감사합니다."
-                reply(m, received, body, f"주문확인서_{o[2]}.pdf", read=received < UNREAD_FROM)
+                body = f"발주서 {doc_no('PO', o[0])} 잘 받았습니다.\n요청하신 납기에 맞춰 {SHIP[m[4]]}로 납품하겠습니다. 주문 확인서를 첨부합니다.\n감사합니다."
+                reply(m, received, body, f"주문확인서_{doc_no('PO', o[0])}.pdf", read=received < UNREAD_FROM)
             due = min((l[10] for l in lines), default="")
             if "2026-11-30" <= due <= "2026-12-08":  # 납품일 아침: 출고 안내와 거래명세서
-                body = (f"발주서 {o[2]} 건 오늘 출고하여 {SHIP[m[4]]}에 오후 중 도착 예정입니다.\n"
+                body = (f"발주서 {doc_no('PO', o[0])} 건 오늘 출고하여 {SHIP[m[4]]}에 오후 중 도착 예정입니다.\n"
                         "거래명세서를 첨부하니 입고 검수 후 이상이 있으면 알려 주십시오.")
-                reply(m, at(due, "08:" + f"{irng.choice([10, 20, 40])}"), body, f"거래명세서_{o[2]}.pdf", read=due < UNREAD_FROM)
+                reply(m, at(due, "08:" + f"{irng.choice([10, 20, 40])}"), body, f"거래명세서_{doc_no('PO', o[0])}.pdf", read=due < UNREAD_FROM)
     out.sort(key=lambda r: (r[8], r[1]))
     return [("C01", i, *r) for i, r in enumerate(out, 1)]
 

@@ -13,7 +13,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from vdf.common import SEED_ENV, URLS, db_env, master, require_role, resolve_user
+from vdf.common import SEED_ENV, URLS, db_env, doc_no, master, require_role, resolve_user
 from kit.events import consume, emit, start_relay
 from kit.web import App, HttpError, Store, call, need, objs, one, qty, rows, scalars
 
@@ -139,7 +139,7 @@ def create_draft(req):
         lines = "\n".join(f"- {ln['item_code'] or ln['item_name']} {qty(ln['qty_milli'])}{ln['uom_code']}"
                           + (f" × {ln['unit_minor']:,}원, 납기 {ln['delivery_on']}" if ln["unit_minor"] is not None else "")
                           for ln in order["lines"] if ln["qty_milli"] > 0)
-        fill = {"name": order["name"], "vendor_name": contact.get("vendor_name", order["supplier"]), "lines": lines, "ship_to": plant.get("ship_to", ""),
+        fill = {"name": doc_no("PO" if template_id == "PO" else "RFQ", int(order_id)), "vendor_name": contact.get("vendor_name", order["supplier"]), "lines": lines, "ship_to": plant.get("ship_to", ""),
                 "rfq": order.get("rfq_text", "")}
         subject = data.get("subject") or tpl["subject"].format(**fill)
         body = data.get("body") or tpl["body"].format(**fill)
