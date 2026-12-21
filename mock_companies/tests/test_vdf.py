@@ -37,7 +37,7 @@ class VdfFlowTest(unittest.TestCase):
 
     def test_2_scope(self):
         for who in ("C01/PT/lee", "C02/IC/han"):
-            st, _ = self.sap("GET", "/sap/opu/odata/sap/API_PURCHASEREQ_PROCESS_SRV/A_PurchaseRequisitionHeader('0000001042')", X_Erp_User=who)
+            st, _ = self.sap("GET", "/sap/opu/odata/sap/API_PURCHASEREQ_PROCESS_SRV/A_PurchaseRequisitionHeader('0010001042')", X_Erp_User=who)
             self.assertEqual(st, 404, who)
         st, _ = self.raw("GET", "/purchase/purchase-requests/PR-1042", X_Erp_User="C01/IC/park", X_Api_Key="wrong")
         self.assertEqual(st, 401)

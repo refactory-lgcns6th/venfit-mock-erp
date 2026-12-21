@@ -93,11 +93,12 @@ class VdfMasterTest(unittest.TestCase):
 
         # 외부 SAP형 등록에서 새 사람·품목을 사용한다.
         from tests.test_vdf_sap import ODATA, PR_HEADER, pr_body, filtered
+        from vdf.common import doc_id
 
         status, response = Client(self.api.base.removesuffix("/api"), self.api.headers)(
             "POST", PR_HEADER, pr_body("gs-pump", materials=(("PUMP-50", "SET"),)), X_Erp_User="C01/GS/gs_jung")
         self.assertEqual(status, 201, response)
-        key = f"PR-{int(response['d']['PurchaseRequisition'])}"
+        key = f"PR-{doc_id('PR', response['d']['PurchaseRequisition'])}"
         self.assertEqual(self.web["ko"]("POST", f"/purchase/purchase-requests/{key}/review", {})[0], 200)
         st, pr = self.web["gs_oh"]("POST", f"/purchase/purchase-requests/{key}/approve", {})
         self.assertEqual((st, pr["status"]["code"], pr["lines"][0]["uom_label"]), (200, "30", "세트"))

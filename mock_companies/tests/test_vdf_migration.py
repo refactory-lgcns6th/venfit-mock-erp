@@ -69,7 +69,7 @@ class VdfMigrationTest(unittest.TestCase):
             offer = one(c.execute("SELECT * FROM vendor_offer WHERE id=12"))
             item = list(quote_items(c, order, offer))[0]
             self.assertEqual((item["NetPriceQuantity"], item["NetPriceAmount"]), ("1", "800"))
-            snapshots = history(c, buyer, {"SupplierQuotation": "0000000007"})
+            snapshots = history(c, buyer, {"SupplierQuotation": "8000000007"})
             self.assertEqual([(snap["Revision"], snap["Items"][0]["PriceBasisQuantity"]) for snap in snapshots],
                              [(1, "1"), (2, "1")])
             receipt = get_receipt(c, buyer, "legacy-q1")
