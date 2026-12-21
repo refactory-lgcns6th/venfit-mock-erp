@@ -5,12 +5,12 @@ INSERT INTO employee(company_code,employee_id,name,dept) VALUES
  ('D01','E3001','서자재','자재팀'),('D01','E3002','남품질','품질팀'),('D01','E9001','안구매','안성 구매팀');
 INSERT INTO site_permission VALUES
  ('D01','IC','E1001','PUR_REQ','create'),('D01','IC','E1001','PUR_REQ','read'),('D01','IC','E1001','MST','read'),
- ('D01','IC','E2001','PUR_ORD','create'),('D01','IC','E2001','PUR_ORD','read'),
+ ('D01','IC','E2001','PUR_REQ','read'),('D01','IC','E2001','PUR_ORD','create'),('D01','IC','E2001','PUR_ORD','read'),
  ('D01','IC','E2001','PUR_ORD','close'),('D01','IC','E2001','PRC_FIX','create'),('D01','IC','E2001','PRC_FIX','read'),('D01','IC','E2001','MST','read'),('D01','IC','E2001','RCV','read'),
  ('D01','IC','E2002','PUR_REQ','read'),('D01','IC','E2002','PUR_REQ','approve'),('D01','IC','E2002','PUR_REQ','close'),('D01','IC','E2002','PUR_ORD','read'),
  ('D01','IC','E3001','RCV','create'),('D01','IC','E3001','RCV','read'),('D01','IC','E3001','RCV','post'),('D01','IC','E3001','PUR_ORD','read'),
  ('D01','IC','E3002','QC','create'),('D01','IC','E3002','RCV','read'),
- ('D01','AS','E9001','PUR_ORD','create'),('D01','AS','E9001','PUR_ORD','read'),('D01','AS','E9001','PUR_ORD','close'),('D01','AS','E9001','MST','read');
+ ('D01','AS','E9001','PUR_REQ','read'),('D01','AS','E9001','PUR_ORD','create'),('D01','AS','E9001','PUR_ORD','read'),('D01','AS','E9001','PUR_ORD','close'),('D01','AS','E9001','MST','read');
 INSERT INTO item(company_code,item_code,name,spec,uom_code) VALUES
  ('D01','SV-50','위생 버터플라이 밸브','50A, SUS316L, 클램프형','EA'),
  ('D01','FG-50','페룰 가스켓','50A, EPDM','EA'),

@@ -90,7 +90,7 @@ class StaffAuthTest(unittest.TestCase):
         status, draft = requester("POST", path, body, X_Emp_No="E2001")
         self.assertEqual((status, draft["requested_by"]), (201, "E1001"))
         approved_path = "/purchase/sites/IC/approved-requests"
-        self.assertEqual(buyer("GET", path)[0], 403)
+        self.assertEqual(buyer("GET", path)[0], 200)
         self.assertEqual(buyer("GET", approved_path + "/" + draft["request_no"])[0], 404)
         self.assertEqual(buyer("GET", approved_path + "/QP20261201001")[0], 200)
         self.assertEqual(quality("GET", "/purchase/sites/IC/purchase-orders")[0], 403)
@@ -103,13 +103,13 @@ class StaffAuthTest(unittest.TestCase):
             self.assertTrue({"admin", "requester", "approver", "buyer"} <= roles)
         roles = {
             ("IC", "E1001"): "PUR_REQ:create/read MST:read",
-            ("IC", "E2001"): "PUR_ORD:create/read/close RFQ:create/read PRC_FIX:create/read MST:read RCV:read",
+            ("IC", "E2001"): "PUR_REQ:read PUR_ORD:create/read/close RFQ:create/read PRC_FIX:create/read MST:read RCV:read",
             ("IC", "E2002"): "PUR_REQ:read/approve/close PUR_ORD:read RFQ:read",
             ("IC", "E3001"): "RCV:create/read/post PUR_ORD:read",
             ("IC", "E3002"): "QC:create RCV:read",
             ("IC", "E0002"): "MST:read/manage",
             ("AS", "E9002"): "PUR_REQ:create/read MST:read",
-            ("AS", "E9001"): "PUR_ORD:create/read/close RFQ:create/read PRC_FIX:create/read MST:read RCV:read",
+            ("AS", "E9001"): "PUR_REQ:read PUR_ORD:create/read/close RFQ:create/read PRC_FIX:create/read MST:read RCV:read",
             ("AS", "E9003"): "PUR_REQ:read/approve/close PUR_ORD:read RFQ:read",
             ("AS", "E9004"): "RCV:create/read/post PUR_ORD:read",
             ("AS", "E0003"): "MST:read/manage",
