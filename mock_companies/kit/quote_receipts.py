@@ -137,7 +137,8 @@ def receive_quote(store, scope, request_no, data, save, view):
 
 
 def lookup_document(c, scope, ref):
-    return one(c.execute("SELECT * FROM document_receipt WHERE company=? AND site=? "
+    # 사업장이 None 이면 회사 전체(VDF 연동 조회 계정). 외부 참조는 보내는 쪽이 회사 안에서 하나로 만든다
+    return one(c.execute("SELECT * FROM document_receipt WHERE company=? AND site=COALESCE(?, site) "
                          "AND communication_user=? AND external_ref=?", (*scope, reference(ref))))
 
 

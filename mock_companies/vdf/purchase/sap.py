@@ -176,8 +176,8 @@ def create_pr(req, user):
 def scoped_orders(c, user):
     return rows(c.execute(
         "SELECT p.*, b.published_at, r.due_at FROM purchase_order p JOIN rfq_bidder b ON b.order_id=p.id "
-        "JOIN rfq r ON r.id=p.rfq_id WHERE p.company_id=? AND p.plant_code=? ORDER BY p.id",
-        (user.company, user.plant)
+        "JOIN rfq r ON r.id=p.rfq_id WHERE p.company_id=? AND p.plant_code=COALESCE(?, p.plant_code) ORDER BY p.id",
+        (user.company, user.view_plant)
     ))
 
 
@@ -522,8 +522,8 @@ def legacy_snapshot(c, order, offer, ref):
 
 
 def legacy_receipt(c, user, ref):
-    return one(c.execute("SELECT * FROM integration_document WHERE company=? AND site=? AND external_ref=?",
-                         (user.company, user.plant, ref)))
+    return one(c.execute("SELECT * FROM integration_document WHERE company=? AND site=COALESCE(?, site) AND external_ref=?",
+                         (user.company, user.view_plant, ref)))
 
 
 def receipt_body(found):
@@ -536,7 +536,7 @@ def receipt_body(found):
 
 def get_receipt(c, user, ref):
     ref = reference(ref)
-    if found := lookup_document(c, (user.company, user.plant, "default"), ref):
+    if found := lookup_document(c, (user.company, user.view_plant, "default"), ref):
         return receipt_body(found)
     old = legacy_receipt(c, user, ref)
     if not old:
@@ -615,8 +615,8 @@ def view_orders(c, user, entity):
 
 
 def view_prs(c, user, entity, single):
-    args = [user.company, user.plant]
-    sql = "SELECT * FROM purchase_request WHERE company_id=? AND plant_code=?"
+    args = [user.company, user.view_plant]
+    sql = "SELECT * FROM purchase_request WHERE company_id=? AND plant_code=COALESCE(?, plant_code)"
     if user.role == "requester":
         sql += " AND requested_by=?"
         args.append(user.login)
@@ -639,12 +639,12 @@ def read(req):
         if entity.startswith("A_PurchaseRequisition"):
             output = view_prs(c, user, entity, single)
         else:
-            require_role(user, "buyer", "admin", "approver")
+            require_role(user, "buyer", "admin", "approver", "reader")
             if entity == "A_IntegrationDocument":
-                require_role(user, "buyer")
+                require_role(user, "buyer", "reader")
                 return [get_receipt(c, user, query.get("ExternalReference"))]
             if entity == "A_SupplierQuotationHistory":
-                require_role(user, "buyer")
+                require_role(user, "buyer", "reader")
                 return history(c, user, query)
             output = view_orders(c, user, entity)
         found = [entry for entry in output if all(str(entry.get(k) or "") == v for k, v in query.items())]

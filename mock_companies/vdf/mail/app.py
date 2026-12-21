@@ -75,8 +75,8 @@ def require_open(d: dict):
 
 
 def load_doc(c, user, doc_id: str) -> dict:
-    d = one(c.execute("SELECT * FROM mail_document WHERE id=? AND company_id=? AND plant_code=?",
-                      (int(doc_id) if doc_id.isdigit() else -1, user.company, user.plant)))
+    d = one(c.execute("SELECT * FROM mail_document WHERE id=? AND company_id=? AND plant_code=COALESCE(?, plant_code)",
+                      (int(doc_id) if doc_id.isdigit() else -1, user.company, user.view_plant)))
     if not d:
         raise HttpError(404, "메일 문서를 찾을 수 없습니다.")
     return d
@@ -152,7 +152,7 @@ def create_draft(req):
 def list_docs(req):
     """보낸 메일(초안 포함) 목록. 직원용 화면에서 쓴다. order_id 를 주면 그 구매 문서(RFQ 발송 건·발주)의 메일만."""
     user = resolve_user(req)
-    sql, args = "SELECT * FROM mail_document WHERE company_id=? AND plant_code=?", [user.company, user.plant]
+    sql, args = "SELECT * FROM mail_document WHERE company_id=? AND plant_code=COALESCE(?, plant_code)", [user.company, user.view_plant]
     if "order_id" in req.query:
         sql += " AND res_id=?"; args.append(int(req.query["order_id"]) if req.query["order_id"].isdigit() else -1)
     with store.read() as c:
@@ -255,7 +255,7 @@ INBOX = ("SELECT i.id, i.message_id, i.in_reply_to, i.references_header AS \"ref
          "COALESCE(i.attachment_name, (SELECT filename FROM inbound_attachment WHERE inbound_id=i.id ORDER BY idx LIMIT 1)) AS attachment_name, "
          "i.received_at, i.read_at FROM mail_inbound i "
          "LEFT JOIN mail_document d ON d.id=i.reply_to AND d.company_id=i.company_id AND d.plant_code=i.plant_code "
-         "WHERE i.company_id=? AND i.plant_code=?")
+         "WHERE i.company_id=? AND i.plant_code=COALESCE(?, i.plant_code)")  # 사업장 None = 회사 전체(연동 조회 계정)
 
 
 def inbound_view(c, m: dict, content: bool = False) -> dict:
@@ -274,8 +274,8 @@ def inbox(req):
     """받은 메일(공급사 회신), 최근 것부터. 구매 담당자가 자기 사업장 메일함만 본다.
     order_id 를 주면 그 구매 문서의 회신만, request_for_quotation 을 주면 그 RFQ 견적요청 메일의 회신만, link_state=linked|unlinked 로 연결 여부를 거른다."""
     user = resolve_user(req)
-    require_role(user, "buyer")
-    sql, args = INBOX, [user.company, user.plant]
+    require_role(user, "buyer", "reader")
+    sql, args = INBOX, [user.company, user.view_plant]
     if "order_id" in req.query:
         sql += " AND d.id IS NOT NULL AND i.res_id=?"; args.append(int(req.query["order_id"]) if req.query["order_id"].isdigit() else -1)
     if "request_for_quotation" in req.query:
@@ -298,9 +298,9 @@ def load_inbound(c, company: str, plant: str, mail_id: str) -> dict:
 @app.route("GET", "/inbox/{mail_id}")
 def get_inbound(req):
     user = resolve_user(req)
-    require_role(user, "buyer")
+    require_role(user, "buyer", "reader")
     with store.read() as c:
-        return load_inbound(c, user.company, user.plant, req.params["mail_id"])
+        return load_inbound(c, user.company, user.view_plant, req.params["mail_id"])
 
 
 @app.route("POST", "/inbox/{mail_id}/read")

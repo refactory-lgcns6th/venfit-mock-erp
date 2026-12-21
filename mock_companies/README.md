@@ -128,7 +128,7 @@ kind delete cluster --name mock-erp
 | VDF | C01 | PT | 요청자 `kwon`, `lim` · 구매 `lee` · 승인 `moon`, `noh`, `seo` · 관리자 `admin_pt` |
 | VDF | C01 | AS | 요청자 `M12345`, `M12377` · 구매 `P10031` · 승인 `M10021`, `P10007` · 관리자 `admin_as` |
 | VDF | C02 | IC | 요청자 `c02_request` · 구매 `han` · 승인 `c02_approve` · 관리자 `c02_admin` |
-| VDF | C01 | IC | 연동조회 `VENFIT_COMM` (Basic 인증 비밀번호 `Comm!2026`, 직원 화면 로그인 불가) |
+| VDF | C01 | IC | 연동조회 `VENFIT_COMM` (Basic 인증 비밀번호 `Comm!2026`, 회사 전체 사업장 조회만, 직원 화면 로그인 불가) |
 | 도담 | D01 | HQ | 관리자 `E0001` |
 | 도담 | D01 | IC | 요청자 `E1001` · 구매 `E2001` · 승인 `E2002` · 자재 `E3001` · 품질 `E3002` · 관리자 `E0002` |
 | 도담 | D01 | AS | 요청자 `E9002` · 구매 `E9001` · 승인 `E9003` · 자재 `E9004` · 관리자 `E0003` |

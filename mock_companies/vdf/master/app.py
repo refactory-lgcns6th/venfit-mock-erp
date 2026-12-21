@@ -327,15 +327,15 @@ def projection(c, company, plant, entity):
         return
     if entity == "A_SupplierPurchasingOrg":
         for supplier in rows(c.execute(
-            "SELECT s.code, p.purchasing_dept, COALESCE(o.blocked,0) AS blocked FROM supplier s "
+            "SELECT DISTINCT s.code, p.purchasing_dept, COALESCE(o.blocked,0) AS blocked FROM supplier s "
             "JOIN plant p ON p.company_id=s.company_id LEFT JOIN supplier_purchasing_org o "
             "ON o.company_id=s.company_id AND o.vendor=s.code AND o.purchasing_org=p.purchasing_dept "
-            "WHERE s.company_id=? AND p.code=? ORDER BY s.code", (company, plant)
+            "WHERE s.company_id=? AND p.code=COALESCE(?, p.code) ORDER BY s.code, p.purchasing_dept", (company, plant)
         )):
             yield {"Supplier": supplier["code"], "PurchasingOrganization": supplier["purchasing_dept"],
                    "PurchasingIsBlockedForSupplier": bool(supplier["blocked"])}
         return
-    organization = c.execute("SELECT purchasing_dept FROM plant WHERE company_id=? AND code=?", (company, plant)).fetchone()[0]
+    plants = rows(c.execute("SELECT code, purchasing_dept FROM plant WHERE company_id=? AND code=COALESCE(?, code) ORDER BY code", (company, plant)))
     for price in rows(c.execute(
         "SELECT p.rowid AS record_id, MIN(p.rowid) OVER (PARTITION BY vendor,item_code) AS info_id, "
         "p.*, i.uom_code FROM supplier_price p JOIN item i ON i.company_id=p.company_id AND i.code=p.item_code "
@@ -356,13 +356,15 @@ def projection(c, company, plant, entity):
             if entity == "A_PurchasingInfoRecord":
                 yield {"PurchasingInfoRecord": info, "Supplier": price["vendor"], "Material": price["item_code"]}
             else:
-                yield {"PurchasingInfoRecord": info, "PurchasingOrganization": organization, "Plant": plant,
-                       "PurchasingInfoRecordCategory": "0"}
+                for p in plants:
+                    yield {"PurchasingInfoRecord": info, "PurchasingOrganization": p["purchasing_dept"], "Plant": p["code"],
+                           "PurchasingInfoRecordCategory": "0"}
 
 
 @app.route("GET", "/internal/sap/{entity}")
 def sap_master(req):
-    company, plant = _scope(req)
+    member = _staff(req)
+    company, plant = member["company_id"], None if member["role"] == "reader" else member["plant_code"]  # 연동 조회 계정은 회사 전체 사업장
     entity = req.params["entity"]
     filters = {key: value for key, value in req.query.items() if key != "single"}
     if entity == "A_SupplierContact" and not filters.get("Supplier"):

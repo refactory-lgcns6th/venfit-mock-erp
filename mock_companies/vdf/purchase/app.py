@@ -46,8 +46,8 @@ def audit(c, user: User, entity: str, record: str, before, after, reason: str):
 
 def load_pr(c, user: User, key: str) -> dict:
     """회사·사업장이 같아야 연다. 범위 밖이면 존재 여부도 알려 주지 않고 404."""
-    pr = one(c.execute("SELECT * FROM purchase_request WHERE id=? AND company_id=? AND plant_code=?",
-                       (pr_id(key), user.company, user.plant)))
+    pr = one(c.execute("SELECT * FROM purchase_request WHERE id=? AND company_id=? AND plant_code=COALESCE(?, plant_code)",
+                       (pr_id(key), user.company, user.view_plant)))
     if not pr:
         raise HttpError(404, "요청을 찾을 수 없습니다.")
     if user.role == "requester" and pr["requested_by"] != user.login:
@@ -56,16 +56,16 @@ def load_pr(c, user: User, key: str) -> dict:
 
 
 def load_order(c, user: User, order_id) -> dict:
-    o = one(c.execute("SELECT * FROM purchase_order WHERE id=? AND company_id=? AND plant_code=?",
-                      (int(order_id) if str(order_id).isdigit() else -1, user.company, user.plant)))
+    o = one(c.execute("SELECT * FROM purchase_order WHERE id=? AND company_id=? AND plant_code=COALESCE(?, plant_code)",
+                      (int(order_id) if str(order_id).isdigit() else -1, user.company, user.view_plant)))
     if not o:
         raise HttpError(404, "문서를 찾을 수 없습니다.")
     return o
 
 
 def load_rfq(c, user: User, rfq_id) -> dict:
-    r = one(c.execute("SELECT * FROM rfq WHERE id=? AND company_id=? AND plant_code=?",
-                      (int(rfq_id) if str(rfq_id).isdigit() else -1, user.company, user.plant)))
+    r = one(c.execute("SELECT * FROM rfq WHERE id=? AND company_id=? AND plant_code=COALESCE(?, plant_code)",
+                      (int(rfq_id) if str(rfq_id).isdigit() else -1, user.company, user.view_plant)))
     if not r:
         raise HttpError(404, "견적요청서를 찾을 수 없습니다.")
     return r
@@ -243,8 +243,8 @@ def create_pr(req):
 @app.route("GET", "/purchase-requests")
 def list_pr(req):
     user = resolve_user(req)
-    sql = "SELECT * FROM purchase_request WHERE company_id=? AND plant_code=?"
-    args: list = [user.company, user.plant]
+    sql = "SELECT * FROM purchase_request WHERE company_id=? AND plant_code=COALESCE(?, plant_code)"
+    args: list = [user.company, user.view_plant]
     if user.role == "requester":
         sql += " AND requested_by=?"; args.append(user.login)
     if req.query.get("status"):
@@ -383,8 +383,8 @@ def create_rfq(req):
 def list_rfqs(req):
     user = resolve_user(req)
     with store.read() as c:
-        out = rows(c.execute("SELECT id, name, rfq_type, title, urgent, requested_on, due_at, buyer FROM rfq WHERE company_id=? AND plant_code=? ORDER BY id DESC",
-                             (user.company, user.plant)))
+        out = rows(c.execute("SELECT id, name, rfq_type, title, urgent, requested_on, due_at, buyer FROM rfq WHERE company_id=? AND plant_code=COALESCE(?, plant_code) ORDER BY id DESC",
+                             (user.company, user.view_plant)))
         for r in out:
             r["type_label"] = policy.TYPES[r["rfq_type"]]
             r["request_keys"] = [pr_key(x[0]) for x in c.execute("SELECT DISTINCT request_id FROM rfq_line WHERE company_id=? AND rfq_id=? ORDER BY 1", (user.company, r["id"]))]
@@ -519,7 +519,7 @@ def order_view(c, o: dict) -> dict:
 def list_orders(req):
     """발송 건·발주 목록(직원용 화면). state=draft,sent 처럼 쉼표로 여러 상태를 고른다."""
     user = resolve_user(req)
-    sql, args = "SELECT * FROM purchase_order WHERE company_id=? AND plant_code=?", [user.company, user.plant]
+    sql, args = "SELECT * FROM purchase_order WHERE company_id=? AND plant_code=COALESCE(?, plant_code)", [user.company, user.view_plant]
     if req.query.get("state"):
         states = req.query["state"].split(",")
         sql += f" AND state IN ({','.join('?' * len(states))})"; args += states

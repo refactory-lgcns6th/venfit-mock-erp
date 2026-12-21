@@ -271,9 +271,10 @@ def view_after_dispatch(user, doc_id):
 
 def api(req):
     user = resolve_user(req)
-    require_role(user, "buyer")
     if req.method == "GET":
+        require_role(user, "buyer", "reader")
         return view_after_dispatch(user, req.params["doc_id"])
+    require_role(user, "buyer")
     action = req.params.get("action")
     if action is None:
         return create(req, user)
