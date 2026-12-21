@@ -1,200 +1,468 @@
-# 벤핏 연결 대응표
+# Ven:Fit 연동 계약 (mock ERP)
 
-벤핏 팀이 두 mock 회사에 어댑터를 붙일 때 보는 표입니다. 두 회사는 일부러 API 모양이 다릅니다. 벤핏 쪽 어댑터가 회사마다 다른 모양을 같은 내부 형식으로 바꾸는 구조를 전제로 합니다.
+Ven:Fit ERP 어댑터가 두 mock 고객사 ERP에 붙을 때 지키는 계약이다. 연동 계약은 이 문서에만 적는다. 실행·계정·직원 화면은 [mock_companies/README.md](../README.md)에 있다.
 
-## 접속 정보
+- 기준: `feature/erp-realism`(f1fc71f) 코드와 `mock_companies/tests/`.
+- 예시 값(`kim`, `E2001`, `0010001042`, `QP20261201001`)은 시연 데이터다. `python -B run.py --reset --demo`로 넣는다. 시연 데이터 없이 띄우면 회사와 관리자 계정만 있다.
 
-아래 예시 값(`C01/IC/park`, `E2001`, `PR-1042` 등)은 **시연 데이터**입니다. 시연 데이터는 `python -B run.py --reset --demo`나 compose의 `MOCK_ERP_DEMO=1`로 넣습니다. 그냥 띄우면 회사와 관리자 계정만 있는 빈 ERP이고, 사용자·품목·거래처는 고객사 관리자가 등록합니다. 계약(주소, 헤더, 요청·응답 모양)은 어느 쪽이든 같습니다. `run.py`, `docker compose`, kind(`deploy/local-up.ps1`) 어느 것으로 띄워도 주소가 같습니다.
+## 1. 접속
 
-| 항목 | VDF디스플레이 (B형) | 도담푸드 (K-ERP형) |
-| --- | --- | --- |
-| 기본 주소 | `http://127.0.0.1:8101` | `http://127.0.0.1:8201` |
-| 직원 인증 | SAP형 OAuth 2.0 인가 코드 → `Authorization: Bearer <access_token>` | 이카운트형 Zone·OAPILogin → 업무 경로 `/erp/…?SESSION_ID=…` |
-| 연동 조회 계정 | 통신 사용자 `VENFIT_COMM`, HTTP Basic | 사원 `E0900`, API 인증키로 세션 발급 |
-| 권한 모델 | 역할 3종 (requester · buyer · approver) + 회사·사업장 범위 | 사번 × 사업장 × 메뉴 × 행위 |
-| 범위 밖 문서 | `404` (존재 여부도 숨김) | 권한 없으면 `403`, 문서 없으면 `404` |
-| 요청 키 | `PR-1042` (숫자 ID에 접두어) | `QP20261201001` (품의번호) |
-| 요청 상태 | `status.code` 10 등록 → 20 1차 승인(팀장) → 30 2차 승인(구매팀). 코드는 그대로이고 이름만 바뀌었습니다(2026-12-07) | `approval_state` draft → submitted → approved / rejected, 종결은 `closed` 따로 |
+| 항목 | VDF디스플레이 (SAP S/4HANA형) | 도담푸드 (이카운트형) |
+|---|---|---|
+| 연동 gateway | `http://127.0.0.1:8101` | `http://127.0.0.1:8201` |
+| 업무 경로 | `/sap/opu/odata/sap/<서비스>/<엔티티>`, 메일 `/api/mail/...` | `/erp/<master·purchase·receiving>/sites/<사업장>/...` |
+| 직원 인증 | OAuth 2.0 인가 코드 → `Authorization: Bearer` | Zone → OAPILogin → `?SESSION_ID=` |
+| 연동 조회 계정 | 통신 사용자 `VENFIT_COMM`, HTTP Basic, 조회만 | 사원 `E0900`, API 인증키, 조회만 |
+| 권한 단위 | 역할(requester·buyer·approver·admin·reader) × 회사·사업장 | 사번 × 사업장 × 메뉴 × 행위 |
+| 본문 | JSON. 조회는 OData V2 `{"d": ...}` | JSON |
 
-**외부 API는 아래에 명시한 경로만 엽니다.** 1차·2차 승인, 견적요청서(`/rfqs`)·작성 정책(`/rfq-policy`)·첨부 내려받기(`/attachments`), 직원용 회신 등록, 발주 확정·취소, 발주 등록, 입고는 회사 직원이 직원용 진입점(VDF 8100, 도담 8200)에서 처리합니다. 허용 목록은 각 회사 `gateway/app.py`의 `VENFIT_ROUTES`입니다.
+- gateway는 3·4절 표의 경로만 연다. 승인, 발주, 입고 처리, 기준정보 관리, `/internal/...`은 404다.
+- 직원 화면(8100, 8200)과 gateway는 같은 계정·권한·잠금을 쓴다. 직원 화면 경로와 직원 세션은 gateway에서 404다.
+- `run.py`, `docker compose`, kind(`deploy/local-up.ps1`) 어느 쪽으로 띄워도 주소가 같다.
 
-VDF 메일은 견적요청(RFQ) 메일만 만들 수 있습니다. 발주서 메일은 ERP 구매 담당자가 보내는 것이라 외부 API에서 만들기(`POST /mail/documents`에 `template: "PO"`), 승인, 발송 모두 `403`입니다. 이 경로의 기존 호출(`template` 없이 `order_id`만)은 그대로 RFQ 메일입니다.
+## 2. 인증
 
-## 연동 인증
+### 2.1 VDF 직원 OAuth
 
-- **VDF 직원**은 `GET /sap/bc/sec/oauth2/authorize`에 `response_type=code`, `client_id`, 등록된 `redirect_uri`, 공백으로 구분한 서비스 scope와 `state`를 전달해 동의 화면을 엽니다. 화면에서 로그인해 허용하면 같은 경로의 폼 POST가 콜백에 `code`와 `state`를 돌려줍니다. 거부 시에는 `error=access_denied`가 돌아옵니다. 등록된 콜백과 정확히 일치해야 합니다.
-- **VDF 어댑터**는 `POST /sap/bc/sec/oauth2/token`에 HTTP Basic 클라이언트 인증과 URL 인코딩 폼을 보냅니다. 발급은 `grant_type=authorization_code`, `code`, `redirect_uri`를 쓰고 갱신은 `grant_type=refresh_token`, `refresh_token`을 씁니다. 인가 코드는 60초·1회용이고 액세스 토큰은 1시간 유효합니다. 실패 시 `invalid_grant`, `invalid_scope`, `unsupported_grant_type`은 400, `invalid_client`는 401입니다. 등록값은 `VDF_OAUTH_CLIENT_ID`(기본 `VENFIT`), `VDF_OAUTH_CLIENT_SECRET`(기본 `venfit-demo-secret`), `VDF_OAUTH_REDIRECT_URI`(기본 `http://127.0.0.1:3000/erp/vdf/callback`), `VDF_OAUTH_SIGNING_KEY`입니다.
-- **VDF 업무 호출**은 자격이 없거나 동의가 철회되면 401(`WWW-Authenticate: Bearer`), scope나 역할이 맞지 않으면 403입니다. OData 및 메일 POST 전에 해당 서비스 루트(메일은 `/api/mail`)에서 `GET`에 `X-CSRF-Token: Fetch`를 보내고, 응답 헤더 값을 POST에 넣습니다. CSRF 실패 응답은 403, `X-CSRF-Token: Required`, `CSRF Token required`입니다. 조회 전용 통신 사용자는 HTTP Basic으로 호출합니다(시연 비밀번호 `Comm!2026`). 이 계정은 소속 사업장과 관계없이 회사 전체 사업장의 조회 경로(OData, 메일 조회)를 읽고, 쓰기는 403입니다.
-- **도담 어댑터**는 `POST /OAPI/V2/Zone`에 `COM_CODE`를 보내 `Data.ZONE`과 `Data.DOMAIN`을 받습니다. 없는 회사는 HTTP 200, `Data.EMPTY_ZONE: true`입니다. 같은 gateway의 `POST /OAPI/V2/OAPILogin`에 `COM_CODE`, `USER_ID`, `API_CERT_KEY`, `LAN_TYPE`, `ZONE`을 보내 `Data.Datas.SESSION_ID`를 받습니다. 로그인 실패는 HTTP 500 및 `Status: "500"`, `Data.name`, `Data.message`입니다. 업무 API는 `?SESSION_ID=…`로 호출하며 세션 만료, 잠금, 키 재발급 후에는 401입니다. 사원은 직원 화면에서 API 인증키를 발급하고, 조회 전용 `E0900`은 시연 키 `E0900-DEMO-KEY`를 씁니다.
+| 단계 | 요청 | 응답 |
+|---|---|---|
+| 동의 화면 | `GET /sap/bc/sec/oauth2/authorize?response_type=code&client_id=VENFIT&redirect_uri=<등록값>&scope=<서비스 ID, 공백 구분>&state=<값>` | 200 HTML. 직원이 ERP 사용자·비밀번호를 넣고 허용 |
+| 허용 | 동의 화면 폼 POST(같은 경로) | 302 `Location: <redirect_uri>?code=<코드>&state=<값>` |
+| 거부 | 같은 폼, `decision=deny` | 302 `<redirect_uri>?error=access_denied&state=<값>` |
+| 토큰 발급 | `POST /sap/bc/sec/oauth2/token`, Basic `VENFIT:<secret>`, 폼 `grant_type=authorization_code`, `code`, `redirect_uri` | 200 `{access_token, token_type: "Bearer", expires_in: 3600, scope, refresh_token}` |
+| 갱신 | 같은 경로, 폼 `grant_type=refresh_token`, `refresh_token`, 선택 `scope`(좁히기만) | 200, 새 access·refresh 토큰 |
 
-**Mock 가정.** VDF는 OData 서비스명과 `ZMOCK_MAIL_SRV`를 scope ID로 사용합니다. 조회용 통신 사용자는 Basic을 사용하며, refresh 수명은 30일입니다. 인가 코드는 프로세스 메모리에 저장하고, CSRF는 쿠키 없이 자격과 서비스에 묶습니다. 서명 키를 생략하면 프로세스 시작 시 새 키를 생성합니다. 도담의 존은 `D1`이고 세션은 프로세스에 저장되며 기본 유휴 수명 `DODAM_SESSION_IDLE_MIN=30`은 업무 호출마다 연장합니다. 로그인 오류의 세부 이름·메시지는 시연용 값입니다. 근거는 `R1-sap.md` 6절과 `R2-korean-erp.md`의 ‘mock에 바로 쓸 값’입니다.
+- 인가 코드는 60초, 한 번만 쓴다. access 토큰 3600초, refresh 토큰 30일이다.
+- 등록값: `VDF_OAUTH_CLIENT_ID`(기본 `VENFIT`), `VDF_OAUTH_CLIENT_SECRET`(기본 `venfit-demo-secret`), `VDF_OAUTH_REDIRECT_URI`(기본 `http://127.0.0.1:3000/erp/vdf/callback`), `VDF_OAUTH_SIGNING_KEY`.
+- `redirect_uri`가 등록값과 다르면 authorize는 리다이렉트 없이 400이다. `state`는 받은 값을 그대로 돌려준다. 검증은 Ven:Fit 몫이다.
+- scope는 3절의 서비스 ID와 `ZMOCK_MAIL_SRV`다. 토큰 scope에 없는 서비스를 부르면 403이다.
+- 토큰 오류는 `{"error": "<코드>"}`다. `invalid_request`·`unsupported_response_type`·`invalid_grant`(코드 만료·재사용, redirect 불일치, 철회된 동의)·`invalid_scope`·`unsupported_grant_type`(예: `client_credentials`)은 400, `invalid_client`는 401 + `WWW-Authenticate: Basic realm="VDF OAuth"`다.
+- 동의 화면 로그인 실패는 401, 통신 사용자는 403이다.
+- 직원은 직원 화면 사용자 메뉴 [OAuth 동의 관리]에서 동의를 철회한다. 철회 뒤 access 토큰은 401, refresh는 `invalid_grant`다.
+- 직원 계정을 잠그면 그 직원의 토큰은 401이다. 비밀번호 초기화는 토큰과 동의를 끊지 않는다.
+- 근거 테스트: `test_integration_auth` `test_oauth_code_redirect_scope_and_csrf`, `test_oauth_refresh_and_revocation`.
 
-## 수행계획서 v1.0 시나리오와 대응
+### 2.2 VDF 통신 사용자
 
-| 벤핏이 하는 일 | VDF디스플레이 | 도담푸드 |
-| --- | --- | --- |
-| 품목 규격·포장 조회 | `GET /master/items?q=` → `pack_uom_code`·`pack_qty_milli` | `GET /master/sites/IC/items` (검색 없음, 어댑터가 거름) → `pack_uom_code`·`pack_qty_milli` |
-| 담당자 권한 확인 | `GET /master/me` (role) | `GET /master/sites/IC/me` (permissions) |
-| 기존 거래처 목록·거래 가능 상태 | `GET /master/suppliers` → `active` (1/0) | `GET /master/sites/IC/vendors` → `use_yn` (Y/N) |
-| 단가 | `GET /master/prices?item=&on=` (거래처별 유효기간 단가) | `GET /master/sites/IC/prices?item=&on=` (공통·거래처 단가 이력) |
-| 구매 이력·직전 단가·납기 실적 | `GET /purchase/purchase-history?item=` → `awarded_at`, `qty`, `unit_minor`, `delivery_on`(약속 납기) | `GET /purchase/sites/IC/purchase-history?item=` → `ordered_on`, `ordered`, `unit_price_minor`, `received`·`last_received_at`(입고 반영) |
-| **시나리오 02 PR 등록** (FR-02, 쓰기 ①) | `POST /purchase/purchase-requests` 요청자 계정으로. 요청 키 `external_id` | `POST /purchase/sites/IC/approval-requests` 요청자 사번으로 (`submit: true`면 상신까지). 요청 키 `interface_key` |
-| 요청 목록·상세, 품목별 잔량 | `GET /purchase/purchase-requests[/{key}]` → `lines[].requested/ordered/remaining`. 요청 키로 찾기 `?external_id=` | `GET /purchase/sites/IC/approval-requests[/{no}]` → `lines[].requested/ordered/remaining`. 연계 키로 찾기 `?interface_key=` |
-| 견적요청 메일 | 회사 메일 서비스 사용 가능: `POST /mail/documents` → `GET /mail/documents/{id}` → `approve` → `dispatch` (초안 수정 `PUT`은 직원용에서만) | 회사 ERP에 메일 기능 없음 (벤핏 쪽에서 처리) |
-| 추천 견적에 넣을 견적 ID | `GET /purchase/purchase-requests/{key}/offers` (회신 견적 비교, `offer_ids`로 보낼 때만) | (견적 내용 자체를 보내므로 필요 없음) |
-| **시나리오 07 견적정보 전송** (FR-15, 쓰기 ②) | `POST /purchase/quote-handoffs`: 견적 내용(`offers`) 또는 ERP에 등록된 견적 ID(`offer_ids`) 중 하나를 순위대로 | `POST /purchase/sites/IC/quote-inbox` (견적 내용 자체를 순위대로) |
-| 발주 결과 조회 | `GET /purchase/purchase-requests/{key}`의 `documents[].state == purchase` | `GET /purchase/sites/IC/purchase-orders?request_no=` |
-| PR 상신 | (등록 즉시 `10 등록`) | `POST /purchase/sites/IC/approval-requests/{no}/submit` |
-| 보낸 추천 견적·ERP 접수번호 조회 | `GET /purchase/quote-handoffs?request_key=` → `receipt_no` | `GET /purchase/sites/IC/quote-inbox?request_no=` → `receipt_no` |
+- `Authorization: Basic` `VENFIT_COMM:Comm!2026`(시연 비밀번호).
+- GET만 된다. POST는 403이다.
+- 3절 표에서 역할에 reader가 있는 엔티티와 메일 조회를 읽는다.
+- 소속 사업장(`IC`)과 관계없이 회사 전체 사업장을 읽는다. 다른 회사 문서는 404다.
+- 직원 화면에는 로그인할 수 없다.
+- 근거 테스트: `test_integration_auth` `test_comm_reader_reads_every_plant_but_cannot_write`.
 
-두 회사 모두 추천 견적을 받아도 **발주는 만들지 않습니다.** 발주는 각 회사 ERP에서 구매 담당자가 확정합니다.
+### 2.3 VDF CSRF
 
-## 공급사 견적 등록과 접수 조회 (#67·#69)
+1. 서비스 루트에 `GET` + `X-CSRF-Token: Fetch`를 보낸다. OData는 `/sap/opu/odata/sap/<서비스>`, 메일은 `/api/mail`이다.
+2. 응답 헤더 `X-CSRF-Token` 값을 그 서비스의 POST에 넣는다.
+3. 값이 없거나 틀리면 403, 헤더 `X-CSRF-Token: Required`, 본문 텍스트 `CSRF Token required`다.
 
-| 목적 | VDF (`/api` 뒤) | 도담 (`/erp` 뒤) |
-| --- | --- | --- |
-| 업체별 견적판 등록 | `POST /purchase/purchase-requests/{key}/quotes` · 구매자, PR 2차 승인 | `POST /purchase/sites/{site}/approval-requests/{no}/quotes` · `QT_IN/create`, 승인·미종결 품의 |
-| 외부 참조로 접수 조회 | `GET /purchase/integration-documents/quote/{external_ref}` · 구매자, 로그인 회사·사업장 | `GET /purchase/sites/{site}/integration-documents/quote/{external_ref}` · 해당 사업장 `QT_IN/read` |
+- 토큰은 access 토큰과 서비스에 묶인다. 쿠키는 없다. access 토큰을 갱신하면 CSRF 토큰도 다시 받는다.
+- 루트 GET 본문은 `{"d": {"EntitySets": [...]}}`다.
 
-한 요청에 공급사 한 곳의 견적판 한 개를 보냅니다. VDF 예시에서 도담은 `supplier` 대신 `vendor_code`, 선택 단가 `unit_minor` 대신 `unit_price_minor`, 선택 원본번호 `external_number` 대신 `quote_no`를 사용합니다.
+### 2.4 도담 OAPI 세션
+
+| 단계 | 요청 | 응답 |
+|---|---|---|
+| Zone | `POST /OAPI/V2/Zone` `{"COM_CODE": "D01"}` | 200 `{"Status": "200", "Data": {"ZONE": "D1", "DOMAIN": "http://127.0.0.1:8201", "COM_CODE": "D01"}}`. 없는 회사는 `Data.EMPTY_ZONE: true` |
+| 로그인 | `POST /OAPI/V2/OAPILogin` `{"COM_CODE", "USER_ID", "API_CERT_KEY", "LAN_TYPE", "ZONE"}` | 200 `{"Status": "200", "Data": {"Datas": {"SESSION_ID": "<값>"}}}` |
+| 업무 호출 | `<4절 경로>?SESSION_ID=<값>` | 4절 |
+
+- 로그인 실패는 HTTP 500 `{"Status": "500", "Data": {"name", "message"}}`다. `name`은 `INVALID_LOGIN`·`INVALID_CREDENTIALS`·`UNAVAILABLE`이다.
+- 세션은 업무 호출이 없으면 30분 뒤 끝난다(`DODAM_SESSION_IDLE_MIN`). 업무 호출마다 연장된다.
+- 세션 만료, 사원 잠금, 비밀번호 초기화, 키 재발급 뒤 업무 호출은 401이다. 재발급 전 키로 로그인하면 500 `INVALID_CREDENTIALS`다.
+- 사원은 직원 화면 사용자 표시 → [API 인증키 발급·재발급]에서 키를 받는다. 평문은 발급 화면에서 한 번만 보인다.
+- `E0900`은 시연 키 `E0900-DEMO-KEY`를 쓴다. 모든 사업장·메뉴에 `read`만 있다.
+- `Authorization`, `X-Emp-No` 헤더는 무시한다. 사번은 세션에서만 정한다.
+- 근거 테스트: `test_integration_auth` `test_zone_session_expiry_and_reissued_key`.
+
+### 2.5 권한 거절
+
+| 경우 | VDF | 도담 |
+|---|---|---|
+| 자격 없음·만료·철회 | 401 + `WWW-Authenticate: Bearer` | 401 |
+| 역할·권한 밖 호출 | 403 `FORBIDDEN` | 403 `권한이 없습니다: <사업장> / <메뉴> / <행위>` |
+| 다른 사업장·회사 문서 | 404(존재를 숨김). 통신 사용자는 다른 회사만 404 | 그 사업장 권한이 없으면 403, 문서가 없으면 404 |
+
+- 옛 인증(`X-Api-Key`, `X-Erp-User`, 도담 `Bearer` + `X-Emp-No`)은 401이다(`test_old_headers_rejected_and_staff_routes_closed`).
+- gateway는 거절을 다른 계정으로 바꿔 재시도하지 않는다. 받은 사용자 자격으로만 검사한다(`test_service_identity_and_reader_permissions`).
+
+## 3. VDF 허용 경로
+
+공통 규칙
+
+- 쿼리는 `$filter`와 `$top`만 받는다. `$filter`는 `속성 eq '값'`을 `and`로 잇는 형식만 된다. 표에 없는 속성은 400이다.
+- `$skip`·`$select`·`$expand`·`$metadata`·`$batch`는 없다. 컬렉션은 사용자 범위 안 전부를 준다. 페이지가 없다.
+- 컬렉션은 `{"d": {"results": [...]}}`, 키 조회는 `{"d": {...}}`다. 키 조회에는 쿼리를 붙일 수 없다.
+- 문서 키는 10자리, 품목 키는 5자리 문자열이다. 길이가 다르면 400이다.
+- 조회 날짜는 `/Date(<UTC 자정 ms>)/`다. 구매요청 등록의 `DeliveryDate`도 같다. 견적 기록은 `YYYY-MM-DD`다.
+- 수량·금액은 십진 문자열이다(`"10"`, `"120000"`). 금액 소수 자릿수는 통화 자릿수(KRW 0, USD 2) 이하다.
+
+| scope(서비스) | 엔티티 | 메서드 | `$filter` 속성 | 키 | 역할 |
+|---|---|---|---|---|---|
+| `API_PRODUCT_SRV` | `A_Product` | GET | Product | Product | 모두 |
+| | `A_ProductDescription` | GET | Product, Language | — | 모두 |
+| | `A_ProductUnitsOfMeasure` | GET | Product, AlternativeUnit | — | 모두 |
+| | `A_ProductProcurement` | GET | Product | — | 모두 |
+| `API_PURCHASEREQ_PROCESS_SRV` | `A_PurchaseRequisitionHeader` | GET | PurchaseRequisition | PurchaseRequisition | 모두(요청자는 자기 것만) |
+| | `A_PurchaseRequisitionHeader` | POST | — | — | requester |
+| | `A_PurchaseRequisitionItem` | GET | PurchaseRequisition, PurReqnExternalReference, PurReqnExternalSystemId | PurchaseRequisition, PurchaseRequisitionItem | 모두(요청자는 자기 것만) |
+| `API_BUSINESS_PARTNER` | `A_Supplier` | GET | Supplier | Supplier | 모두 |
+| | `A_SupplierPurchasingOrg` | GET | Supplier, PurchasingOrganization | — | 모두 |
+| `API_INFORECORD_PROCESS_SRV` | `A_PurchasingInfoRecord` | GET | Supplier, Material | — | 모두 |
+| | `A_PurgInfoRecdOrgPlantData` | GET | PurchasingInfoRecord, PurchasingOrganization, Plant | — | 모두 |
+| | `A_PurgInfoRecdPrcgCndnValidity` | GET | ConditionRecord | — | 모두 |
+| `API_RFQ_PROCESS_SRV` | `A_RequestForQuotation` | GET(키만) | — | RequestForQuotation | buyer·approver·admin·reader |
+| | `A_RequestForQuotationItem` | GET | RequestForQuotation, PurchaseRequisition | — | buyer·approver·admin·reader |
+| | `A_RequestForQuotationBidder` | GET | RequestForQuotation, Supplier | — | buyer·approver·admin·reader |
+| `API_QTN_PROCESS_SRV` | `A_SupplierQuotation` | GET | SupplierQuotationExternalID, RequestForQuotation, Supplier | SupplierQuotation(응답 `ETag`) | buyer·approver·admin·reader |
+| | `A_SupplierQuotationItem` | GET | SupplierQuotation, PurchaseRequisition | — | buyer·approver·admin·reader |
+| `ZMOCK_PROCUREMENT_SRV` | `A_ProductSpecification` | GET | Product | — | 모두 |
+| | `A_SupplierContact` | GET | Supplier(필수) | — | 모두 |
+| | `A_PurchasingPriceCondition` | GET | PurchasingInfoRecord | — | 모두 |
+| | `A_PurchaseOrderHistory` | GET | Supplier, Material, PurchaseOrder | — | buyer·approver·admin·reader |
+| | `A_IntegrationDocument` | GET | ExternalReference(필수) | — | buyer·reader |
+| | `A_SupplierQuotationHistory` | GET | ExternalReference, SupplierQuotation, Revision(앞 둘 중 하나 필수) | — | buyer·reader |
+| | `SupplierQuotationS4Request_In` | POST | — | — | buyer |
+| | `RecordAward` | POST | — | — | buyer |
+
+- "모두"는 잠기지 않은 사용자 전부다. reader는 통신 사용자다(2.2절).
+- 연결 확인은 `GET .../API_PRODUCT_SRV/A_Product?$top=1`로 한다. 현재 사용자 엔티티는 없다.
+- `A_PurchaseOrderHistory` 행마다 약속 납기 `AgreedDeliveryDate`와 입고 이력 `GoodsReceipts[]`(`PostingDate`, `Quantity`, `GoodsMovementType` 101·102, `IsReversal`)가 있다. 확정된 구매 오더만 나온다.
+- `A_SupplierQuotationItem.AwardedQuantity`는 낙찰 수량이다. 낙찰 전에는 `"0"`이다.
+
+메일(scope `ZMOCK_MAIL_SRV`, 쓰기 buyer, GET buyer·reader)
+
+| 메서드 | 경로 | 용도 |
+|---|---|---|
+| GET | `/api/mail` | CSRF 토큰 받기 |
+| POST | `/api/mail/documents` | 초안 만들기 |
+| GET | `/api/mail/documents/{id}` | 초안·발송 상태 |
+| POST | `/api/mail/documents/{id}/approve` | 승인 기록 `{approval_key, revision}` |
+| POST | `/api/mail/documents/{id}/dispatch` | 발송 `{approval_key, revision}` |
+| GET | `/api/mail/inbox` | 받은 메일 목록. 필터 `request_for_quotation`(10자리), `link_state`(`linked`·`unlinked`) |
+| GET | `/api/mail/inbox/{id}` | 받은 메일 상세. 첨부 내용 `content_base64` 포함 |
+
+| 초안 필드 | `kind: "RFQ"` | `kind: "REMINDER"`·`"INQUIRY"`·`"NEGOTIATION"` |
+|---|---|---|
+| `external_ref`(1~64자), `subject`(한 줄), `body`, `recipient` | 필수 | 필수 |
+| `attachments[]` `{filename, mime_type, content_base64}`, 파일당 4MB | 선택 | 선택 |
+| `purchase_requisition`(10자리), `items`(5자리 품목 번호 배열), `supplier`, `contact_code`, `currency`, `submission_deadline`(ISO, 미래) | 필수 | — |
+| `request_for_quotation`(10자리, 발행된 RFQ) | — | 필수 |
+
+- RFQ 초안 조건: 구매요청 2차 승인, 품목 잔량 있음, 기한이 미래, 거래처 담당자가 사용 중, 구매조직 차단 없음, `recipient`가 담당자 이메일. 어긋나면 422 `RFQ_INPUT_INVALID`다.
+- 처음 발송에 성공하면 ERP가 RFQ와 입찰 공급사를 만들고 발행한다(`RFQLifecycleStatus: "Published"`). 응답 `request_for_quotation`에 RFQ 번호가 온다. 발송이 실패하면 RFQ는 `InPreparation`이고 그 RFQ로 견적을 기록하면 422다.
+- dispatch 응답은 200(`delivery_status` `accepted`·`failed`) 또는 202(`pending`·`unknown`)다. 202면 같은 키로 dispatch를 다시 부른다. ERP가 Mailpit(`VDF_MAILPIT_URL`)에서 발송을 확인한다. SMTP는 `VDF_SMTP_HOST`·`VDF_SMTP_PORT`(기본 127.0.0.1:1025)다.
+- 초안 수정(`PUT`), 읽음 표시, 발주서(`PO`) 메일은 직원 화면만 한다. 연동에서 `kind`나 `template`이 `PO`면 403이다. 직원 화면에서 만든 메일은 연동 approve가 409다.
+- 낙찰이나 발주가 생기면 그 RFQ에 걸린 보내지 않은 메일은 닫힌다(409 `MAIL_CLOSED`).
+- 받은 메일은 사용자 사업장 것을 모두 준다(통신 사용자는 회사 전체). RFQ 회신을 고르는 일은 Ven:Fit Mail 어댑터가 한다. `request_for_quotation`은 회신이 이어진 RFQ 번호이고, 발주서 회신이나 미연결이면 `null`이다.
+- 근거 테스트: `test_vdf_sap` `test_mail_only_publishes_after_confirmed_delivery`, `test_staff_mail_cannot_be_approved_through_external_api`, `test_vdf_mail_inbound`.
+
+## 4. 도담 허용 경로
+
+경로는 `/erp` 뒤, 사업장 `{site}`는 `HQ`·`IC`·`AS`다.
+
+| 메서드 | 경로 | 메뉴/행위 | 용도 |
+|---|---|---|---|
+| GET | `/master/sites/{site}/me` | (세션만) | 사번·이름·부서·그 사업장 권한 |
+| GET | `/master/sites/{site}/items` | MST/read | 품목, 포장 `pack_uom_code`·`pack_qty_milli` |
+| GET | `/master/sites/{site}/vendors` | MST/read | 거래처, 사용여부 `use_yn` |
+| GET | `/master/sites/{site}/prices?item=&vendor=&on=` | MST/read | 단가 이력. `vendor_code`가 없으면 공통 단가 |
+| GET | `/purchase/sites/{site}/approval-requests?state=&open=1&interface_key=` | PUR_REQ/read | 청구품의 목록 |
+| GET | `/purchase/sites/{site}/approval-requests/{no}` | PUR_REQ/read | 상세: 잔량, 발주, RFQ, 첨부, 이력. PRC_FIX/read가 있으면 `selections` |
+| POST | `/purchase/sites/{site}/approval-requests` | PUR_REQ/create | 청구품의 등록. `submit: true`면 상신까지 |
+| POST | `/purchase/sites/{site}/approval-requests/{no}/quotes` | RFQ/create | 공급사 견적 기록 |
+| GET | `/purchase/sites/{site}/integration-documents/quote/{external_ref}` | RFQ/read | 견적 접수 조회 |
+| POST | `/purchase/sites/{site}/approval-requests/{no}/selections` | PRC_FIX/create | 단가확정(업체 선정) 기록 |
+| POST | `/purchase/sites/{site}/approval-requests/{no}/selections/{selection_no}/corrections` | PRC_FIX/create | 단가확정 정정 |
+| GET | `/purchase/sites/{site}/integration-documents/selection/{external_ref}` | PRC_FIX/read | 단가확정 접수 조회 |
+| GET | `/purchase/sites/{site}/purchase-orders?request_no=` | PUR_ORD/read | 발주(직원이 등록) |
+| GET | `/purchase/sites/{site}/purchase-history?item=&vendor=` | PUR_ORD/read | 발주 이력, 입고 반영 `received_qty_milli`·`last_received_at` |
+| GET | `/receiving/sites/{site}/receipts?order_no=` | RCV/read | 입고 행: 입고·검사·재고 반영 |
+
+- 상신(`/submit`), 승인·반려·종결, 견적요청서, 발주 등록, 입고 처리는 직원 화면만 한다.
+- 페이지가 없다. 목록은 조건에 맞는 전부를 준다.
+- 수량은 `*_milli`(1/1000 정수), 금액은 `*_minor`(통화 최소 단위 정수)다. 사람이 읽는 수량(`requested`, `remaining`)도 함께 온다.
+- 발주 행의 `quote: {response_id, line, rfq_no, selection_no}`는 그 발주가 쓴 견적·단가확정이다.
+
+## 5. 문서번호
+
+VDF(시작값은 mock 가정이다. SAP 기본 번호 범위는 확인하지 못했다)
+
+| 문서 | 형식 | 예 |
+|---|---|---|
+| 구매요청 | `0010000000` + 내부 id, 10자리 | `0010001042` |
+| RFQ | `7000000000` + 발송 건 id | `7000000107` |
+| 공급사 견적 | `8000000000` + 발송 건 id | `8000000107` |
+| 구매 오더 | `4500000000` + 발송 건 id | `4500000004` |
+| 품목 번호 | 5자리 | `00001`, 구매 오더는 `00010` |
+
+- RFQ·견적·구매 오더는 공급사별 발송 건 하나에 같은 id를 쓴다. 끝자리가 같아도 종류가 다르다.
+- 번호는 10자리 문자열로 다룬다. 다른 종류의 번호나 범위 밖 번호는 404다(`test_document_number_ranges_round_trip_and_out_of_range`).
+- 직원 화면은 앞 0 없이 보여 준다(`10001042`).
+
+도담(사업장·날짜마다 순번)
+
+| 문서 | 형식 | 예 |
+|---|---|---|
+| 청구품의 | `QP` + YYYYMMDD + 3자리 | `QP20261201001` |
+| 견적요청서 | `RFQ-` + YYYYMMDD + `-` + 3자리 | `RFQ-20261221-001` |
+| 단가확정 | `PF` + YYYYMMDD + 3자리 | `PF20261221001` |
+| 발주 | `PO` + YYYYMMDD + 3자리 | `PO20260610001` |
+| 입고 | `GR` + YYYYMMDD + 3자리 | `GR20260610001` |
+| 견적 접수번호 `erp_registration_no` | 견적 응답 id, 정수 문자열 | `"113"` |
+
+- 같은 번호가 다른 사업장에도 있을 수 있다. 사업장과 함께 보관한다.
+- 이카운트 발주서 번호 `YYYY/MM/DD-N`은 경로에 `/`가 들어가 쓰지 않았다.
+
+## 6. 요청·응답 예시
+
+모두 테스트가 보내는 본문이다. 응답은 필요한 필드만 줄였다.
+
+### 6.1 VDF 구매요청 등록
+
+`POST /sap/opu/odata/sap/API_PURCHASEREQ_PROCESS_SRV/A_PurchaseRequisitionHeader`(요청자 토큰, CSRF). 테스트 `pr_body`.
 
 ```json
-{
-  "external_ref": "quote-1001",
-  "supplier": "V01",
-  "currency": "KRW",
-  "source_ref": "quotes/supplier-1001.pdf",
-  "lines": [
-    {
-      "request_line": 1,
-      "offered_qty_milli": 10000,
-      "quoted_total_minor": 125000,
-      "lead_days": 5
-    }
-  ]
-}
+{"PurchaseRequisitionType": "ZMNT", "PurReqnDescription": "견적 테스트 구매요청",
+ "to_PurchaseReqnItem": [
+  {"PurchaseRequisitionItem": "00001", "Material": "MAT-100101", "BaseUnit": "EA", "RequestedQuantity": "10",
+   "DeliveryDate": "/Date(1799539200000)/", "PurReqnExternalReference": "vf-pr-0001",
+   "PurReqnExternalSystemId": "procurement-test", "PurReqnItemExternalReference": "1"}]}
 ```
-
-- 수량은 1/1000 정수, 금액은 통화 최소 단위 정수입니다. `quoted_total_minor`는 원 요청 수량에 대한 공급사 제시 최종 금액입니다. 납기는 `delivery_on`(YYYY-MM-DD) 또는 `lead_days` 중 하나 이상을 보냅니다. 원본번호·`valid_till`·`source_ref`·단가는 확인된 경우 보냅니다. 통화 생략 시 기본값은 `KRW`입니다.
-- 성공 응답은 `status: "accepted"`, `erp_registration_no`(견적판 ID 문자열), `revision`, `request_no`(VDF는 PR 번호), `vendor`와 실제 저장 행을 돌려줍니다. 행마다 `request_line`, `erp_line_ref`, `basis_qty_milli` 및 금액·납기가 있습니다. 최신 견적판의 공급사 문서에 포함된 행을 수정하려면 새 `external_ref`와 `previous_external_ref`를 보냅니다. 이전 참조로 이전 판을 조회할 수 있습니다.
-- `external_ref`는 대소문자를 구분하는 영문·숫자·하이픈·밑줄 1~64자입니다. 최초 등록은 `201`, 같은 참조로 같은 내용을 보내면 `200`과 기존 견적판, 같은 참조로 내용이 다르면 `409 EXTERNAL_REF_CONFLICT`입니다.
-- 문서 한 건의 행들은 함께 처리합니다. 예를 들어 존재하지 않는 원 요청 행을 보내면 문서를 저장하지 않고 `422 REQUEST_LINE_NOT_FOUND`와 문제 행을 기록합니다. GET은 `200`과 `status: "rejected"`, `error.code`·`error.message`·해당되는 경우 `error.request_line`을 반환합니다. 미확인 참조는 `404`입니다. 인증·권한·형식 오류와 일시 장애는 새 접수 기록을 남기지 않습니다.
-
-견적 접수에서 발주 확정과 메일 발송은 발생하지 않습니다. 외부 참조 조회는 mock ERP가 제공하는 접수 확인 경로입니다.
-
-## 2026-12-07에 더한 선택 필드
-
-두 회사의 구매요청과 견적요청이 Ven:Fit 가상 고객사의 **구매요청서 양식과 견적요청서(RFQ) 작성 정책**을 따르게 바뀌었습니다. 경로, 기존 필드, 요청 키(`PR-1042`, `QP…`)는 그대로입니다. 아래 필드는 모두 **선택**이라 보내지 않아도 예전처럼 동작합니다.
-
-| 어디 | VDF디스플레이 | 도담푸드 |
-| --- | --- | --- |
-| PR 등록 요청 | `title`, `doc_type`(ZMNT·ZCON·ZCAP·ZDEV, 없으면 ZMNT), `remark`, `attachments:[{filename, mime_type, content_base64}]`(파일 하나 4MB), `lines[].need_by·equipment·note` | 같은 이름. `doc_type`이 없으면 ZCON |
-| 미등록 자재 | `item_code` 대신 `item_name`, `specification`, `uom` | `item_code` 대신 `item_name`, `spec`, `uom_code` |
-| PR 응답 | `title`(없으면 `reason`), `doc_type:{code,label}`, `dept`, `purchasing_dept`, `remark`, `lines[].need_by·equipment·note`. 상세는 `rfqs`, `attachments`(내용 없이 목록), `approvals`(1차·2차 승인 이력) | `title`, `doc_type`, `dept`, `purchasing_org`, `remark`, `lines[].uom_code·need_by·equipment·note`. 상세는 `rfqs`, `attachments`, `history`(작성·상신·승인·반려·종결·자재지정) |
-| 회신 견적 비교·추천 견적 | `offers[]`에 **그 PR의 품목만** 담습니다. 한 견적요청서가 여러 PR을 묶을 수 있어서입니다. 그 PR 품목이 하나도 없는 견적은 빠집니다. 새 필드는 `request_keys`, `rfq`, `rfq_type`, `currency`, `payment_terms`, `shipping_minor`, `tax_included`, `meets`, `exceptions`, `attrs`, `lines[].is_substitute·offered_product·maker·model_no·moq_milli·note·attrs`, `total.charges_minor`(배송비 + 설치비 같은 유형별 비용) | (해당 없음) |
-| 발주 조회 | (그대로) | `lines[].price_basis`에 `quote`(ERP에서 받은 견적 단가)가 더해지고, 그때 `lines[].quote:{response_id, line, rfq_no}`가 붙습니다 |
-
-어댑터가 알아야 할 것:
-
-- **`lines[].item_code`가 `null`일 수 있습니다.** 직원이 미등록 자재로 등록한 PR입니다. 자재코드는 발주할 때 ERP가 정합니다(도담은 그때 품의 품목에도 적고 이력에 `자재지정`을 남깁니다). 도담 추천 견적 접수함의 `item_code`도 같은 이유로 `null`일 수 있습니다.
-- VDF `total.gross_minor`는 예전처럼 공급가 + 세액이고 배송비·부대비용은 넣지 않습니다. 따로 `charges_minor`를 보세요.
-- 공급사가 세금 포함 단가로 답하면(`tax_included: true`) ERP가 세금 별도 단가로 바꿔 저장합니다. `unit_minor`·`unit_price_minor`는 늘 세금 별도입니다.
-- 공급사 응답 항목 중 무엇이 필수인지는 정책에 "유형과 구매 조건에 따라 지정"으로만 있어 **가정으로 정했습니다**(`vdf/purchase/policy.py`, `dodam/purchase/policy.py`, 같은 표):
-  - 필수: 단가계약의 수량별 단가·계약 기간·가격 조정 조건·정기 공급 물량, 설비·자산의 성능 충족 여부·보증 기간, 주문제작의 양산 소요 기간·제작 가능 여부
-  - 해당 시 필수: 설치비·시운전 비용(RFQ에 설치 요구가 있을 때), 금형비·치공구비·샘플비(그 요구가 있을 때)
-
-## 2026-12-08에 더한 것: 요청 키, VDF 견적 내용 수신
-
-수행계획서 v1.0의 "요청 키로 중복 방지"(FR-02)와 "견적정보 수신"(FR-15)에 맞췄습니다. 모두 **선택**이라 기존 호출은 그대로 동작합니다. 스키마가 바뀌어서 이미 만든 DB는 `python -B run.py --reset`으로 다시 만들어야 합니다.
-
-| 어디 | VDF디스플레이 | 도담푸드 |
-| --- | --- | --- |
-| PR 등록 요청 키 | `external_id` (문자열). 회사 안에서 하나 | `interface_key` (문자열). 회사 안에서 하나 |
-| 같은 키로 다시 등록 | 새로 만들지 않고 `409`, `error.request_key`에 처음 PR 번호 | 새로 만들지 않고 `409`, `error.site`·`error.request_no`에 처음 품의 |
-| 추천 견적 전송 | `offers` 또는 `offer_ids` 중 **하나만** (둘 다 보내거나 둘 다 없으면 `400`) | (그대로) |
-
-VDF `offers[]` 한 건은 회신 견적 등록과 같은 이름을 쓰고, 공급사와 PR 줄 번호를 더합니다. 배열 순서가 순위입니다.
 
 ```json
-{"request_key": "PR-1042", "approval_key": "vf-77", "selection_reason": "V02 단가 우위",
- "offers": [{"supplier": "V02", "contact": "S1", "external_number": "Q-031", "valid_till": "2026-12-31", "currency": "KRW",
-             "lines": [{"request_line": 1, "offered_qty": 10, "unit_minor": 115000, "tax_bp": 1000, "delivery_on": "2026-12-16"}]}]}
+201 {"d": {"PurchaseRequisition": "0010001046", "PurchaseRequisitionType": "ZMNT", "PurReqnDescription": "견적 테스트 구매요청",
+          "to_PurchaseReqnItem": {"results": [{"PurchaseRequisition": "0010001046", "PurchaseRequisitionItem": "00001",
+            "Material": "MAT-100101", "Plant": "IC", "RequestedQuantity": "10", "BaseUnit": "EA",
+            "PurReqnExternalReference": "vf-pr-0001", "ProcurementStatus": "등록"}]}}}
 ```
 
-- ERP는 받은 내용으로 견적요청서(`Ven:Fit 추천 견적 PR-…`, 일반 물품) 하나, 공급사별 발송 건(`sent`), 회신 견적을 만들고 응답은 `offer_ids` 방식과 같은 모양으로 돌려줍니다. 직원은 [견적 비교]에서 그 견적으로 바로 발주합니다. 발주는 여전히 만들지 않습니다.
-- `supplier`는 ERP 기준정보에 있는 거래처 코드여야 합니다(없으면 `400`). `contact`가 없으면 `S1`입니다. `request_line`은 그 PR의 줄 번호이고 잔량이 남아 있어야 합니다.
-- 같은 `approval_key`로 다시 보낼 때는 내용을 그대로 보내야 합니다. 내용을 바꿨다면 새 `approval_key`로 보냅니다(견적요청서가 하나 더 생깁니다).
+- 유형은 `ZMNT`·`ZCON`·`ZCAP`·`ZDEV`다. `PurReqnDescription`은 40자 이하다.
+- 미등록 자재는 `Material` 대신 `PurchaseRequisitionItemText`(40자 이하)를 쓴다. `BaseUnit`은 자재 기본 단위와 같아야 한다. `DeliveryDate`는 오늘 이후다.
+- `PurReqnExternalReference`(35자 이하)와 `PurReqnExternalSystemId`(60자 이하)는 모든 품목에서 같다. `PurReqnItemExternalReference`(10자 이하)는 품목마다 다르다.
+- 표에 없는 필드는 400이다. 자재·단위·납기가 틀리면 422 `PR_ITEM_INVALID`다.
 
-## 2026-12-08 오후에 더한 것: 수행계획서 v1.0 §3.4 응답 항목
+### 6.2 VDF 견적요청 메일
 
-게이트웨이 경로는 모두 동작했지만(32건 직접 호출), 수행계획서 v1.0 §3.4·FR-15·E.6이 요구하는 응답 항목 중 빠진 것을 채웠습니다. 경로는 그대로이고 모두 **응답에 더한 필드와 선택 필터**라 기존 호출은 그대로 동작합니다. 스키마가 바뀌어서 이미 만든 DB는 `python -B run.py --reset`으로 다시 만들어야 합니다.
-
-| v1.0 요구 | VDF디스플레이 | 도담푸드 |
-| --- | --- | --- |
-| §3.4 품목 포장 정보 | `pack_uom_code`(단위 코드), `pack_qty_milli`(1 포장에 든 기본 단위 수, 1/1000). 둘 다 `null`이면 낱개. 예: `MAT-100102` 1 BOX = 10 EA | 같은 이름. 예: `FG-50` 1 BX = 50 EA |
-| §3.4 거래처 거래 가능 상태 | `active` (있던 필드) | `use_yn` `Y`/`N`. 거래를 멈춘 거래처도 목록에 남습니다(시연 `V470`). 발주를 막지는 않으니 후보에서 거르는 것은 Ven:Fit 몫 |
-| §3.4 거래 실적의 납기 | `delivery_on`(약속 납기). 입고 서비스가 없어서 실제 입고일은 없습니다. 시연 데이터에 여섯 달 치 확정 발주 63건이 있습니다(예: `MAT-100142` V12 6EA, 납기 2026-11-25) | `received`(입고 반영 수량), `last_received_at`(마지막 입고 반영일, 아직 없으면 `null`) |
-| FR-15·상태 8 ERP 접수번호 | `receipt_no` `QH-YYYYMMDD-NNN` (회사 안에서 하나) | `receipt_no` `QI` + 날짜 + 순번 (품의번호처럼 사업장마다) |
-| E.6 기존 참조값으로 먼저 조회 | `GET /purchase/purchase-requests?external_id=` | `GET /purchase/sites/IC/approval-requests?interface_key=` |
-
-- 추천 견적 전송이 `201`(또는 재전송 `200`)이면 목록의 **모든 견적이 한 번에** 받아진 것입니다. 일부만 받는 경우는 없어서, v1.0 §4.4 "두 업체 중 한 곳만 수신"은 Ven:Fit 쪽 테스트에서 흉내 내야 합니다.
-- 재전송(`replay: true`)에도 처음과 같은 `receipt_no`가 나옵니다.
-- 업체별 견적 버전은 VDF `offers[].external_number`, 도담 `offers[].source_ref`에 담으면 됩니다. 같은 키로 버전(내용)이 바뀌면 이미 `409`입니다.
-- 관리자는 직원 화면 [기준정보]에서 포장 정보와 사용여부를 등록합니다.
-
-## 재시도 규칙
-
-- PR 등록은 `external_id`(VDF) / `interface_key`(도담)로 한 번만 만들어집니다. 등록 응답을 못 받았으면 먼저 `GET …?external_id=`(VDF) / `GET …?interface_key=`(도담)로 찾고(v1.0 E.6 "기존 참조값으로 먼저 조회"), 빈 목록일 때만 같은 키로 다시 보냅니다. 그 사이 다른 쪽이 먼저 만들었으면 `409`와 `error`에 든 처음 번호로 이어 가면 됩니다. 키 없이 보내면 예전처럼 보낼 때마다 새로 만듭니다.
-- 추천 견적 전송은 `approval_key`(VDF) / `handoff_key`(도담)로 한 번만 처리됩니다. 같은 키로 같은 내용을 다시 보내면 `200`과 `replay: true`, 다른 내용(요청·품의, 사업장, 견적 순서·단가·수량 등 본문 어느 것이든)이면 `409`입니다. 응답을 못 받았을 때는 같은 키로 다시 보내면 됩니다.
-- VDF 메일 발송 승인도 `approval_key`와 검토한 `revision`을 같이 보냅니다. 초안이 그 사이 바뀌었으면 `409`입니다.
-
-## 실제 ERP 근거
-
-mock 회사의 연계 동작은 실제 ERP가 하는 방식을 따랐습니다(2026-12-08 조사).
-
-| 동작 | 실제 ERP | mock |
-| --- | --- | --- |
-| 생성 요청 재시도 | SAP SOAP 서비스는 MessageHeader UUID가 같은 요청을 한 번만 처리하고, OData는 OASIS Repeatable Requests(`Repeatability-Request-ID`)를 씁니다. Odoo는 External ID(`ir.model.data`)나 고유 참조 칸으로 먼저 찾고, 국산 ERP는 인터페이스 테이블의 연계 키와 처리 상태로 다시 처리하지 않습니다 | VDF(Odoo형) `external_id`, 도담(K-ERP형) `interface_key`. 고유 제약 + 같은 키면 `409`와 처음 번호 |
-| 외부 소싱 결과 받기 | SAP Ariba ↔ S/4HANA는 공급사 견적을 S/4HANA에 Supplier Quotation으로 만들고 낙찰은 발주·계약으로 돌아옵니다. Fairmarkit은 S/4HANA PR을 가져가 RFQ를 돌린 뒤 낙찰 결과를 PR에 다시 씁니다. Odoo는 견적을 RFQ(draft 발주 문서)의 단가로 둡니다 | VDF는 받은 견적 내용을 견적요청서·발송 건·회신 견적으로 기록. 도담은 접수함(그대로) |
-| 같은 키·다른 내용 | IETF Idempotency-Key 초안은 `422`, OASIS는 `400`(선택), Stripe는 `idempotency_error`로 거절합니다 | 기존 계약대로 `409` |
-| 포장 정보 | SAP 자재 마스터는 기본 단위 밖의 대체 단위를 분자·분모로 둡니다(MARM, 예: 1 BAG = 200 PC, 발주 단위도 대체 단위의 하나). Odoo는 제품마다 포장(이름·든 수량)을 두고 발주 줄에서 고릅니다. 국산 ERP는 공개 문서로 확인하지 못해 포장단위·입수량으로 **가정**했습니다 | 두 회사 모두 포장 단위 하나와 든 수량 |
-| 거래 가능 상태 | Odoo는 거래처를 보관(`active` 거짓)해 목록·검색에서 빼고, 지난 발주는 남깁니다. 국산 ERP의 사용여부(Y/N)는 공개 문서로 확인하지 못한 **가정**입니다 | VDF `active`, 도담 `use_yn` |
-| 납기 실적 | SAP 발주 이력(EKBE)은 입고 전기일(BUDAT)을 남기고, 표준 납기 준수 평가는 입고 전기일을 발주 납기와 비교합니다 | VDF는 약속 납기만, 도담은 입고 반영 수량·마지막 입고 반영일 |
-| 접수번호 | Ariba 공급사 견적은 임시 번호로 시작해 S/4HANA로 넘어오면 S/4HANA 공급사 견적 번호로 바뀝니다. 받은 쪽 ERP가 자기 번호를 매깁니다 | VDF `QH-…`, 도담 `QI…` |
-
-출처: [OASIS Repeatable Requests 1.0](https://docs.oasis-open.org/odata/repeatable-requests/v1.0/repeatable-requests-v1.0.html), [IETF Idempotency-Key 초안](https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/), [SAP Help: 멱등 서비스](https://help.sap.com/saphelp_tm93/helpdata/en/ed/8ccb8d3c62430681a66dbc6511a15a/content.htm), [SAP Learning: Ariba 견적·낙찰 연동](https://learning.sap.com/courses/sap-ariba-integration-features-and-functions/analyzing-request-for-quotation-rfq-and-quote-message-configurations), [Fairmarkit S/4HANA PR 연동](https://docs.fairmarkit.com/buyers/integrations/sap-s-4hana-integration/purchase-requisition-sync), [Odoo 18 RFQ](https://www.odoo.com/documentation/18.0/ko/applications/inventory_and_mrp/purchase/manage_deals/rfq.html), [Stripe Idempotent requests](https://docs.stripe.com/api/idempotent_requests), [SAP 대체 단위 분자·분모](https://blogs.sap.com/2014/01/30/quick-tip-on-how-to-keep-numerator-denominator-straight-in-your-head/), [Odoo 17 포장](https://www.odoo.com/documentation/17.0/applications/inventory_and_mrp/inventory/product_management/product_tracking/packaging.html), [Odoo 연락처 보관](https://www.odoo.com/documentation/saas-19.2/applications/essentials/contacts.html), [SAP Help: 거래처 납기 준수](https://help.sap.com/saphelp_dm40/helpdata/en/d0/4ec637ba355372e10000009b38f8cf/content.htm), [SAP EKBE 필드](https://leanx.eu/sap/table/ekbe/), [SAP Learning: Ariba 견적 임시 번호](https://learning.sap.com/courses/introducing-sap-ariba-direct-materials-sourcing-for-auto-and-industrial-manufacturing-in-sap-s-4hana/configuring-an-interim-number-range-in-sap-ariba-supplier-quotation-management), Pat Helland, "Idempotence Is Not a Medical Condition", ACM Queue 10(4), 2012.
-
-## 오류 형식
-
-두 회사 공통입니다.
+`POST /api/mail/documents` → `.../approve` → `.../dispatch`. 테스트 `SapPurchaseTest.draft`, `sent_rfq`.
 
 ```json
-{"error": {"status": 409, "message": "요청 PR-1042/1 잔량(4)보다 많이 발주할 수 없습니다.", "remaining": 4, "requested": 5}}
+{"external_ref": "vf-mail-0001", "kind": "RFQ", "purchase_requisition": "0010001046", "items": ["00001", "00002"],
+ "supplier": "V01", "contact_code": "S1", "currency": "KRW", "submission_deadline": "2026-12-25",
+ "subject": "견적 요청", "body": "납기와 단가를 확인해 주세요.", "recipient": "sales@hangyeol.example"}
 ```
 
-## 인수인계서 첫 공동 작업 기준 (VDF 기준으로 재현)
+```json
+201 {"id": 142, "revision": 1, "state": "draft", "external_ref": "vf-mail-0001", "kind": "RFQ",
+     "request_for_quotation": null, "delivery_status": "not_sent", "attempt_count": 0}
+approve {"approval_key": "vf-appr-0001", "revision": 1} → 200 {"state": "queued", "approval_key": "vf-appr-0001"}
+dispatch {"approval_key": "vf-appr-0001", "revision": 1} → 200 {"request_for_quotation": "7000000107", "delivery_status": "accepted",
+                                                                 "message_id": "<142.C01@mail.vdf.example>", "attempt_count": 1}
+```
 
-| 기준 | 확인 방법 | 자동 테스트 |
-| --- | --- | --- |
-| 같은 요청 확인: 요청 키로 열면 도가니 10, 가스켓 20 두 줄 | `GET /purchase/purchase-requests/PR-1042` | `tests/test_vdf.py` test_1 |
-| 잔량 확인: 추천 견적 2건 전송 직후 발주 0건, V01 도가니 6개 발주 뒤 잔량 4 / 20 | handoff → award → 상세 재조회 | test_3 |
-| 권한 확인: 인천 구매 계정은 열림, 다른 사업장·회사는 안 열림 | `C01/PT/lee`, `C02/IC/han`으로 조회 → 404 | test_2 |
+### 6.3 VDF 공급사 견적 기록
 
-## 워크북과 다른 점 (VDF)
+`POST /sap/opu/odata/sap/ZMOCK_PROCUREMENT_SRV/SupplierQuotationS4Request_In`. 테스트 `SapPurchaseTest.quote`.
 
-VDF는 워크북과 달리, 벤핏이 자동으로 하는 구간에 ERP 직원 입력이 들어갑니다. 도담은 워크북과 맞습니다. **Ven:Fit 계약은 바꾸지 않고 이 차이만 기록하기로 했습니다** (2026-12-07). 2026-12-08부터 VDF도 견적 내용을 받을 수 있게 **선택 방식을 더했습니다**(기존 `offer_ids` 방식은 그대로).
+```json
+{"ExternalReference": "vf-qt-0001", "ApprovalReference": "vf-appr-0002", "RequestForQuotation": "7000000107",
+ "Supplier": "V01", "SupplierQuotationExternalID": "V01-Q1", "Currency": "KRW",
+ "QuotationSubmissionDate": "2026-12-21", "BindingPeriodValidityEndDate": "2027-01-20", "SourceReference": "docs/quotation.pdf",
+ "Items": [{"ExternalItemID": "1", "RequestForQuotationItem": "00001", "PurchaseRequisition": "0010001046",
+            "PurchaseRequisitionItem": "00001", "ScheduleLineOrderQuantity": "10", "OrderQuantityUnit": "EA",
+            "PriceBasisQuantity": "1", "NetPriceAmount": "120000", "QuotedTotalAmount": "1200000",
+            "ScheduleLineDeliveryDate": "2026-12-31"}]}
+```
 
-| 워크북 단계 | VDF디스플레이 | 도담푸드 |
-| --- | --- | --- |
-| RFQ 발송 | ERP 직원이 견적요청서(여러 품목, 유형별 항목)를 만들고 공급사를 더하면 공급사별 발송 건이 생깁니다. 벤핏이 회사 메일 서비스로 초안·승인·발송합니다. 메일 본문은 견적요청서이고 PR 번호는 넣지 않습니다 | ERP 직원이 견적요청서를 만들어 직접 보내고 공급사별 [발송 처리]로 기록합니다. ERP에 메일 기능은 없습니다 (벤핏 쪽에서 처리) |
-| 견적 접수·등록 | 벤핏이 견적 내용(`offers`)을 보내면 ERP가 회신 견적으로 등록함(2026-12-08). 직원이 등록한 회신 견적의 ID를 보내는 방식도 그대로 | 벤핏이 견적 내용을 직접 보냄. 담당자가 직접 받은 견적은 ERP [견적접수비교]에 따로 등록 |
-| 시나리오 07 견적정보 전송 | 견적 내용 또는 ERP에 등록된 견적 ID를 순위대로 | 견적 내용을 순위대로 |
-| 발주 | ERP 구매 담당자가 확정 (회신 견적으로, 또는 단가표로 바로) | ERP 구매 담당자가 발주 등록 (단가표, 또는 ERP에 등록한 견적 `quote`) |
+```json
+201, ETag: "rev-1"
+{"SupplierQuotation": "8000000107", "Revision": 1, "SnapshotKey": "0000000077", "Items": [...],
+ "ExternalReference": "vf-qt-0001", "Operation": "QUOTE", "Status": "accepted", "ReceivedAt": "2026-12-21T08:02:56Z",
+ "LogMessage": [{"LogMessageClass": "VDF", "LogMessageCode": "ACCEPTED", "LogMessageSeverityCode": "S", "LogMessageText": "문서가 접수되었습니다."}]}
+```
 
-## 아직 합의가 필요한 것
+- 응답 본문에는 `d`가 없다. 견적 번호는 RFQ 하나에 하나다.
+- `SupplierQuotationExternalID`는 공급사 견적번호(10자 이하)다. 연동 키는 `ExternalReference`(1~64자)다.
+- `NetPriceAmount`는 `PriceBasisQuantity`당 단가다. `QuotedTotalAmount`는 공급사가 낸 품목 합계다.
+- 수정은 `SupplierQuotation`과 헤더 `If-Match: "rev-N"`을 함께 보낸다. 같은 견적 번호, 200, `ETag: "rev-N+1"`이다. 이전 판은 `A_SupplierQuotationHistory`로 본다. 신규 견적에 `If-Match`를 주면 400이다.
 
-- 도담의 `quote_inbox`는 K-ERP 참고 모델에 없던 테이블입니다. 실제 K-ERP류 ERP에 견적 수신 기능이 없다면, 벤핏이 추천 견적을 어디로 넘길지(별도 수신함 / 발주 초안의 단가 근거 / 첨부 문서)는 팀에서 정해야 합니다.
-- 응답 항목 필수 규칙(위 "2026-12-07에 더한 선택 필드")은 가정입니다. 실제 고객사 정책이 다르면 두 회사의 `policy.py` 표만 바꾸면 됩니다.
-- 2026-12-08에 더한 `external_id`·`interface_key`와 VDF `offers`, 그리고 같은 날 오후에 더한 `pack_uom_code`·`pack_qty_milli`, 도담 `use_yn`·`received`·`last_received_at`, `receipt_no`, `?external_id=`·`?interface_key=` 필터는 Ven:Fit 계약에 더하는 항목입니다. 수행계획서 v1.0 §5.4대로 계약 변경 Issue로 Ven:Fit 팀과 맞춰야 합니다.
-- 도담(K-ERP형)의 포장단위·입수량과 사용여부(Y/N)는 국산 ERP 공개 문서로 확인하지 못한 가정입니다. 실제 고객사 ERP의 이름이 다르면 어댑터 대응만 바뀝니다.
-- PR 승인 결재는 수행계획서 v1.0 §2.1에서 벤핏 범위 밖으로 정해졌습니다(닫음). mock 회사는 요청자 계정으로 등록만 받습니다.
+### 6.4 VDF 낙찰(업체 선정)
+
+`POST .../ZMOCK_PROCUREMENT_SRV/RecordAward`, 헤더 `If-Match: "rev-N"`. 테스트 `test_quote_revision_replay_history_and_award_without_po`.
+
+```json
+{"ExternalReference": "vf-aw-0001", "ApprovalReference": "vf-appr-0003", "SupplierQuotation": "8000000107",
+ "Revision": 1, "Note": "납기 충족",
+ "Items": [{"SupplierQuotationItem": "00001", "PurchaseRequisition": "0010001046", "PurchaseRequisitionItem": "00001", "AwardedQuantity": "6"}]}
+```
+
+```json
+200, ETag: "rev-2"
+{"SupplierQuotation": "8000000107", "Revision": 1, "SnapshotKey": "0000000077", "Items": [...],
+ "ExternalReference": "vf-aw-0001", "Operation": "AWARD", "Status": "accepted", ...}
+```
+
+- 견적은 `QTNLifecycleStatus: "Awarded"`가 되고 구매 오더는 생기지 않는다. 구매 오더는 ERP 구매 담당자가 직원 화면에서 만든다.
+- 낙찰 뒤에는 그 견적을 고치거나 다시 낙찰할 수 없다(409 `QUOTE_CLOSED`).
+- `AwardedQuantity`는 견적 수량과 구매요청 잔량을 넘을 수 없다(422 `AWARD_INVALID`).
+
+### 6.5 도담 청구품의 등록
+
+`POST /erp/purchase/sites/IC/approval-requests`(요청자 세션). 테스트 `QuoteReceiptsTest.setUpClass` 본문에 `interface_key`를 더했다.
+
+```json
+{"reason": "견적 접수 시험", "submit": true, "interface_key": "vf-pr-0002",
+ "lines": [{"item_code": "SV-50", "qty": 10}, {"item_code": "FG-50", "qty": 20}]}
+```
+
+```json
+201 {"site": "IC", "request_no": "QP20261221001", "requested_by": "E1001", "approval_state": "submitted",
+     "doc_type": {"code": "ZCON", "label": "일반 소모품"},
+     "lines": [{"line_no": 1, "item_code": "SV-50", "requested_qty_milli": 10000, "remaining_qty_milli": 10000}, ...]}
+```
+
+- 필수는 `reason`, `lines[]`(`item_code` + `qty` 또는 `qty_milli`)다. 미등록 품목은 `item_code` 대신 `item_name`·`spec`·`uom_code`를 쓴다.
+- 선택은 `interface_key`, `submit`, `title`, `doc_type`(기본 `ZCON`), `remark`, `need_by`, `requested_on`, `attachments[]`, 행별 `need_by`·`equipment`·`note`다.
+
+### 6.6 도담 공급사 견적 기록
+
+`POST /erp/purchase/sites/IC/approval-requests/{no}/quotes`. 테스트 `DodamSelectionTest.request`.
+
+```json
+{"external_ref": "vf-qt-0003", "vendor_code": "V100", "quote_no": "Q-V100", "valid_till": "2027-01-20",
+ "lines": [{"request_line": 1, "offered_qty_milli": 10000, "quoted_total_minor": 90000, "unit_price_minor": 9000, "delivery_on": "2026-12-31"}]}
+```
+
+```json
+201 {"external_ref": "vf-qt-0003", "document_type": "quote", "request_no": "QP20261221001", "vendor": "V100",
+     "status": "accepted", "processed_at": "2026-12-21 08:02:58", "erp_registration_no": "113", "revision": 1,
+     "currency": "KRW", "quote_no": "Q-V100", "valid_till": "2027-01-20",
+     "lines": [{"request_line": 1, "erp_line_ref": 1, "offered_qty_milli": 10000, "basis_qty_milli": 10000,
+                "quoted_total_minor": 90000, "unit_price_minor": 9000, "delivery_on": "2026-12-31", "lead_days": null}]}
+```
+
+- 승인되고 종결되지 않은 품의만 받는다.
+- 행마다 `delivery_on`(YYYY-MM-DD)이나 `lead_days` 중 하나 이상이 필요하다. `currency` 기본값은 `KRW`다. `quote_no`·`valid_till`·`source_ref`·`unit_price_minor`는 확인된 경우 보낸다.
+- 수정 견적은 새 `external_ref`와 `previous_external_ref`(최신 판)를 보낸다. 새 `erp_registration_no`와 다음 `revision`이 나온다. 최신 판이 아니면 409 `QUOTE_VERSION_CONFLICT`다.
+
+### 6.7 도담 단가확정(업체 선정)
+
+`POST /erp/purchase/sites/IC/approval-requests/{no}/selections`. 테스트 `DodamSelectionTest.select`.
+
+```json
+{"external_ref": "vf-sel-0001", "vendor_code": "V100",
+ "lines": [{"request_line": 1, "quote_external_ref": "vf-qt-0003", "reason": "V100 납기·단가 충족"}]}
+```
+
+```json
+201 {"external_ref": "vf-sel-0001", "document_type": "selection", "status": "accepted", "erp_registration_no": "PF20261221001",
+     "lines": [{"selection_no": "PF20261221001", "request_line": 1, "vendor_code": "V100", "quote_external_ref": "vf-qt-0003",
+                "rfq_no": "RFQ-20261221-001", "revision": 1, "unit_price_minor": 9000, "currency": "KRW",
+                "valid_till": "2027-01-20", "superseded_at": null, "replaces": null}]}
+```
+
+- 품의 행마다 유효한 단가확정은 하나다. 이미 확정된 행이 섞이면 문서 전체가 409 `SELECTION_EXISTS`다.
+- 바꾸려면 `.../selections/{selection_no}/corrections`에 같은 본문 형식을 보낸다. 대상이 이미 바뀌었으면 409 `SELECTION_SUPERSEDED`다. 이전 확정은 원래 `external_ref`로 계속 조회된다(`superseded_at`).
+- 견적행에 단가나 유효기한이 없으면 422 `QUOTE_NOT_ORDERABLE`다.
+- 발주는 생기지 않는다. 직원이 [발주등록]에서 확정 건을 불러온다.
+
+## 7. 멱등·재시도
+
+| 쓰기 | 키 | 같은 키·같은 내용 | 같은 키·다른 내용 | 응답을 못 받았을 때 조회 |
+|---|---|---|---|---|
+| VDF 구매요청 | `PurReqnExternalReference`(회사 안 하나) | 409 `PR_EXTERNAL_REFERENCE_EXISTS` + `details.PurchaseRequisition` | 같다(본문을 비교하지 않음) | `A_PurchaseRequisitionItem?$filter=PurReqnExternalReference eq '<키>'` |
+| 도담 청구품의 | `interface_key`(회사 안 하나) | 409 + `error.site`·`error.request_no` | 같다(본문을 비교하지 않음) | `approval-requests?interface_key=<키>` |
+| VDF 메일 초안 | `external_ref` | 201 + 처음 초안 | 409 `MAIL_REFERENCE_CONFLICT` | `GET /api/mail/documents/{id}` |
+| VDF 메일 승인·발송 | `approval_key` + `revision` | 200, 처음 결과(발송은 한 번만) | 409 `MAIL_APPROVAL_CONFLICT`·`STALE_REVISION` | `GET /api/mail/documents/{id}` |
+| VDF 견적·낙찰 | `ExternalReference` | 200 + 처음 응답 | 409 `EXTERNAL_REFERENCE_CONFLICT` | `A_IntegrationDocument?$filter=ExternalReference eq '<키>'` |
+| 도담 견적 | `external_ref` | 200 + 처음 응답 | 409 `EXTERNAL_REF_CONFLICT` | `integration-documents/quote/<키>` |
+| 도담 단가확정 | `external_ref` | 200 + 같은 번호, 본문은 현재 상태 | 409 `EXTERNAL_REF_CONFLICT` | `integration-documents/selection/<키>` |
+
+- 구매요청 409는 처음 번호만 알려 준다. 다른 사업장 품의이거나 남의 요청이면 번호를 주지 않는다.
+- 견적·선정은 문서 단위로 처리한다. 한 행이라도 거절되면 아무것도 저장하지 않는다.
+- 업무 거절은 접수 기록으로 남는다. 같은 키로 다시 보내면 같은 거절이 온다. 접수 조회는 200과 `status: "rejected"`를 준다.
+  - VDF: 422만 기록한다. 409(`QUOTE_EXISTS`, `STALE_REVISION`, `QUOTE_CLOSED`)는 기록하지 않는다.
+  - 도담: 422와 업무 409(`QUOTE_VERSION_CONFLICT`, `SELECTION_EXISTS`, `SELECTION_SUPERSEDED`)를 기록한다.
+- 형식 오류(400), 인증·권한(401·403), 대상 없음(404), 키 충돌(409 `EXTERNAL_REF…`), 장애(5xx)는 기록하지 않는다. 접수 조회는 404다.
+- 동시에 같은 키 두 건이 오면 하나만 저장한다. 하나는 201, 하나는 200이다(`test_concurrent_replay`).
+- 오류 코드 이름이 ERP마다 다르다(VDF `EXTERNAL_REFERENCE_CONFLICT`, 도담 `EXTERNAL_REF_CONFLICT`). 어댑터가 맞춘다.
+
+## 8. 오류 형식
+
+VDF OData:
+
+```json
+{"error": {"code": "EXTERNAL_REFERENCE_CONFLICT", "message": {"value": "같은 외부 참조에 다른 내용이 접수되었습니다."}}}
+```
+
+- 업무 코드가 없으면 상태 이름이다: 400 `INVALID_REQUEST`, 401 `UNAUTHENTICATED`, 403 `FORBIDDEN`, 404 `NOT_FOUND`, 409 `CONFLICT`, 422 `UNPROCESSABLE_ENTITY`, 5xx `SERVER_ERROR`.
+- 422 접수 거절은 `details.receipt`에 접수 기록이 있다. 구매요청 409는 `details.PurchaseRequisition`이 있다.
+- 예외: CSRF 403은 텍스트 본문, OAuth는 `{"error": "<코드>"}`(2.1절)다.
+
+도담:
+
+```json
+{"error": {"status": 409, "message": "같은 외부 참조에 다른 견적이 접수되었습니다.", "code": "EXTERNAL_REF_CONFLICT"}}
+```
+
+- `code`는 연동 쓰기에만 있다. 그 밖에는 `status`·`message`와 추가 필드(`site`, `request_no`, `request_line`, `selection_no`, `missing`)다.
+- 기록되는 거절은 접수 본문 전체가 온다: `{"external_ref", "status": "rejected", "error": {"status", "message", "code", "request_line"}, "erp_registration_no": null, "lines": []}`.
+- 예외: OAPI 로그인은 2.4절 형식이다.
+
+업무 코드
+
+| 코드 | ERP | HTTP | 뜻 | 접수 기록 |
+|---|---|---|---|---|
+| `PR_ITEM_INVALID` | VDF | 422 | 자재·단위·납기 오류 | — |
+| `PR_EXTERNAL_REFERENCE_EXISTS` | VDF | 409 | 같은 키의 구매요청 있음 | — |
+| `RFQ_INPUT_INVALID` | VDF | 422 | 메일 RFQ 조건 불충족 | — |
+| `MAIL_REFERENCE_CONFLICT` | VDF | 409 | 같은 키에 다른 초안 | — |
+| `MAIL_APPROVAL_CONFLICT`·`MAIL_NOT_APPROVED`·`MAIL_CLOSED` | VDF | 409 | 승인 키 재사용, 미승인 발송, 닫힌 메일 | — |
+| `STALE_REVISION` | VDF | 409 | 메일·견적 판이 바뀜 | — |
+| `EXTERNAL_REFERENCE_CONFLICT` | VDF | 409 | 같은 키에 다른 내용 | — |
+| `QUOTE_EXISTS`·`QUOTE_CLOSED` | VDF | 409 | RFQ에 견적 있음, 낙찰·취소로 마감 | — |
+| `RFQ_NOT_PUBLISHED`·`SUPPLIER_UNAVAILABLE`·`RFQ_ITEM_MISMATCH`·`PR_NOT_APPROVED`·`QUOTE_INVALID`·`AWARD_INVALID` | VDF | 422 | 업무 검증 실패 | 기록 |
+| `EXTERNAL_REF_CONFLICT` | 도담 | 409 | 같은 키에 다른 내용 | — |
+| `REQUEST_NOT_APPROVED`·`REQUEST_CLOSED`·`REQUEST_LINE_NOT_FOUND`·`QUOTE_LINE_NOT_FOUND`·`QUOTE_REJECTED`·`INVALID_PREVIOUS_QUOTE`·`QUOTE_NOT_ORDERABLE` | 도담 | 422 | 업무 검증 실패 | 기록 |
+| `QUOTE_VERSION_CONFLICT`·`SELECTION_EXISTS`·`SELECTION_SUPERSEDED` | 도담 | 409 | 판·확정 충돌 | 기록 |
+
+## 9. mock 가정
+
+| 항목 | 값 | 실제 ERP에서 확인 못 한 점 |
+|---|---|---|
+| VDF refresh 토큰 수명 | 30일 | 기본값과 설정 필드 |
+| VDF scope ID | OData 서비스 이름, 메일은 `ZMOCK_MAIL_SRV` | scope ID 이름 규칙 |
+| VDF 통신 사용자 | Basic, 조회만, 회사 전체 사업장 | 기술 사용자에 권하는 인증 방식, 조회 범위 |
+| VDF CSRF | Bearer에도 요구, 쿠키 없이 자격·서비스에 묶은 서명값, 실패 헤더 `Required` | Bearer일 때 생략 여부, 실패 헤더. SAP는 `sap-XSRF_*` 쿠키와 대조 |
+| VDF 번호 시작값 | 5절 표 | 시작값 |
+| VDF 서명 키·인가 코드 | 키를 정하지 않으면 기동마다 새로 만듦, 코드는 프로세스 메모리 | — |
+| VDF `ZMOCK_PROCUREMENT_SRV` | 견적 기록·낙찰·접수 조회·견적 이력·발주 이력·담당자·단가 조건 | SAP 표준 OData에 없는 자리(10절) |
+| 도담 Zone·세션 | `D1`, 무활동 30분, 프로세스 메모리, 만료 시 401 | 만료 HTTP 상태·본문 |
+| 도담 로그인 오류 | `name`·`message` 값 | 키 오류·만료의 개별 코드 |
+| 도담 키 재발급 | 옛 키 즉시 무효, 그 키 세션도 401 | 재발급 때 옛 키 무효 여부 |
+| 도담 OAPI 권한 | 세션 사번의 메뉴×행위 권한을 검사 | OAPI가 사용자 권한을 그대로 검사하는지 |
+| 도담 번호 | 5절 표 | 발주요청·수취 견적 번호 형식 |
+
+## 10. 실제 ERP와 다른 점
+
+| 항목 | 실제 ERP | mock |
+|---|---|---|
+| 견적 기록 | SAP SOAP 인바운드 `SupplierQuotationS4Request_In`(XML) | 같은 이름의 JSON POST를 OData 경로에 둠. `ExternalReference`·`ApprovalReference`는 mock 확장 |
+| 낙찰 | SAP는 낙찰 뒤 구매 오더·계약으로 이어짐 | `RecordAward`는 `Awarded`만 남기고 후속 문서를 만들지 않음. 정정 없음 |
+| RFQ 생성 | SAP Manage RFQs에서 만들고 발행 | 견적요청 메일 첫 발송이 RFQ를 만들고 발행 |
+| 접수 조회 | SAP AIF 등 고객사 설정 | `A_IntegrationDocument` |
+| CSRF | 헤더 + `sap-XSRF_*` 쿠키 | 헤더만 |
+| 구매요청 상태 | SAP 표준 상태명(Approved 등) | `ProcurementStatus`가 한국어 라벨(`등록`, `1차 승인(팀장)`, `2차 승인(구매팀)`) |
+| OData | `$skip`·`$metadata`·서버 페이지 | 없음 |
+| 도담 업무 API | 이카운트 `/OAPI/V2/<API>` POST, `BulkDatas` | REST 경로(`/erp/...`). 인증 흐름만 이카운트형 |
+| 도담 호출 한도 | 시간당 연속 오류 30건, 1회 300건, API별 하루 5,000건 | 한도 없음 |
+| 도담 번호 | `YYYY/MM/DD-N` | `QP`·`PF`·`PO` + 날짜 + 순번 |
+
+## 11. 알려진 한계
+
+- `venfit_mockup`은 옛 인증과 없어진 경로를 써서 새 mock ERP에 붙지 않는다. 고치지 않기로 했다(12/21).
+  - `venfit_mockup/server/vdf.ts`가 `X-Api-Key`·`X-Erp-User` 헤더로 `http://127.0.0.1:8101/api` 아래 9개 경로를 부른다: `/master/me`·`/master/items`·`/master/prices`·`/master/suppliers`, `/purchase/purchase-requests`(목록·상세·등록), `/purchase/purchase-history`, `/purchase/quote-handoffs`. 모두 gateway 허용 경로가 아니라 404다.
+  - 부르는 곳: `server/actions.ts`(`createPr`·`handoff`·`pr`·`prices`), `server/agent.ts`(`pr`·`items`·`prs`·`prices`·`suppliers`), `server/api.ts`(`prs`), `server/recommendations.ts`(`pr`). 도담 호출은 없다.
+- VDF 메일 회신은 실제로 받지 않는다. 시연 데이터와 메일 서버 자리의 내부 경로(`POST /internal/inbox/{회사}/{사업장}`)로만 들어온다.
+- 도담 접수 시각 `processed_at`은 UTC, 단가확정 `selected_at`은 서버 현지 시각이다.

@@ -25,26 +25,26 @@
 <table>
 <tr>
 <td width="50%" valign="top">
-<a href="docs/images/vdf/g03-rfq-compare.png"><img src="docs/images/vdf/g03-rfq-compare.png" alt="VDF디스플레이 견적 비교"></a>
+<a href="docs/images/vdf/v02-launchpad.png"><img src="docs/images/vdf/v02-launchpad.png" alt="VDF디스플레이 Launchpad"></a>
 <h3>VDF디스플레이</h3>
-<b>mock 고객사 ERP · Odoo 18형 구매</b><br>
-구매요청 → 2단계 승인 → 견적요청서(유형 4종) → 공급사별 발송·견적 비교 → 발주. 마이크로서비스 5개, 회사 전용 Kafka.<br>
-<sub>직원 화면 <code>:8100</code> · Ven:Fit API <code>:8101/api</code> · <a href="mock_companies/README.md#VDF디스플레이-b형">mock_companies</a></sub>
+<b>mock 고객사 ERP · SAP S/4HANA형 구매</b><br>
+구매요청 → 2단계 승인 → 견적요청 메일 발송(RFQ 발행) → 공급사 견적 → 낙찰 → 구매 오더. 마이크로서비스 5개, 회사 전용 Kafka.<br>
+<sub>직원 화면 <code>:8100</code> · 연동 gateway <code>:8101</code>(OData, OAuth) · <a href="mock_companies/README.md#직원-화면">mock_companies</a></sub>
 </td>
 <td width="50%" valign="top">
-<a href="docs/images/dodam/d02-req.png"><img src="docs/images/dodam/d02-req.png" alt="도담푸드 청구품의등록"></a>
+<a href="docs/images/dodam/d02-rfq-compare.png"><img src="docs/images/dodam/d02-rfq-compare.png" alt="도담푸드 견적접수비교"></a>
 <h3>도담푸드</h3>
-<b>mock 고객사 ERP · K-ERP형 구매·입고</b><br>
-청구품의 → 결재 → 견적요청·비교 → 발주 → 입고·검사·재고 반영. 사번 × 사업장 × 메뉴 × 행위 권한.<br>
-<sub>직원 화면 <code>:8200</code> · Ven:Fit API <code>:8201/erp</code> · <a href="mock_companies/README.md#도담푸드-k-erp형">mock_companies</a></sub>
+<b>mock 고객사 ERP · 이카운트형 구매·입고</b><br>
+청구품의 → 결재 → 견적요청 → 견적접수비교·단가확정 → 발주 → 입고·검사·재고 반영. 사번 × 사업장 × 메뉴 × 행위 권한.<br>
+<sub>직원 화면 <code>:8200</code> · 연동 gateway <code>:8201</code>(OAPI 세션) · <a href="mock_companies/README.md#직원-화면">mock_companies</a></sub>
 </td>
 </tr>
 </table>
 
 ## 무엇을 만들었나
 
-- **Ven:Fit이 붙을 고객사 ERP를 진짜처럼.** VDF(Odoo 18형)과 도담(K-ERP형)은 서로 모르는 두 회사입니다. DB, Kafka, 네트워크, 인증이 모두 따로이고, 직원 화면은 실제 ERP 화면 배치를 따릅니다.
-- **Ven:Fit 전용 외부 API 하나.** 회사마다 gateway가 허용 목록에 있는 경로만 엽니다. Ven:Fit이 쓰는 곳은 **PR 등록**과 **추천 견적 전송** 두 곳뿐이고, 승인·발주 확정·입고는 회사 직원이 합니다. 응답을 못 받고 다시 보내도 요청 키로 한 번만 처리되고, VDF는 견적 내용을 받아 회신 견적으로 기록합니다(수행계획서 v1.0, 실제 ERP 방식 기준).
+- **Ven:Fit이 붙을 고객사 ERP를 진짜처럼.** VDF(SAP S/4HANA형)과 도담(이카운트형)은 서로 모르는 두 회사입니다. DB, Kafka, 네트워크, 인증이 모두 따로이고, 직원은 ERP 계정으로 로그인해 실제 ERP 화면 배치를 따른 화면을 씁니다.
+- **Ven:Fit 전용 연동 gateway 하나.** 회사마다 gateway가 허용 목록에 있는 경로만 엽니다. Ven:Fit은 직원별 자격(VDF OAuth 동의, 도담 API 인증키 세션)으로 그 직원의 권한만 씁니다. Ven:Fit이 쓰는 일은 구매요청 등록, 견적요청 메일(VDF), 공급사 견적 기록, 업체 선정(VDF 낙찰·도담 단가확정), 조회입니다. 승인·발주·입고는 회사 직원이 합니다. 같은 외부 참조로 다시 보내면 한 번만 처리합니다.
 - **마이크로서비스와 이벤트.** 서비스 10개(회사마다 기준정보·구매·메일/입고·gateway·web)가 각자 DB를 갖고, 조회는 내부 API로, 상태 변화는 트랜잭셔널 아웃박스를 거친 Kafka 이벤트로 알립니다. 같은 이벤트가 두 번 와도 한 번만 반영합니다.
 - **GitOps 배포.** kind 클러스터에 Argo CD가 회사별 네임스페이스로 배포하고, NetworkPolicy로 회사끼리 막습니다. 로컬에서는 `pip install` 없이 표준 라이브러리만으로 같은 주소에 뜹니다.
 - **업무 규칙은 서버가 지킵니다.** 잔량 초과 발주, 입고된 발주의 취소(이중 구매), 재고 중복 반영, 수정 전 견적으로 발주, 다른 사업장 권한 부여 같은 실수를 막고, 각각 자동 테스트로 재현합니다.
@@ -52,31 +52,30 @@
 ## 화면 둘러보기
 
 <details open>
-<summary><b>VDF디스플레이</b> · 구매요청 → 견적요청 → 견적 비교 → 발주</summary>
+<summary><b>VDF디스플레이</b> · 로그온 → Launchpad → 목록 → 상세</summary>
 <br>
 
 | | |
 | :---: | :---: |
-| <img src="docs/images/vdf/g01-pr-list.png" alt="VDF 구매요청 목록"> | <img src="docs/images/vdf/g06-rfq-compose.png" alt="VDF 견적요청 메일 작성"> |
-| 구매요청 목록과 상세 (상태 바, 잔량) | 견적요청 메일 작성 |
-| <img src="docs/images/vdf/g04-pr-venfit.png" alt="VDF Ven:Fit 추천"> | <img src="docs/images/vdf/g07-po-award.png" alt="VDF 회신 견적으로 발주"> |
-| Ven:Fit이 보낸 추천 견적 (1·2순위) | 회신 견적으로 부분 발주, 합계 792,000원 |
+| <img src="docs/images/vdf/v01-logon.png" alt="VDF 로그온"> | <img src="docs/images/vdf/v02-launchpad.png" alt="VDF Launchpad"> |
+| ERP 계정 로그온 | Launchpad 앱 타일 |
+| <img src="docs/images/vdf/v03-pr-list.png" alt="VDF 구매 요청 관리 목록"> | <img src="docs/images/vdf/v04-pr-detail.png" alt="VDF 구매요청 상세"> |
+| 구매 요청 관리 목록 (필터 바, 10자리 번호) | 구매요청 상세 (진행 단계, 탭, 기록) |
 
 </details>
 
 <details open>
-<summary><b>도담푸드</b> · 청구품의 → 결재 → 발주 → 입고</summary>
+<summary><b>도담푸드</b> · 로그인 → 견적접수비교 → 단가확정 → 발주</summary>
 <br>
 
 | | |
 | :---: | :---: |
-| <img src="docs/images/dodam/d01-home.png" alt="도담 HOME 업무흐름"> | <img src="docs/images/dodam/d04-inbox.png" alt="도담 추천견적접수"> |
-| HOME 업무흐름 (상자를 누르면 그 화면) | Ven:Fit 추천견적접수 → 이 거래처로 발주 작성 |
-| <img src="docs/images/dodam/d06-order.png" alt="도담 발주등록"> | <img src="docs/images/dodam/d10-receiving.png" alt="도담 입고처리"> |
-| 발주등록 (발주서 인쇄, 종결처리) | 입고처리 (검사 합격 후 재고 반영) |
+| <img src="docs/images/dodam/d01-login.png" alt="도담 로그인"> | <img src="docs/images/dodam/d02-rfq-compare.png" alt="도담 견적접수비교"> |
+| 회사코드·사번 로그인 | 견적접수비교 (공급사 응답 비교) |
+| <img src="docs/images/dodam/d03-price-fix.png" alt="도담 단가확정"> | <img src="docs/images/dodam/d04-order-load.png" alt="도담 발주등록 확정 건 불러오기"> |
+| 단가확정 (업체 선정) | 발주등록에서 확정 건 불러오기 |
 
 </details>
-
 
 ## 어떻게 이어지나
 
@@ -93,12 +92,12 @@ flowchart LR
     DW["web :8200<br/>직원 화면"] --> DS
     DS -. 상태 변화 .- DK[("Kafka")]
   end
-  VF -- "PR 등록, 추천 견적 전송, 조회" --> GG
-  VF -- "PR 등록, 추천 견적 전송, 조회" --> DG
+  VF -- "OAuth · 구매요청, 견적 메일, 견적·낙찰, 조회" --> GG
+  VF -- "OAPI 세션 · 청구품의, 견적·단가확정, 조회" --> DG
 ```
 
-- VDF와 도담은 **서로 모르는 두 회사**입니다. 각자 외부 API 하나로만 Ven:Fit과 이어집니다.
-- 주소, 헤더, 허용 경로, 오류 형식, 워크북과 다른 점은 [Ven:Fit 연결 대응표](mock_companies/docs/venfit-integration.md)에 있습니다.
+- VDF와 도담은 **서로 모르는 두 회사**입니다. 각자 연동 gateway 하나로만 Ven:Fit과 이어집니다.
+- 인증, 허용 경로, 문서번호, 멱등, 오류 형식은 [Ven:Fit 연동 계약](mock_companies/docs/venfit-integration.md)에 있습니다.
 
 ## 빠른 시작
 
@@ -108,8 +107,8 @@ Python 3.11 이상만 있으면 됩니다. 저장소 루트에서 실행합니�
 | --- | --- | --- |
 | VDF + 도담 | `python -B mock_companies\run.py --reset --demo` | http://127.0.0.1:8100 · http://127.0.0.1:8200 |
 
-- 로그인 대신 화면에서 계정이나 사번을 고릅니다.
-- mock ERP는 `--demo`를 빼면 회사와 관리자 계정만 있는 **빈 ERP**로 시작합니다. Docker(`docker compose up --build`)나 kind + Argo CD(`mock_companies\deploy\local-up.ps1`)로도 같은 주소에 뜹니다.
+- 시연 계정으로 로그인합니다. 비밀번호는 모두 `Demo!2026`입니다([계정 표](mock_companies/README.md#계정)).
+- mock ERP는 `--demo`를 빼면 회사와 본사 관리자 계정(비밀번호 같음)만 있는 **빈 ERP**로 시작합니다. Docker(`docker compose up --build`)나 kind + Argo CD(`mock_companies\deploy\local-up.ps1`)로도 같은 주소에 뜹니다.
 - 두 회사의 포트가 겹치지 않아 함께 띄울 수 있습니다.
 
 ## 사용 매뉴얼
@@ -118,14 +117,14 @@ Python 3.11 이상만 있으면 됩니다. 저장소 루트에서 실행합니�
 
 | 매뉴얼 | 내용 |
 | --- | --- |
-| [mock ERP 실행·사용 설명서](docs/manuals/mock-erp-manual.pdf) | VDF·도담 실행(run.py, Docker, kind), 계정, 화면별 업무, Ven:Fit 연결 |
+| [mock ERP 실행·사용 설명서](docs/manuals/mock-erp-manual.pdf) | VDF·도담 실행(run.py, Docker, kind), 로그인과 계정, 화면별 업무, Ven:Fit 연동 인증 |
 
 ## 문서
 
 | 문서 | 내용 |
 | --- | --- |
-| [mock_companies/README.md](mock_companies/README.md) | mock ERP 전체 설명: 기준정보, 직원 화면, 구조, Kafka 이벤트, 회사별 API |
-| [mock_companies/docs/venfit-integration.md](mock_companies/docs/venfit-integration.md) | Ven:Fit 연결 대응표 |
+| [mock_companies/README.md](mock_companies/README.md) | 실행, 계정, 직원 화면, 구조, Kafka 이벤트 |
+| [mock_companies/docs/venfit-integration.md](mock_companies/docs/venfit-integration.md) | Ven:Fit 연동 계약 (인증, 허용 경로, 예시, 멱등, 오류, mock 가정) |
 | [docs/README.md](docs/README.md) | docs 폴더 안내 (매뉴얼, 이미지, 법령 원문) |
 
 ## 저장소 구조
@@ -136,7 +135,7 @@ venfit-mock-erp/
 │   ├── vdf/ · dodam/    회사별 서비스: 기준정보 · 구매 · 메일|입고 · gateway · web
 │   ├── kit/               공통 HTTP 서버·DB·이벤트(아웃박스) 도구
 │   ├── deploy/            k8s 매니페스트, Argo CD Application, kind 스크립트
-│   ├── docs/              Ven:Fit 연결 대응표
+│   ├── docs/              Ven:Fit 연동 계약
 │   └── tests/
 └── docs/
     ├── manuals/           ERP별 사용 매뉴얼 PDF + 원본(src/)
@@ -151,8 +150,8 @@ venfit-mock-erp/
 
 | 사용처 | 포트 |
 | --- | --- |
-| VDF디스플레이 | 8100 화면 · 8101 Ven:Fit API · 8111–8113 내부 서비스 |
-| 도담푸드 | 8200 화면 · 8201 Ven:Fit API · 8211–8213 내부 서비스 |
+| VDF디스플레이 | 8100 화면 · 8101 연동 gateway · 8111–8113 내부 서비스 |
+| 도담푸드 | 8200 화면 · 8201 연동 gateway · 8211–8213 내부 서비스 |
 
 ## 테스트
 
