@@ -131,11 +131,15 @@ class VdfRfqTest(unittest.TestCase):
         self.assertEqual((st, err["error"].get("missing")), (400, ["설치비", "시운전 비용"]))
         st, o = post({"performance_ok": True, "warranty_period": "2년", "install_minor": 300000, "commissioning_minor": 200000})
         self.assertEqual((st, o["total"]["charges_minor"]), (201, 500000), o)
+        from vdf.common import doc_no  # 서비스 주소를 읽는 모듈이라 start() 뒤에 가져온다
+        history = [h["reason"] for h in self.buyer("GET", f"/purchase/purchase-orders/{doc}")[1]["history"]]
+        self.assertEqual(history[0], f"{doc_no('RFQ', doc)} 발송 건 생성 (V14)", "변경 기록에는 내부 이름 대신 SAP RFQ 번호")
 
     def test_rfq_mail_body_follows_policy_and_hides_pr_link(self):
         st, mail = self.web["P10031"]("POST", "/mail/documents", {"order_id": 1})
         self.assertEqual(st, 201, mail)
-        for text in ("RFQ-20261207-001 (일반 물품 견적)", "견적 제출 기한: 2026-12-10 18:00", "구매기업: VDF디스플레이", "30. 피라니 진공 게이지",
+        self.assertEqual(mail["subject"], "[VDF디스플레이] 견적 요청 7000000001", "내부 이름(RFQ-…-V14) 대신 SAP RFQ 번호")
+        for text in ("견적요청서 7000000001 (일반 물품 견적)", "견적 제출 기한: 2026-12-10 18:00", "구매기업: VDF디스플레이", "30. 피라니 진공 게이지",
                      "[회신 항목]", "- 배송비 및 부가가치세 포함 여부 명시"):
             self.assertIn(text, mail["body"])
         self.assertNotIn("PR-", mail["body"], "PR 연결은 공급사에게 보이지 않는다")

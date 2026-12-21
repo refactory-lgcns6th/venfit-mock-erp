@@ -127,7 +127,7 @@ class DodamRfqTest(unittest.TestCase):
         self.assertRegex(q["rfq_no"], r"^RFQ-\d{8}-\d{3}$")
         self.assertEqual([(ln["line_no"], ln["item_code"], ln["item_name"], ln["ship_to"]) for ln in q["lines"]],
                          [(10, "SV-50", "위생 버터플라이 밸브", "인천 1공장"), (20, None, "위생 압력계", "인천 1공장")])
-        st, after = self.as_("E2001", "GET", f"/purchase/sites/IC/approved-requests/{no}")
+        st, after = self.as_("E2001", "GET", f"/purchase/sites/IC/approval-requests/{no}")
         self.assertEqual([x["rfq_no"] for x in after["rfqs"]], [q["rfq_no"]])
 
         sent = self.as_("E2001", "POST", f"/purchase/sites/IC/rfqs/{q['rfq_no']}/vendors/V100/sent", {})[1]
@@ -169,7 +169,7 @@ class DodamRfqTest(unittest.TestCase):
         self.assertEqual(po("V100", [{**quote20, "item_code": "PG-10"}])[0], 409, "지난 회차 응답으로는 발주하지 않는다")
         st, order = po("V100", [{**quote20, "item_code": "PG-10", "quote_response": v100b["response_id"]}])
         self.assertEqual((st, order["lines"][0]["item_code"], order["lines"][0]["unit_price_minor"]), (201, "PG-10", 51000), order)
-        st, r = self.as_("E2001", "GET", f"/purchase/sites/IC/approved-requests/{no}")
+        st, r = self.as_("E2001", "GET", f"/purchase/sites/IC/approval-requests/{no}")
         self.assertEqual(([x["remaining"] for x in r["lines"]], r["lines"][1]["item_code"], r["history"][-1]["label"]), ([0, 0], "PG-10", "자재지정"))
         hist = self.api("GET", "/purchase/sites/IC/purchase-history?item=PG-10")[1]
         self.assertEqual((hist[0]["price_basis"], hist[0]["unit_price_minor"]), ("quote", 51000), "Ven:Fit 이 보는 이력에도 견적 단가가 남는다")

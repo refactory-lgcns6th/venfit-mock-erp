@@ -17,7 +17,8 @@ def current(req):
     if user:
         emp = quote(user["emp_no"], safe="")
         status, member = call(URLS["master"], "GET", f"/internal/employees/{emp}")
-        if status == 200 and not member["locked"]:
+        # 비밀번호를 초기화하면 지문이 바뀌어 기존 세션을 끊는다
+        if status == 200 and not member["locked"] and member["password_tag"] == user["password_tag"]:
             return {k: member[k] for k in ("emp_no", "name", "dept")}
         if status not in (200, 404):
             raise HttpError(502, "기준정보 서비스 응답 오류")
@@ -31,7 +32,7 @@ def authorize(req):
     return {"X-Emp-No": current(req)["emp_no"]}
 
 
-app = make_gateway("dodam-web", URLS, authorize)
+app = make_gateway("dodam-web", URLS, authorize, json_only=True)
 
 
 @app.route("GET", "/")

@@ -15,7 +15,6 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from contextlib import contextmanager
-from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -47,11 +46,9 @@ class Request:
         return self.headers.get(name)
 
     def cookie(self, name: str) -> str | None:
-        try:
-            cookie = SimpleCookie(self.header("Cookie") or "").get(name)
-        except CookieError:
-            return None
-        return cookie.value if cookie else None
+        # SimpleCookie 는 규칙에 안 맞는 쿠키(같은 호스트의 다른 앱 것)를 만나면 뒤 쿠키를 버려서 직접 나눈다
+        pairs = (part.strip().partition("=") for part in (self.header("Cookie") or "").split(";"))
+        return next((value for key, _, value in pairs if key == name), None)
 
     @property
     def form(self) -> dict:
@@ -64,9 +61,10 @@ class Request:
 
 
 class App:
-    def __init__(self, name: str, *, extra_methods: bool = False):
+    def __init__(self, name: str, *, extra_methods: bool = False, json_only: bool = False):
         self.name = name
         self.extra_methods = extra_methods
+        self.json_only = json_only
         self.routes: list[tuple[str, re.Pattern, callable]] = []
         self.startup: list[callable] = []
         self.route("GET", "/health")(lambda req: {"service": name, "ok": True})
@@ -96,6 +94,10 @@ class App:
             allowed = True
             if m != method:
                 continue
+            # 세션 쿠키를 쓰는 화면용: 다른 사이트가 보낼 수 있는 단순 요청(text/plain 폼 등)으로는 바꾸지 못하게 한다
+            if self.json_only and method in ("POST", "PUT", "DELETE") and \
+                    (headers.get("Content-Type") or "").split(";")[0].strip().lower() != "application/json":
+                return 415, {"error": {"status": 415, "message": "요청 본문은 Content-Type: application/json 이어야 합니다."}}
             params = {k: urllib.parse.unquote(v) for k, v in hit.groupdict().items()}
             try:
                 out = fn(Request(method, path, query, headers, body, params))
@@ -329,9 +331,9 @@ def qty(milli: int | None):
     return milli // 1000 if milli % 1000 == 0 else milli / 1000
 
 
-def make_gateway(name: str, upstreams: dict[str, str], authorize) -> App:
+def make_gateway(name: str, upstreams: dict[str, str], authorize, json_only: bool = False) -> App:
     """prefix → 서비스 주소로 넘기는 회사별 게이트웨이. /internal 경로는 막는다."""
-    app = App(name)
+    app = App(name, json_only=json_only)
 
     def proxy(req: Request, svc: str):
         req.params["svc"] = svc

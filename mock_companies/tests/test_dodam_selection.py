@@ -186,7 +186,7 @@ class DodamSelectionTest(unittest.TestCase):
 
         st, fixed = fix("V200", 1, corrects=old, reason="V100 납기 지연으로 V200으로 정정")
         self.assertEqual((st, fixed["lines"][0]["vendor_code"], fixed["lines"][0]["replaces"]), (201, "V200", old), fixed)
-        st, view = buyer("GET", f"/purchase/sites/IC/approved-requests/{no}")
+        st, view = buyer("GET", f"/purchase/sites/IC/approval-requests/{no}")
         self.assertEqual(st, 200, view)
         self.assertEqual([(x["request_line"], x["selection_no"], x["vendor_code"]) for x in view["selections"]],
                          [(1, fixed["selection_no"], "V200"), (2, old, "V100")])
@@ -208,7 +208,7 @@ class DodamSelectionTest(unittest.TestCase):
         path = self.request("t6")
         no = path.rsplit("/", 1)[1]
         sel = self.select(path, "t6-s1", "V100", "t6-q-V100", 1, 2)[1]["erp_registration_no"]
-        st, buyer = self.staff["E2001"]("GET", path.replace("/approval-requests/", "/approved-requests/"))
+        st, buyer = self.staff["E2001"]("GET", path)
         self.assertEqual((st, [(x["request_line"], x["selection_no"]) for x in buyer["selections"]]), (200, [(1, sel), (2, sel)]))
         self.assertEqual(self.current(path), [(1, sel, "V100"), (2, sel, "V100")], "외부 게이트웨이도 권한이 있으면 보인다")
         expected = (200, {k: v for k, v in buyer.items() if k != "selections"})

@@ -7,7 +7,8 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from tests.support import (Client, OAUTH, REDIRECT, authorize_vdf, dodam_api_key, dodam_client,
                            dodam_login, dodam_session, exchange_vdf, raw_http, staff_client, start, vdf_client,
                            vdf_comm_headers, vdf_tokens)
-from tests.test_vdf_sap import PR, PR_HEADER, pr_body
+from tests import test_vdf_sap
+from tests.test_vdf_sap import MOCK, PR, PR_HEADER, QTN, QUOTE, RFQ, filtered, pr_body
 
 PRODUCT = "/sap/opu/odata/sap/API_PRODUCT_SRV/A_Product?$top=1"
 DOCUMENT = PR_HEADER + "('0010001042')"
@@ -63,6 +64,32 @@ class IntegrationAuthTest(unittest.TestCase):
         reader = dodam_session(self.dodam, "E0900", "E0900-DEMO-KEY")
         self.assertEqual(reader("GET", "/master/sites/IC/items")[0], 200)
         self.assertEqual(reader("POST", REQUESTS, {})[0], 403)
+
+    def test_comm_reader_reads_every_plant_but_cannot_write(self):
+        reader = Client(self.vdf, vdf_comm_headers())  # 인천 사업장 소속 통신 사용자
+        bidders = RFQ + "/A_RequestForQuotationBidder"
+        every_rfq = {b["RequestForQuotation"] for b in reader("GET", bidders)[1]["d"]["results"]}
+        every_mail = {m["id"] for m in reader("GET", "/api/mail/inbox")[1]}
+        for login in ("lee", "P10031"):  # 평택·아산 구매 담당
+            with self.subTest(login=login):
+                buyer = vdf_client(self.vdf, login)
+                own = [b["RequestForQuotation"] for b in buyer("GET", bidders)[1]["d"]["results"]]
+                self.assertTrue(own and set(own) <= every_rfq)
+                for path in (RFQ + f"/A_RequestForQuotation('{own[0]}')", filtered(QTN + "/A_SupplierQuotation", RequestForQuotation=own[0]),
+                             MOCK + "/A_PurchaseOrderHistory"):
+                    self.assertEqual(reader("GET", path)[0], 200, path)
+                ref = "reader-" + login
+                self.assertEqual(buyer("POST", QUOTE, test_vdf_sap.SapPurchaseTest.quote(None, "0010001045", "7999999999", ref))[0], 422)
+                st, docs = reader("GET", filtered(MOCK + "/A_IntegrationDocument", ExternalReference=ref))
+                self.assertEqual((st, docs["d"]["results"][0]["Status"]), (200, "rejected"), docs)
+                inbox = [m["id"] for m in buyer("GET", "/api/mail/inbox")[1]]
+                self.assertTrue(inbox and set(inbox) <= every_mail)
+                self.assertEqual(reader("GET", f"/api/mail/inbox/{inbox[0]}")[0], 200)
+                sent = next(d for d in staff_client(self.vdf_web + "/api", login)("GET", "/mail/documents")[1] if d["template"] == "RFQ")
+                self.assertEqual(reader("GET", f"/api/mail/documents/{sent['id']}")[0], 200)
+        self.assertEqual(reader("GET", PR_HEADER + "('0010001043')")[0], 200, "아산 구매요청")
+        self.assertEqual(reader("POST", QUOTE, test_vdf_sap.SapPurchaseTest.quote(None, "0010001045", "7999999999", "reader-write"))[0], 403)
+        self.assertEqual(reader("POST", "/api/mail/documents", {})[0], 403)
 
     def test_oauth_code_redirect_scope_and_csrf(self):
         scope = "API_PURCHASEREQ_PROCESS_SRV"

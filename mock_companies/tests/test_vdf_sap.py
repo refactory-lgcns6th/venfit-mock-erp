@@ -3,7 +3,7 @@ import sqlite3
 import unittest
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import date
 from threading import Barrier, local
 from urllib.parse import urlencode
@@ -145,7 +145,7 @@ class SapPurchaseTest(unittest.TestCase):
         st, items = self.api("GET", filtered(QTN + "/A_SupplierQuotationItem", SupplierQuotation=qtn))
         self.assertEqual((st, [ln["AwardedQuantity"] for ln in items["d"]["results"]]), (200, ["6", "0"]))
         self.assertEqual(self.api("GET", MOCK + "/A_PurchaseOrderHistory")[1], initial_pos)
-        with sqlite3.connect(self.db_path) as db:
+        with closing(sqlite3.connect(self.db_path)) as db:
             self.assertEqual(db.execute("SELECT note FROM quotation_selection WHERE order_id=?", (doc_id("QTN", qtn),)).fetchone(), ("납기 충족",))
         st, po = self.staff["park"]("POST", f"/purchase/purchase-orders/{doc_id('RFQ', rfq)}/award",
                             {"offer_id": int(revised["SnapshotKey"])})

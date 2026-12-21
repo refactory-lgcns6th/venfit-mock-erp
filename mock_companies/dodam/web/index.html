@@ -167,7 +167,7 @@ const nameOf = id => id === "home" ? "HOME" : id.startsWith("m-") ? MNAME[id.sli
 const S_ = id => st[id] ||= {};
 async function api(method, path, body) {
   const r = await fetch("/erp" + path, { method, body: body && JSON.stringify(body),
-    headers: body ? { "Content-Type": "application/json" } : {} });
+    headers: method === "GET" ? {} : { "Content-Type": "application/json" } });
   if (r.status === 401) location.replace("/");
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(data.error?.message || `요청 실패 (${r.status})`), { status: r.status });
@@ -378,11 +378,11 @@ async function scrOrd(id) {
   }
 }
 async function orderForm(s, orders) {
-  const reqs = (await api("GET", `/purchase${S()}/approved-requests`)).filter(r => !r.closed && r.lines.some(l => l.remaining > 0));
+  const reqs = (await api("GET", `/purchase${S()}/approval-requests?state=approved`)).filter(r => !r.closed && r.lines.some(l => l.remaining > 0));
   if (!reqs.length) return `<h2>발주 신규</h2><p class="next">발주할 승인된 청구품의가 없습니다. [청구품의승인]에서 승인된 품의만 발주할 수 있습니다.</p>`;
   const p = s.prefill || {}, hit = reqs.some(r => r.request_no === p.request), no = hit ? p.request : reqs[0].request_no;
   if (p.request && !hit) say(`${p.request}는 발주할 잔량이 없습니다(이미 발주했거나 종결). 발주 목록에서 확인하거나 다른 품의를 고르세요.`, true);
-  const r = await api("GET", `/purchase${S()}/approved-requests/${no}`), rem = n => r.lines.find(l => l.line_no === n).remaining;
+  const r = await api("GET", `/purchase${S()}/approval-requests/${no}`), rem = n => r.lines.find(l => l.line_no === n).remaining;
   // 확정 건 불러오기(이카운트 발주서입력 [단가요청]). 서버는 정정되지 않은 확정만 주고, PRC_FIX/read 가 없으면 selections 를 빼고 준다
   // 발주는 거래처 하나라 확정 건을 거래처별로 묶어 고른다. 줄마다 자기 확정 번호(selection_no)로 발주한다
   // 발주 가능 = min(품의 잔량, 견적 수량 − 같은 견적행으로 이미 낸 발주). 서버 검사처럼 취소 발주는 빼고 종결 발주는 낸 만큼 센다. 다 쓴 확정은 고를 수 없다
@@ -457,7 +457,7 @@ async function scrRfq(id) {
     rows, r => r.rfq_no, true, s.sel, "견적요청서가 없습니다."), right);
 }
 async function rfqForm(s, p) {
-  const reqs = (await api("GET", `/purchase${S()}/approved-requests`)).filter(r => !r.closed && r.lines.some(l => l.remaining > 0));
+  const reqs = (await api("GET", `/purchase${S()}/approval-requests?state=approved`)).filter(r => !r.closed && r.lines.some(l => l.remaining > 0));
   const cand = reqs.flatMap(r => r.lines.filter(l => l.remaining > 0).map(l => ({ r, l, it: l.item_code ? cache.items.find(i => i.item_code === l.item_code) || { name: l.item_code, spec: "" } : { name: l.item_name, spec: l.spec } })));
   if (!cand.length) return `<h2>견적요청서 신규</h2><p class="next">견적요청할 품목이 없습니다. 승인되고 종결되지 않았으며 잔량이 남은 청구품의 품목만 고를 수 있습니다.</p>`;
   const t = s.type ||= "STANDARD", first = s.prefill?.request || cand[0].r.request_no, head = typeFields(p, t, "require", "header"), due = new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10);
@@ -512,7 +512,7 @@ async function rfqDetail(s, p, cmp) {
     [`첨부 (${r.attachments.length})`, files(r.attachments)],
     ["기타 견적 조건", `<p class="pre">${esc(r.remark) || "-"}</p>`]], s);
   // 단가확정(이카운트 [확정단가선택/수정] → [단가확정/저장]): 품목행마다 거래처 한 곳과 사유. 확정 내용은 품의 상세에 PRC_FIX/read 가 있을 때만 온다(selections)
-  const reqs = got.length ? await Promise.all(r.request_nos.map(no => api("GET", `/purchase${S()}/approved-requests/${no}`).catch(() => ({})))) : [];
+  const reqs = got.length ? await Promise.all(r.request_nos.map(no => api("GET", `/purchase${S()}/approval-requests/${no}`).catch(() => ({})))) : [];
   const seen = reqs.every(x => x.selections), fixer = has("PRC_FIX", "create"), key = ln => `${ln.source_request}/${ln.source_line}`;
   const fixed = cache.fixed = Object.fromEntries(reqs.flatMap(x => (x.selections || []).map(y => [`${x.request_no}/${y.request_line}`, y])));
   const pad = seen || fixer ? "<td></td>" : "";

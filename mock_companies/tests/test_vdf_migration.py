@@ -29,6 +29,25 @@ class VdfMasterMigrationTest(unittest.TestCase):
             with self.assertRaises(sqlite3.IntegrityError):
                 c.execute("INSERT INTO member(company_id,plant_code,login,dept_code,role) VALUES ('C01','IC','bad','NONE','reader')")
 
+    def test_duplicate_login_across_plants_stops_before_upgrade(self):
+        start()
+        from vdf.master.app import check_duplicate_logins
+        temp = self.enterContext(tempfile.TemporaryDirectory())
+        store = Store("TEST_VDF_MIGRATION_DB", PURCHASE.parent / "master", str(Path(temp) / "master.sqlite3"), "TEST_VDF_MIGRATION_SEED")
+        with closing(sqlite3.connect(store.path)) as c, c:
+            c.executescript(FIXTURE.with_name("vdf_master_v1.sql").read_text(encoding="utf-8"))
+            c.execute("INSERT INTO plant(company_id,code,name,ship_to) VALUES ('C01','PT','평택','평택')")
+            c.execute("INSERT INTO department VALUES ('C01','PT','PUR','구매팀')")
+            c.execute("INSERT INTO member(company_id,plant_code,login,dept_code,role) VALUES ('C01','PT','park','PUR','buyer')")
+        with self.assertRaisesRegex(SystemExit, r"park \(C01/\w+, C01/\w+\).*--reset"):
+            check_duplicate_logins(store)
+        with closing(sqlite3.connect(store.path)) as c:
+            self.assertEqual(c.execute("PRAGMA user_version").fetchone()[0], 1, "갱신하지 않고 멈춘다")
+            c.execute("UPDATE member SET login='park_pt' WHERE plant_code='PT'")
+            c.commit()
+        check_duplicate_logins(store)
+        store.init()
+
 
 class VdfMigrationTest(unittest.TestCase):
     def setUp(self):

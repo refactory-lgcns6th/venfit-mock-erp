@@ -25,7 +25,7 @@ python -B mock_companies\run.py --reset
 python -B mock_companies\run.py --reset --demo
 ```
 
-첫 줄은 빈 ERP(회사 + 관리자 계정)로, 둘째 줄은 시연 데이터(PR-1042 등)를 넣어 시작합니다. 기존 VDF·도담 구매 DB는 견적 접수 스키마로 자동 갱신됩니다. 데이터 보존이 필요하면 `--reset` 없이 실행하세요. `--reset`은 DB를 지우고 다시 만들고, `--demo`는 DB를 새로 만들 때만 시연 데이터를 넣습니다. 이어서 실행할 때는 `--reset`을 빼면 됩니다. 한 회사만 띄우려면 `run.py vdf` 또는 `run.py dodam`, 서비스 하나만 띄우려면 `run.py vdf.purchase`를 씁니다(환경변수 `MOCK_ERP_SERVICE`로도 지정). DB는 `mock_companies\data\`에 서비스마다 하나씩 생깁니다.
+첫 줄은 빈 ERP(회사 + 관리자 계정, 비밀번호 `Demo!2026`)로, 둘째 줄은 시연 데이터(PR-1042 등)를 넣어 시작합니다. 기존 VDF·도담 구매 DB는 견적 접수 스키마로 자동 갱신됩니다. 데이터 보존이 필요하면 `--reset` 없이 실행하세요. `--reset`은 DB를 지우고 다시 만들고, `--demo`는 DB를 새로 만들 때만 시연 데이터를 넣습니다. 이어서 실행할 때는 `--reset`을 빼면 됩니다. 한 회사만 띄우려면 `run.py vdf` 또는 `run.py dodam`, 서비스 하나만 띄우려면 `run.py vdf.purchase`를 씁니다(환경변수 `MOCK_ERP_SERVICE`로도 지정). DB는 `mock_companies\data\`에 서비스마다 하나씩 생깁니다.
 
 테스트는 서비스 10개를 빈 포트에 띄워 시나리오를 돌립니다. 벤핏이 하는 단계는 Ven:Fit 외부 API로, ERP 담당자가 하는 단계는 직원용 진입점으로 부릅니다.
 
@@ -76,14 +76,15 @@ kind delete cluster --name mock-erp
 | 조직·사원 목록 | `GET /api/master/accounts` | `GET /erp/master/accounts` |
 
 - `PUT`은 등록과 수정을 같이 합니다. 키가 같은 행이 있으면 보낸 열만 고칩니다.
-- VDF `members`와 도담 `employees`에서 `locked`를 설정하거나 `password`로 비밀번호를 초기화합니다. 비밀번호는 쓰기 전용입니다.
-- 시연 없이 만든 DB와 업그레이드한 기존 DB의 계정에는 비밀번호가 없습니다. 아래 명령을 `mock_companies`에서 실행해 사용할 ERP의 본사 관리자 비밀번호를 먼저 설정합니다. 기본 DB 경로를 바꿨다면 해당 파일 경로를 넣습니다. 관리자로 로그인한 뒤 다른 사원의 비밀번호를 설정할 수 있습니다.
+- VDF `members`와 도담 `employees`에서 `locked`를 설정하거나 `password`로 비밀번호를 초기화합니다. 비밀번호는 쓰기 전용입니다. 초기화하거나 잠그면 그 사용자의 기존 직원 세션과 도담 연동(OAPI) 세션은 다음 요청에서 끊깁니다. 도담 사원 행에는 사업장이 없어서 비밀번호 초기화와 잠금 변경은 본사(`HQ`) 관리자만 합니다.
+- 시연 없이 새로 만든 DB에도 본사 관리자(VDF `admin`, 도담 `E0001`)는 비밀번호 `Demo!2026`으로 로그인할 수 있습니다. 로그인한 뒤 비밀번호를 바꾸세요. 업그레이드한 기존 DB의 계정에는 비밀번호가 없습니다. 아래 명령을 `mock_companies`에서 실행해 사용할 ERP의 본사 관리자 비밀번호를 먼저 설정합니다. 기본 DB 경로를 바꿨다면 해당 파일 경로를 넣습니다. 관리자로 로그인한 뒤 다른 사원의 비밀번호를 설정할 수 있습니다.
 
   ```powershell
   python -B -c "import sqlite3; from getpass import getpass; from kit.auth import hash_secret; db=sqlite3.connect('data/vdf-master.sqlite3'); db.execute('UPDATE member SET password_hash=? WHERE login=?', (hash_secret(getpass()), 'admin')); db.commit()"
   python -B -c "import sqlite3; from getpass import getpass; from kit.auth import hash_secret; db=sqlite3.connect('data/dodam-master.sqlite3'); db.execute('UPDATE employee SET password_hash=? WHERE company_code=? AND employee_id=?', (hash_secret(getpass()), 'D01', 'E0001')); db.commit()"
   ```
 
+- 옛 VDF DB에 사업장만 다른 같은 로그인이 있으면 기준정보 서비스가 DB를 갱신하기 전에 멈추고 그 로그인을 알려 줍니다. 한쪽 로그인을 바꾸거나(구매·메일 DB의 요청자·작성자도 함께) `--reset`으로 DB를 새로 만듭니다.
 - 기준정보는 지우지 않습니다. 지난 거래가 참조하기 때문입니다.
 - 도담에서 사업장이 정해진 행(사업장, 권한, 구매단계설정)은 그 사업장의 관리자나 본사(`HQ`) 관리자만 고칩니다. 한 사업장 관리자가 다른 사업장의 권한을 줄 수는 없습니다.
   - 거래처는 `active`로 막습니다.
@@ -114,7 +115,7 @@ kind delete cluster --name mock-erp
 
 ## 직원용 화면
 
-직원용 주소를 열어 VDF는 사용자 ID, 도담은 회사코드 `D01`과 사번으로 로그인합니다. 도담은 로그인한 사원에게 권한이 있는 사업장을 고를 수 있습니다. 세션은 30분 동안 요청이 없으면 만료됩니다. 도담의 사용자 표시를 눌러 연동 API 인증키를 발급 또는 재발급할 수 있습니다. 새 키의 평문은 발급 화면에서 한 번만 볼 수 있습니다.
+직원용 주소를 열어 VDF는 사용자 ID, 도담은 회사코드 `D01`과 사번으로 로그인합니다. 도담은 로그인한 사원에게 권한이 있는 사업장을 고를 수 있습니다. 세션은 30분 동안 요청이 없으면 만료됩니다. 도담의 사용자 표시를 눌러 연동 API 인증키를 발급 또는 재발급할 수 있습니다. 새 키의 평문은 발급 화면에서 한 번만 볼 수 있습니다. 직원용 주소의 `POST`·`PUT`·`DELETE`는 본문이 없어도 `Content-Type: application/json`이어야 하고, 아니면 415입니다(같은 호스트의 다른 앱 페이지가 보내는 단순 요청을 막습니다).
 
 ### 시연 계정
 
@@ -127,7 +128,7 @@ kind delete cluster --name mock-erp
 | VDF | C01 | PT | 요청자 `kwon`, `lim` · 구매 `lee` · 승인 `moon`, `noh`, `seo` · 관리자 `admin_pt` |
 | VDF | C01 | AS | 요청자 `M12345`, `M12377` · 구매 `P10031` · 승인 `M10021`, `P10007` · 관리자 `admin_as` |
 | VDF | C02 | IC | 요청자 `c02_request` · 구매 `han` · 승인 `c02_approve` · 관리자 `c02_admin` |
-| VDF | C01 | IC | 연동조회 `VENFIT_COMM` (Basic 인증 비밀번호 `Comm!2026`, 직원 화면 로그인 불가) |
+| VDF | C01 | IC | 연동조회 `VENFIT_COMM` (Basic 인증 비밀번호 `Comm!2026`, 회사 전체 사업장 조회만, 직원 화면 로그인 불가) |
 | 도담 | D01 | HQ | 관리자 `E0001` |
 | 도담 | D01 | IC | 요청자 `E1001` · 구매 `E2001` · 승인 `E2002` · 자재 `E3001` · 품질 `E3002` · 관리자 `E0002` |
 | 도담 | D01 | AS | 요청자 `E9002` · 구매 `E9001` · 승인 `E9003` · 자재 `E9004` · 관리자 `E0003` |

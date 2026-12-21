@@ -20,7 +20,6 @@ INSERT INTO department(company_id,plant_code,code,name) VALUES
  ('C01','AS','P100','구매팀'),
  ('C02','IC','PUR','구매팀');
 
-UPDATE member SET password_hash='pbkdf2_sha256$600000$c2c529ce6148018a7488bc4eeeedb835$338bc0da2cf7a09e238fb76789cf4e99a51d4f28059dc66772d1f1094cf586ef' WHERE login='admin';
 INSERT INTO member(company_id,plant_code,login,dept_code,role,name,password_hash) VALUES
  ('C01','IC','kim','FAC','requester','김설비','pbkdf2_sha256$600000$6bc9c6d5499e6e0d4f1410f0de0f446d$7742532e9b3c5452bb0a6ea0ec35d62b3b1af9e47f2426cc424a030b78a6549b'),
  ('C01','IC','jung','FAC','approver','정설비','pbkdf2_sha256$600000$b0f1d3ce6fb7c3c68826d4b5bd3f4ff9$3971b3f7d6688b126000267e1e91caa50e29c83ba6264b82b046a8f2b0fc9fbc'),

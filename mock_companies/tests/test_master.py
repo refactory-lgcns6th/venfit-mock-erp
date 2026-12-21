@@ -8,19 +8,22 @@ import unittest
 from pathlib import Path
 
 from tests.support import Client, ROOT, StaffClients, dodam_client, staff_client, start, vdf_client
+from kit.auth import verify_secret
 from kit.web import Store
 
 
 class EmptyStartTest(unittest.TestCase):
     def test_new_erp_has_only_company_and_admin(self):
-        for company, counts in (("vdf", {"company": 1, "member": 1, "item": 0, "supplier": 0}),
-                                ("dodam", {"site": 1, "employee": 1, "item": 0, "vendor": 0})):
+        for company, counts, admin in (("vdf", {"company": 1, "member": 1, "item": 0, "supplier": 0}, "SELECT password_hash FROM member"),
+                                       ("dodam", {"site": 1, "employee": 1, "item": 0, "vendor": 0}, "SELECT password_hash FROM employee")):
             os.environ["MOCK_ERP_EMPTY_DB"] = str(Path(tempfile.mkdtemp()) / f"{company}.sqlite3")
             store = Store("MOCK_ERP_EMPTY_DB", ROOT / company / "master", "unused.sqlite3", "MOCK_ERP_NO_DEMO")
             store.init()
             with store.read() as c:
                 got = {t: c.execute(f"SELECT count(*) FROM {t}").fetchone()[0] for t in counts}
+                stored = c.execute(admin).fetchone()[0]
             self.assertEqual(got, counts, company)
+            self.assertTrue(verify_secret("Demo!2026", stored), "시연 없이 만든 ERP도 본사 관리자로 로그인할 수 있다")
 
     def test_new_erp_has_mail_templates(self):
         """Odoo처럼 견적요청·발주서 메일 템플릿은 빈 ERP에도 있다."""

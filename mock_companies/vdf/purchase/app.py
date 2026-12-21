@@ -46,8 +46,8 @@ def audit(c, user: User, entity: str, record: str, before, after, reason: str):
 
 def load_pr(c, user: User, key: str) -> dict:
     """회사·사업장이 같아야 연다. 범위 밖이면 존재 여부도 알려 주지 않고 404."""
-    pr = one(c.execute("SELECT * FROM purchase_request WHERE id=? AND company_id=? AND plant_code=?",
-                       (pr_id(key), user.company, user.plant)))
+    pr = one(c.execute("SELECT * FROM purchase_request WHERE id=? AND company_id=? AND plant_code=COALESCE(?, plant_code)",
+                       (pr_id(key), user.company, user.view_plant)))
     if not pr:
         raise HttpError(404, "요청을 찾을 수 없습니다.")
     if user.role == "requester" and pr["requested_by"] != user.login:
@@ -56,16 +56,16 @@ def load_pr(c, user: User, key: str) -> dict:
 
 
 def load_order(c, user: User, order_id) -> dict:
-    o = one(c.execute("SELECT * FROM purchase_order WHERE id=? AND company_id=? AND plant_code=?",
-                      (int(order_id) if str(order_id).isdigit() else -1, user.company, user.plant)))
+    o = one(c.execute("SELECT * FROM purchase_order WHERE id=? AND company_id=? AND plant_code=COALESCE(?, plant_code)",
+                      (int(order_id) if str(order_id).isdigit() else -1, user.company, user.view_plant)))
     if not o:
         raise HttpError(404, "문서를 찾을 수 없습니다.")
     return o
 
 
 def load_rfq(c, user: User, rfq_id) -> dict:
-    r = one(c.execute("SELECT * FROM rfq WHERE id=? AND company_id=? AND plant_code=?",
-                      (int(rfq_id) if str(rfq_id).isdigit() else -1, user.company, user.plant)))
+    r = one(c.execute("SELECT * FROM rfq WHERE id=? AND company_id=? AND plant_code=COALESCE(?, plant_code)",
+                      (int(rfq_id) if str(rfq_id).isdigit() else -1, user.company, user.view_plant)))
     if not r:
         raise HttpError(404, "견적요청서를 찾을 수 없습니다.")
     return r
@@ -243,8 +243,8 @@ def create_pr(req):
 @app.route("GET", "/purchase-requests")
 def list_pr(req):
     user = resolve_user(req)
-    sql = "SELECT * FROM purchase_request WHERE company_id=? AND plant_code=?"
-    args: list = [user.company, user.plant]
+    sql = "SELECT * FROM purchase_request WHERE company_id=? AND plant_code=COALESCE(?, plant_code)"
+    args: list = [user.company, user.view_plant]
     if user.role == "requester":
         sql += " AND requested_by=?"; args.append(user.login)
     if req.query.get("status"):
@@ -365,7 +365,7 @@ def add_supplier(c, user: User, r: dict, s: dict) -> dict:
     c.execute("INSERT INTO purchase_order_line(company_id,order_id,line_no,request_id,request_idx,product_code,uom_code,qty_milli) "
               "SELECT company_id, ?, line_no, request_id, request_idx, item_code, uom_code, qty_milli FROM rfq_line WHERE company_id=? AND rfq_id=?",
               (oid, user.company, r["id"]))
-    audit(c, user, "purchase_order", str(oid), None, "draft", f"{r['name']} 발송 건 생성 ({vendor})")
+    audit(c, user, "purchase_order", str(oid), None, "draft", f"{doc_no('RFQ', oid)} 발송 건 생성 ({vendor})")
     return order_view(c, load_order(c, user, oid))
 
 
@@ -383,8 +383,8 @@ def create_rfq(req):
 def list_rfqs(req):
     user = resolve_user(req)
     with store.read() as c:
-        out = rows(c.execute("SELECT id, name, rfq_type, title, urgent, requested_on, due_at, buyer FROM rfq WHERE company_id=? AND plant_code=? ORDER BY id DESC",
-                             (user.company, user.plant)))
+        out = rows(c.execute("SELECT id, name, rfq_type, title, urgent, requested_on, due_at, buyer FROM rfq WHERE company_id=? AND plant_code=COALESCE(?, plant_code) ORDER BY id DESC",
+                             (user.company, user.view_plant)))
         for r in out:
             r["type_label"] = policy.TYPES[r["rfq_type"]]
             r["request_keys"] = [pr_key(x[0]) for x in c.execute("SELECT DISTINCT request_id FROM rfq_line WHERE company_id=? AND rfq_id=? ORDER BY 1", (user.company, r["id"]))]
@@ -440,14 +440,15 @@ def show(key: str, v) -> str:
     return {"qty": lambda: str(qty(v)), "money": lambda: f"{v:,}원", "days": lambda: f"{v}일", "bool": lambda: "예" if v else "아니오"}.get(kind, lambda: str(v))()
 
 
-def rfq_text(c, company: str, rfq_id: int) -> str:
-    """공급사에게 보내는 견적요청 본문(정책 §6~§9). PR 번호 같은 내부 연결은 넣지 않는다."""
+def rfq_text(c, order: dict) -> str:
+    """공급사에게 보내는 견적요청 본문(정책 §6~§9). PR 번호 같은 내부 연결은 넣지 않고, 번호는 이 발송 건의 SAP RFQ 번호."""
+    company, rfq_id = order["company_id"], order["rfq_id"]
     r = one(c.execute("SELECT * FROM rfq WHERE company_id=? AND id=?", (company, rfq_id)))
     attrs = attrs_of(c, "rfq_attr", "rfq_id", company, rfq_id)
     st, plant = master(f"/internal/plants/{company}/{r['plant_code']}")
     t, yn = r["rfq_type"], (lambda b: "허용" if b else "불가")
     out = (["[긴급]"] if r["urgent"] else []) + [
-        f"견적요청서 {r['name']} ({policy.TYPES[t]})", f"제목: {r['title']}",
+        f"견적요청서 {doc_no('RFQ', order['id'])} ({policy.TYPES[t]})", f"제목: {r['title']}",
         f"구매기업: {plant.get('company_name', '')} / 구매 담당자: {r['contact']}",
         f"요청일: {r['requested_on']} / 견적 제출 기한: {r['due_at']}",
         f"통화: {r['currency']}" + (f" / 지급 조건: {r['payment_terms']}" if r["payment_terms"] else "")]
@@ -519,7 +520,7 @@ def order_view(c, o: dict) -> dict:
 def list_orders(req):
     """발송 건·발주 목록(직원용 화면). state=draft,sent 처럼 쉼표로 여러 상태를 고른다."""
     user = resolve_user(req)
-    sql, args = "SELECT * FROM purchase_order WHERE company_id=? AND plant_code=?", [user.company, user.plant]
+    sql, args = "SELECT * FROM purchase_order WHERE company_id=? AND plant_code=COALESCE(?, plant_code)", [user.company, user.view_plant]
     if req.query.get("state"):
         states = req.query["state"].split(",")
         sql += f" AND state IN ({','.join('?' * len(states))})"; args += states
@@ -568,7 +569,7 @@ def internal_order(req):
     user = resolve_user(req)
     with store.read() as c:
         o = load_order(c, user, req.params["order_id"])
-        return {**order_view(c, o), "rfq_text": rfq_text(c, user.company, o["rfq_id"])}
+        return {**order_view(c, o), "rfq_text": rfq_text(c, o)}
 
 
 @app.route("GET", "/attachments/{att_id}")
@@ -641,7 +642,7 @@ def record_offer(c, user: User, order_id, data: dict, *, external=False) -> int:
         c.execute("INSERT INTO vendor_offer_line(company_id,offer_id,order_id,order_line,offered_milli,unit_minor,tax_bp,delivery_on,lead_days,quoted_total_minor,basis_qty_milli,is_substitute,offered_product,maker,model_no,moq_milli,note) "
                   "VALUES (:company,:offer,:order,:n,:offered_milli,:unit_minor,:tax_bp,:delivery_on,:lead_days,:quoted_total_minor,:basis_qty_milli,:is_substitute,:offered_product,:maker,:model_no,:moq_milli,:note)",
                   {"company": user.company, "offer": oid, "order": o["id"], "n": n, **g})
-    audit(c, user, "vendor_offer", str(oid), None, f"rev{rev}", f"{o['name']} 회신 견적 등록")
+    audit(c, user, "vendor_offer", str(oid), None, f"rev{rev}", f"{doc_no('RFQ', o['id'])} 회신 견적 등록")
     return oid
 
 
