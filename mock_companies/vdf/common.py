@@ -42,6 +42,8 @@ def resolve_user(req) -> User:
         raise HttpError(401, "등록되지 않은 ERP 사용자입니다.")
     if status != 200:
         raise HttpError(502, "기준정보 서비스 응답 오류")
+    if m["locked"]:
+        raise HttpError(401, "잠긴 ERP 사용자입니다.")
     return User(company, plant, login, m["role"], m["dept_code"], m.get("name", ""))
 
 

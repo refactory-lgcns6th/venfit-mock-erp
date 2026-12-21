@@ -1,8 +1,10 @@
 """도담푸드 기준정보 서비스: 사업장, 사번 권한, 품목, 거래처, 단가 이력, 구매 단계 설정."""
 from pathlib import Path
+from secrets import token_urlsafe
 
 from dodam.common import COMPANY, MST, SEED_ENV, db_env, emp_no
-from kit.web import App, HttpError, Store, need, one, rows, save
+from kit.auth import hash_secret, verify_secret
+from kit.web import App, HttpError, Store, need, one, rows, save, scalars
 
 store = Store(db_env("master"), Path(__file__).parent, "dodam-master.sqlite3", SEED_ENV)
 app = App("dodam-master")
@@ -15,7 +17,8 @@ def _site(c, site: str):
 
 
 def _allowed(c, site, emp, menu, action) -> bool:
-    return bool(one(c.execute("SELECT 1 FROM site_permission WHERE company_code=? AND site_code=? AND employee_id=? AND menu_code=? AND action_code=?",
+    return bool(one(c.execute("SELECT 1 FROM site_permission JOIN employee USING(company_code, employee_id) "
+                              "WHERE company_code=? AND site_code=? AND employee_id=? AND menu_code=? AND action_code=? AND locked=0",
                               (COMPANY, site, emp, menu, action))))
 
 
@@ -31,7 +34,7 @@ def _guard(req):
 # 경로 이름: (테이블, 키 열, 값 열). 기준정보는 회사 공통이고, 권한은 요청 경로의 사업장에서 본다.
 ADMIN = {
     "sites": ("site", ("site_code",), ("name",)),
-    "employees": ("employee", ("employee_id",), ("name", "dept")),
+    "employees": ("employee", ("employee_id",), ("name", "dept", "locked")),
     "permissions": ("site_permission", ("site_code", "employee_id", "menu_code", "action_code"), ()),
     "items": ("item", ("item_code",), ("name", "spec", "uom_code", "pack_uom_code", "pack_qty_milli")),
     "vendors": ("vendor", ("vendor_code",), ("name", "biz_no", "use_yn")),
@@ -64,9 +67,10 @@ def _site_scope(req, target):
 
 @app.route("GET", "/sites/{site}/admin/{entity}")
 def admin_list(req):
-    table, keys, _ = _admin(req)
+    table, keys, cols = _admin(req)
+    fields = ", ".join(("company_code", *keys, *cols, "api_key_version")) if table == "employee" else "*"
     with store.read() as c:
-        return rows(c.execute(f"SELECT * FROM {table} WHERE company_code=? ORDER BY {', '.join(keys)}", (COMPANY,)))
+        return rows(c.execute(f"SELECT {fields} FROM {table} WHERE company_code=? ORDER BY {', '.join(keys)}", (COMPANY,)))
 
 
 @app.route("PUT", "/sites/{site}/admin/{entity}")
@@ -76,9 +80,13 @@ def admin_save(req):
     d = req.json
     _site_scope(req, d.get("site_code"))
     pk = {"company_code": COMPANY, **dict(zip(keys, need(d, *keys)))}
+    values = {k: d[k] for k in cols if k in d}
+    if table == "employee" and "password" in d:
+        values["password_hash"] = hash_secret(d["password"])
+    fields = ", ".join((*pk, *cols, "api_key_version")) if table == "employee" else "*"
     with store.write() as c:
-        save(c, table, pk, {k: d[k] for k in cols if k in d}, insert_only=req.params["entity"] in INSERT_ONLY)
-        return one(c.execute(f"SELECT * FROM {table} WHERE {' AND '.join(f'{k}=?' for k in pk)}", list(pk.values())))
+        save(c, table, pk, values, insert_only=req.params["entity"] in INSERT_ONLY)
+        return one(c.execute(f"SELECT {fields} FROM {table} WHERE {' AND '.join(f'{k}=?' for k in pk)}", list(pk.values())))
 
 
 @app.route("DELETE", "/sites/{site}/admin/{entity}")
@@ -96,7 +104,7 @@ def admin_delete(req):
 
 @app.route("GET", "/accounts")
 def accounts(req):
-    """직원용 화면의 계정 선택 목록. shortcut: 로그인 대신 사번을 고른다(web/app.py 참고), 운영이면 SSO."""
+    """직원용 사원 및 사업장 목록."""
     with store.read() as c:
         emps = rows(c.execute("SELECT employee_id, name, dept FROM employee WHERE company_code=? ORDER BY employee_id", (COMPANY,)))
         for e in emps:
@@ -106,11 +114,62 @@ def accounts(req):
 
 
 # ---- 내부 API ----
+@app.route("POST", "/internal/auth/password")
+def authenticate(req):
+    d = req.json
+    scalars(d, "emp_no")
+    with store.read() as c:
+        e = one(c.execute("SELECT employee_id AS emp_no, name, dept, locked, password_hash FROM employee "
+                          "WHERE company_code=? AND employee_id=?", (COMPANY, d.get("emp_no"))))
+    if not e or e["locked"] or not verify_secret(d.get("password"), e["password_hash"]):
+        raise HttpError(401, "로그인 정보가 올바르지 않습니다.")
+    del e["locked"], e["password_hash"]
+    return e
+
+
+@app.route("POST", "/internal/auth/api-key/{emp_no}")
+def issue_key(req):
+    key = token_urlsafe(32)
+    digest = hash_secret(key)
+    with store.write() as c:
+        e = one(c.execute("UPDATE employee SET api_key_hash=?, api_key_version=api_key_version+1 "
+                          "WHERE company_code=? AND employee_id=? AND locked=0 RETURNING api_key_version AS version",
+                          (digest, COMPANY, req.params["emp_no"])))
+        if not e:
+            raise HttpError(404, "발급할 수 있는 사원 없음")
+    return 200, {"api_cert_key": key, **e}, {"Cache-Control": "no-store"}
+
+
+@app.route("POST", "/internal/auth/api-key")
+def authenticate_key(req):
+    d = req.json
+    scalars(d, "user_id")
+    with store.read() as c:
+        e = one(c.execute("SELECT employee_id AS emp_no, api_key_version AS version, locked, api_key_hash FROM employee "
+                          "WHERE company_code=? AND employee_id=?", (COMPANY, d.get("user_id"))))
+    if not e or e["locked"] or not verify_secret(d.get("api_cert_key"), e["api_key_hash"]):
+        raise HttpError(401, "API 인증 정보가 올바르지 않습니다.")
+    return {"emp_no": e["emp_no"], "version": e["version"]}
+
+
+@app.route("GET", "/internal/employees/{emp_no}")
+def internal_employee(req):
+    with store.read() as c:
+        e = one(c.execute("SELECT employee_id AS emp_no, name, dept, locked, api_key_version FROM employee "
+                          "WHERE company_code=? AND employee_id=?", (COMPANY, req.params["emp_no"])))
+    if not e:
+        raise HttpError(404, "사원 없음")
+    return e
+
+
 @app.route("GET", "/internal/permissions/{site}/{emp}/{menu}/{action}")
 def internal_perm(req):
     p = req.params
     with store.read() as c:
         _site(c, p["site"])
+        e = one(c.execute("SELECT locked FROM employee WHERE company_code=? AND employee_id=?", (COMPANY, p["emp"])))
+        if e and e["locked"]:
+            raise HttpError(403, "잠긴 사원입니다.")
         return {"allowed": _allowed(c, p["site"], p["emp"], p["menu"], p["action"])}
 
 
@@ -167,7 +226,8 @@ def me(req):
     emp, site = emp_no(req), req.params["site"]
     with store.read() as c:
         _site(c, site)
-        e = one(c.execute("SELECT employee_id, name, dept FROM employee WHERE company_code=? AND employee_id=?", (COMPANY, emp)))
+        e = one(c.execute("SELECT employee_id, name, dept FROM employee WHERE company_code=? AND employee_id=? AND locked=0",
+                          (COMPANY, emp)))
         if not e:
             raise HttpError(401, "등록되지 않은 사번입니다.")
         e["permissions"] = rows(c.execute("SELECT menu_code AS menu, action_code AS action FROM site_permission "

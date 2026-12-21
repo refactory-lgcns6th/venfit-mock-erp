@@ -40,6 +40,8 @@ def authorize(req, menu: str, action: str) -> str:
     status, res = master(f"/internal/permissions/{site}/{emp}/{menu}/{action}")
     if status == 404:
         raise HttpError(404, "사업장을 찾을 수 없습니다.")
+    if status == 403:
+        raise HttpError(403, res["error"]["message"])
     if status != 200:
         raise HttpError(502, "기준정보 서비스 응답 오류")
     if not res["allowed"]:

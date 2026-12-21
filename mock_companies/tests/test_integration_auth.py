@@ -1,10 +1,11 @@
+import json
 import os
 import unittest
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from tests.support import (Client, OAUTH, REDIRECT, authorize_vdf, dodam_api_key, dodam_client,
-                           dodam_login, dodam_session, exchange_vdf, raw_http, start, vdf_client,
+                           dodam_login, dodam_session, exchange_vdf, raw_http, staff_client, start, vdf_client,
                            vdf_comm_headers, vdf_tokens)
 from tests.test_vdf_sap import PR, PR_HEADER, pr_body
 
@@ -32,7 +33,7 @@ class IntegrationAuthTest(unittest.TestCase):
         self.assertEqual(old_dodam("GET", ME)[0], 401)
         for base, method, path in (
             (self.vdf, "GET", "/"), (self.vdf, "GET", "/login"), (self.vdf, "POST", "/api/session"),
-            (self.vdf, "GET", "/api/session/oauth-grants"), (self.dodam_root, "GET", "/"),
+            (self.vdf, "GET", "/api/session/grants"), (self.dodam_root, "GET", "/"),
             (self.dodam_root, "GET", "/login"), (self.dodam_root, "POST", "/erp/session"),
             (self.dodam_root, "POST", "/erp/session/api-key"),
             (self.vdf_web, "GET", OAUTH + "/authorize"), (self.vdf_web, "POST", OAUTH + "/token"),
@@ -47,7 +48,8 @@ class IntegrationAuthTest(unittest.TestCase):
         park = vdf_client(self.vdf, "park")
         self.assertEqual(lee("GET", DOCUMENT, X_Erp_User="C01/IC/park")[0], 404)
         self.assertEqual(park("GET", DOCUMENT, X_Erp_User="C01/PT/lee")[0], 200)
-        self.assertEqual(park("POST", PR_HEADER, pr_body("auth-buyer-denied"), X_Erp_User="C01/IC/kim")[0], 403)
+        choi = vdf_client(self.vdf, "choi")
+        self.assertEqual(choi("POST", PR_HEADER, pr_body("auth-approver-denied"), X_Erp_User="C01/IC/kim")[0], 403)
         reader = Client(self.vdf, vdf_comm_headers())
         self.assertEqual(reader("GET", PRODUCT)[0], 200)
         self.assertEqual(reader("POST", PR_HEADER, pr_body("auth-reader-denied"))[0], 403)
@@ -56,7 +58,8 @@ class IntegrationAuthTest(unittest.TestCase):
         requester = dodam_client(self.dodam, "E1001")
         status, me = requester("GET", ME, X_Emp_No="E2001", Authorization="Bearer ignored")
         self.assertEqual(status, 200)
-        self.assertEqual(me["emp_no"], "E1001")
+        self.assertEqual(me["employee_id"], "E1001")
+        self.assertEqual(dodam_client(self.dodam, "E2001")("POST", REQUESTS, {})[0], 403)
         reader = dodam_session(self.dodam, "E0900", "E0900-DEMO-KEY")
         self.assertEqual(reader("GET", "/master/sites/IC/items")[0], 200)
         self.assertEqual(reader("POST", REQUESTS, {})[0], 403)
@@ -68,6 +71,12 @@ class IntegrationAuthTest(unittest.TestCase):
         status, _, headers = raw_http(self.vdf, "GET", OAUTH + "/authorize?" + urlencode(params))
         self.assertEqual(status, 400)
         self.assertIsNone(headers.get("Location"))
+        status, data, headers = raw_http(self.vdf, "POST", OAUTH + "/token", {"grant_type": "client_credentials"})
+        self.assertEqual((status, json.loads(data), headers["WWW-Authenticate"]),
+                         (401, {"error": "invalid_client"}, 'Basic realm="VDF OAuth"'))
+        self.assertEqual(exchange_vdf(self.vdf, {"grant_type": "client_credentials"}),
+                         (400, {"error": "unsupported_grant_type"}))
+        self.assertEqual(authorize_vdf(self.vdf, "no-user", scope)[0], 401)
         denied, _, headers = authorize_vdf(self.vdf, "kim", scope, decision="deny")
         self.assertEqual(denied, 302)
         self.assertEqual(parse_qs(urlsplit(headers["Location"]).query),
@@ -87,6 +96,8 @@ class IntegrationAuthTest(unittest.TestCase):
         self.assertEqual((status, data, headers["X-CSRF-Token"]), (403, b"CSRF Token required", "Required"))
         status, _, headers = raw_http(self.vdf, "GET", PR, headers={**auth, "X-CSRF-Token": "Fetch"})
         self.assertEqual(status, 200)
+        other = vdf_client(self.vdf, "kim")
+        self.assertNotEqual(headers["X-CSRF-Token"], other.csrf_headers(PR_HEADER)["X-CSRF-Token"])
         self.assertEqual(Client(self.vdf, auth)("POST", PR_HEADER, pr_body("auth-csrf"),
                                                 X_CSRF_Token=headers["X-CSRF-Token"])[0], 201)
 
@@ -99,12 +110,12 @@ class IntegrationAuthTest(unittest.TestCase):
         self.assertEqual((status, fresh["expires_in"], fresh["scope"]), (200, 3600, "API_PRODUCT_SRV"))
         api = Client(self.vdf, {"Authorization": "Bearer " + fresh["access_token"]})
         self.assertEqual(api("GET", PRODUCT)[0], 200)
-        master = Client(os.environ["VDF_MASTER_URL"], {})
-        grants = "/internal/oauth/grants"
-        status, data = master("GET", grants + "?login=park")
+        staff = staff_client(self.vdf_web + "/api", "park")
+        grants = "/session/grants"
+        status, data = staff("GET", grants)
         self.assertEqual(status, 200)
         grant = next(g for g in data if g["scope"] == "API_PRODUCT_SRV" and not g["revoked"])
-        self.assertEqual(raw_http(master.base, "DELETE", f"{grants}/{grant['grant_id']}?login=park")[0], 204)
+        self.assertEqual(staff("DELETE", f"{grants}/{grant['grant_id']}")[0], 204)
         self.assertEqual(api("GET", PRODUCT)[0], 401)
         self.assertEqual(exchange_vdf(self.vdf, refresh), (400, {"error": "invalid_grant"}))
 

@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VDF디스플레이 ERP 로그온</title>
+</head>
+<body>
+  <main>
+    <h1>VDF디스플레이 ERP 로그온</h1>
+    <form id="login">
+      <label>사용자 <input id="user" autocomplete="username" required></label>
+      <label>비밀번호 <input id="password" type="password" autocomplete="current-password" required></label>
+      <button id="logon">로그온</button>
+      <p id="message" role="status"></p>
+    </form>
+  </main>
+  <script>
+    const user = document.querySelector("#user"), password = document.querySelector("#password");
+    const logon = document.querySelector("#logon"), message = document.querySelector("#message");
+    document.querySelector("#login").addEventListener("submit", async event => {
+      event.preventDefault();
+      logon.disabled = true;
+      message.textContent = "";
+      try {
+        const res = await fetch("/api/session", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ user: user.value.trim(), password: password.value })
+        });
+        if (!res.ok) throw new Error((await res.json()).error.message);
+        location.replace("/");
+      } catch (err) {
+        message.textContent = err.message;
+      } finally {
+        logon.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

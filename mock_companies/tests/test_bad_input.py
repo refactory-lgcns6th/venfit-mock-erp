@@ -1,7 +1,7 @@
 """형식이 틀린 입력은 500이 아니라 4xx로 끝나야 한다(어댑터가 5xx를 일시 장애로 보고 재시도하므로)."""
 import unittest
 
-from tests.support import Client, start, dodam_client, vdf_client
+from tests.support import start, dodam_client, vdf_client
 
 
 class BadInputTest(unittest.TestCase):

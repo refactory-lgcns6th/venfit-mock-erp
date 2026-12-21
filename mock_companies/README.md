@@ -73,9 +73,17 @@ kind delete cluster --name mock-erp
 | 기준정보 API | `GET`·`PUT /api/master/admin/{종류}` | `GET`·`PUT /erp/master/sites/{site}/admin/{종류}` |
 | 종류 | `plants` `departments` `members` `units` `items` `suppliers` `contacts` `prices` `stock` | `sites` `employees` `permissions` `items` `vendors` `prices` `policies` |
 | 누가 | 역할 `admin` | 그 사업장에서 `MST/manage` 권한이 있는 사번 |
-| 계정 선택 목록 | `GET /api/master/accounts` | `GET /erp/master/accounts` |
+| 조직·사원 목록 | `GET /api/master/accounts` | `GET /erp/master/accounts` |
 
 - `PUT`은 등록과 수정을 같이 합니다. 키가 같은 행이 있으면 보낸 열만 고칩니다.
+- VDF `members`와 도담 `employees`에서 `locked`를 설정하거나 `password`로 비밀번호를 초기화합니다. 비밀번호는 쓰기 전용입니다.
+- 시연 없이 만든 DB와 업그레이드한 기존 DB의 계정에는 비밀번호가 없습니다. 아래 명령을 `mock_companies`에서 실행해 사용할 ERP의 본사 관리자 비밀번호를 먼저 설정합니다. 기본 DB 경로를 바꿨다면 해당 파일 경로를 넣습니다. 관리자로 로그인한 뒤 다른 사원의 비밀번호를 설정할 수 있습니다.
+
+  ```powershell
+  python -B -c "import sqlite3; from getpass import getpass; from kit.auth import hash_secret; db=sqlite3.connect('data/vdf-master.sqlite3'); db.execute('UPDATE member SET password_hash=? WHERE login=?', (hash_secret(getpass()), 'admin')); db.commit()"
+  python -B -c "import sqlite3; from getpass import getpass; from kit.auth import hash_secret; db=sqlite3.connect('data/dodam-master.sqlite3'); db.execute('UPDATE employee SET password_hash=? WHERE company_code=? AND employee_id=?', (hash_secret(getpass()), 'D01', 'E0001')); db.commit()"
+  ```
+
 - 기준정보는 지우지 않습니다. 지난 거래가 참조하기 때문입니다.
 - 도담에서 사업장이 정해진 행(사업장, 권한, 구매단계설정)은 그 사업장의 관리자나 본사(`HQ`) 관리자만 고칩니다. 한 사업장 관리자가 다른 사업장의 권한을 줄 수는 없습니다.
   - 거래처는 `active`로 막습니다.
@@ -104,10 +112,24 @@ kind delete cluster --name mock-erp
 
 ## 직원용 화면
 
-회사 직원이 쓰는 화면입니다. 위 표의 직원용 주소를 브라우저로 열면 됩니다. 프레임워크 없이 `{회사}/web/index.html` 파일 하나로 되어 있고, 회사끼리 화면 코드를 나누지 않습니다.
+직원용 주소를 열어 VDF는 사용자 ID, 도담은 회사코드 `D01`과 사번으로 로그인합니다. 도담은 로그인한 사원에게 권한이 있는 사업장을 고를 수 있습니다. 세션은 30분 동안 요청이 없으면 만료됩니다. 도담의 사용자 표시를 눌러 연동 API 인증키를 발급 또는 재발급할 수 있습니다. 새 키의 평문은 발급 화면에서 한 번만 볼 수 있습니다.
 
-- 로그인 대신 오른쪽 위에서 계정(VDF)이나 사번·사업장(도담)을 고릅니다(`shortcut:`, 운영이면 SSO). 목록은 기준정보의 사용자에서 옵니다.
-- 관리자(VDF `C01/HQ/admin`, 도담 `E0001`)로 고르면 기준정보 화면이 열립니다. 빈 ERP는 여기서부터 시작합니다.
+### 시연 계정
+
+직원용 계정의 초기 비밀번호는 모두 `Demo!2026`입니다.
+
+| ERP | 회사 | 사업장 | 역할별 사용자 ID 또는 사번 |
+| --- | --- | --- | --- |
+| VDF | C01 | HQ | 관리자 `admin` |
+| VDF | C01 | IC | 요청자 `kim`, `jang`, `song`, `ryu` · 구매 `park`, `yoo` · 승인 `jung`, `ahn`, `oh`, `bae`, `choi` · 관리자 `admin_ic` |
+| VDF | C01 | PT | 요청자 `kwon`, `lim` · 구매 `lee` · 승인 `moon`, `noh`, `seo` · 관리자 `admin_pt` |
+| VDF | C01 | AS | 요청자 `M12345`, `M12377` · 구매 `P10031` · 승인 `M10021`, `P10007` · 관리자 `admin_as` |
+| VDF | C02 | IC | 요청자 `c02_request` · 구매 `han` · 승인 `c02_approve` · 관리자 `c02_admin` |
+| VDF | C01 | IC | 연동조회 `VENFIT_COMM` (Basic 인증 비밀번호 `Comm!2026`, 직원 화면 로그인 불가) |
+| 도담 | D01 | HQ | 관리자 `E0001` |
+| 도담 | D01 | IC | 요청자 `E1001` · 구매 `E2001` · 승인 `E2002` · 자재 `E3001` · 품질 `E3002` · 관리자 `E0002` |
+| 도담 | D01 | AS | 요청자 `E9002` · 구매 `E9001` · 승인 `E9003` · 자재 `E9004` · 관리자 `E0003` |
+| 도담 | D01 | HQ, IC, AS | 연동조회 `E0900` (시연 API 인증키 `E0900-DEMO-KEY`, 직원 비밀번호 없음) |
 
 두 화면은 **실제 ERP의 공개 화면을 기준**으로 배치와 기능을 맞췄습니다. 제품 이름·로고·색은 쓰지 않고 배치만 따랐습니다. 기능도 실제 ERP에 있는 것만 넣었고, Ven:Fit만을 위한 개념(ERP 접수번호 같은 것)은 넣지 않았습니다.
 

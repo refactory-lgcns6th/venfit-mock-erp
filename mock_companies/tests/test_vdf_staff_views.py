@@ -5,7 +5,7 @@ from contextlib import closing
 from datetime import date
 from unittest.mock import patch
 
-from tests.support import Client, later, start, vdf_client
+from tests.support import StaffClients, later, start, vdf_client
 from tests.test_vdf_sap import AWARD, MOCK, PR_HEADER, QUOTE, filtered, pr_body
 
 RECEIPTS = "/purchase/integration-documents"
@@ -16,9 +16,8 @@ class StaffViewTest(unittest.TestCase):
     def setUpClass(cls):
         env = start()
         cls.api = vdf_client(env["vdf"].removesuffix("/api"), "park")
-        cls.park = Client(env["vdf_web"], {"X-Erp-User": "C01/IC/park"})
-        cls.lee = Client(env["vdf_web"], {"X-Erp-User": "C01/PT/lee"})
-        cls.kim = Client(env["vdf_web"], {"X-Erp-User": "C01/IC/kim"})
+        cls.staff = StaffClients(env["vdf_web"])
+        cls.park, cls.lee, cls.kim = (cls.staff[user] for user in ("park", "lee", "kim"))
         cls.db_path = env["data"] / "vdf.purchase.sqlite3"
 
     def create_pr(self, ref):
@@ -26,7 +25,7 @@ class StaffViewTest(unittest.TestCase):
         self.assertEqual(status, 201, body)
         pr = body["d"]["PurchaseRequisition"]
         for step, user in (("review", "jung"), ("approve", "choi")):
-            self.assertEqual(self.park("POST", f"/purchase/purchase-requests/PR-{int(pr)}/{step}", {}, X_Erp_User=f"C01/IC/{user}")[0], 200)
+            self.assertEqual(self.staff[user]("POST", f"/purchase/purchase-requests/PR-{int(pr)}/{step}", {})[0], 200)
         return pr
 
     def mail_draft(self, pr, ref):
@@ -87,7 +86,7 @@ class StaffViewTest(unittest.TestCase):
         self.assertEqual(mine & set(self.refs(self.park, "?from=2026-01-02&to=2026-01-02")), {"staff-receipt-legacy"})
         self.assertEqual(mine & set(self.refs(self.park, f"?from={date.today()}&operation=QUOTE&status=accepted")), {"staff-receipt-q1"})
         self.assertFalse(mine & set(self.refs(self.lee)))
-        self.assertFalse(mine & set(self.refs(Client(self.park.base, {"X-Erp-User": "C02/IC/han"}))))
+        self.assertFalse(mine & set(self.refs(self.staff["han"])))
         for bad in ("?from=2026-13-01", "?to=20261220", "?operation=quote", "?status=ok"):
             self.assertEqual(self.park("GET", RECEIPTS + bad)[0], 400, bad)
         self.assertEqual(self.kim("GET", RECEIPTS)[0], 403)

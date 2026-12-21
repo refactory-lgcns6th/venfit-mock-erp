@@ -5,7 +5,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 
-from tests.support import Client, later, start, dodam_client
+from tests.support import StaffClients, dodam_client, later, start
 
 RESULTS = "/purchase/sites/IC/integration-documents/selection/"
 
@@ -16,7 +16,7 @@ class DodamSelectionTest(unittest.TestCase):
         env = start()
         cls.data = env["data"]
         cls.api = dodam_client(env["dodam"], "E2001")
-        cls.staff = Client(env["dodam_web"], {})
+        cls.staff = StaffClients(env["dodam_web"])
 
     def request(self, tag: str, quotes: bool = True) -> str:
         """승인된 청구품의(1 CL-50 10개, 2 FG-50 20개)와 외부 견적 V100(두 행)·V200(1행만). 반환: 품의 경로."""
@@ -24,7 +24,7 @@ class DodamSelectionTest(unittest.TestCase):
             {"item_code": "CL-50", "qty": 10}, {"item_code": "FG-50", "qty": 20}]})
         self.assertEqual(st, 201, r)
         path = f"/purchase/sites/IC/approval-requests/{r['request_no']}"
-        self.assertEqual(self.staff("POST", path + "/approve", {}, X_Emp_No="E2002")[0], 200)
+        self.assertEqual(self.staff["E2002"]("POST", path + "/approve", {})[0], 200)
         for vendor, unit, lines in (("V100", 9_000, (1, 2)), ("V200", 8_800, (1,))) if quotes else ():
             st, q = self.api("POST", path + "/quotes", {"external_ref": f"{tag}-q-{vendor}", "vendor_code": vendor, "quote_no": f"Q-{vendor}", "valid_till": later(30),
                                                         "lines": [{"request_line": n, "offered_qty_milli": 10_000 * n, "quoted_total_minor": unit * 10 * n,
@@ -47,15 +47,15 @@ class DodamSelectionTest(unittest.TestCase):
         """품의의 견적요청서들에서 거래처별 최신 견적 응답 번호(직원 확정·직접 발주용)."""
         out = {}
         for r in self.api("GET", path)[1]["rfqs"]:
-            for v in self.staff("GET", f"/purchase/sites/IC/rfqs/{r['rfq_no']}", X_Emp_No="E2001")[1]["vendors"]:
+            for v in self.staff["E2001"]("GET", f"/purchase/sites/IC/rfqs/{r['rfq_no']}")[1]["vendors"]:
                 if v["response"]:
                     out[v["vendor_code"]] = v["response"]["response_id"]
         return out
 
     def po(self, vendor, no, *lines):
         """직원 발주등록. lines: (품의 행, 수량, 단가 출처 추가 항목)."""
-        return self.staff("POST", "/purchase/sites/IC/purchase-orders", {"vendor_code": vendor, "lines": [
-            {"source_request": no, "source_line": n, "qty": q, "price_basis": "quote", **extra} for n, q, extra in lines]}, X_Emp_No="E2001")
+        return self.staff["E2001"]("POST", "/purchase/sites/IC/purchase-orders", {"vendor_code": vendor, "lines": [
+            {"source_request": no, "source_line": n, "qty": q, "price_basis": "quote", **extra} for n, q, extra in lines]})
 
     def test_register_replay_and_selected_line(self):
         path, before = self.request("t1"), self.orders()
@@ -115,7 +115,7 @@ class DodamSelectionTest(unittest.TestCase):
         self.assertEqual(self.api("GET", RESULTS + "t3-bad")[0], 404, "형식 오류는 접수 기록을 남기지 않는다")
         self.assertEqual(dodam_client(self.api.base, "E1001")("POST", path + "/selections", {})[0], 403, "단가확정 권한 없음")
         self.assertEqual(dodam_client(self.api.base, "E9001")("GET", RESULTS + "t3-s1")[0], 403, "다른 사업장 사번")
-        self.assertEqual(self.staff("POST", path + "/close", {"reason": "시험 종결"}, X_Emp_No="E2002")[0], 200)
+        self.assertEqual(self.staff["E2002"]("POST", path + "/close", {"reason": "시험 종결"})[0], 200)
         st, closed = self.select(path, "t3-s3", "V100", "t3-q-V100", 1)
         self.assertEqual((st, closed["error"]["code"]), (422, "REQUEST_CLOSED"))
         self.assertEqual(self.orders(), before)
@@ -129,8 +129,8 @@ class DodamSelectionTest(unittest.TestCase):
         self.assertEqual(st, 201, fixed)
 
         def po(vendor, line, selection, qty):
-            return self.staff("POST", "/purchase/sites/IC/purchase-orders", {"vendor_code": vendor, "lines": [
-                {"source_request": no, "source_line": line, "qty": qty, "price_basis": "quote", "selection_no": selection}]}, X_Emp_No="E2001")
+            return self.staff["E2001"]("POST", "/purchase/sites/IC/purchase-orders", {"vendor_code": vendor, "lines": [
+                {"source_request": no, "source_line": line, "qty": qty, "price_basis": "quote", "selection_no": selection}]})
         self.assertEqual(po("V100", 1, first, 10)[0], 409, "정정으로 끝난 확정 건")
         self.assertEqual(po("V100", 2, fixed["erp_registration_no"], 20)[0], 409, "다른 품의 행의 확정 건")
         self.assertEqual(po("V200", 2, first, 20)[0], 409, "확정 거래처가 아님")
@@ -147,7 +147,7 @@ class DodamSelectionTest(unittest.TestCase):
         """직원 단가확정: 직원이 받은 견적 응답 품목행을 직접 골라 저장한다. 외부 참조·접수 기록 없이 같은 규칙(행마다 하나, 409, 정정, 불러오기)."""
         path = self.request("t5", quotes=False)
         no = path.rsplit("/", 1)[1]
-        buyer = lambda m, p, b=None: self.staff(m, p, b, X_Emp_No="E2001")
+        buyer = self.staff["E2001"]
         st, rfq = buyer("POST", "/purchase/sites/IC/rfqs", {"rfq_type": "STANDARD", "title": "직원 견적", "due_at": later(3) + " 18:00", "vendors": ["V100", "V200"],
                                                             "lines": [{"source_request": no, "source_line": 1}, {"source_request": no, "source_line": 2}]})
         self.assertEqual(st, 201, rfq)
@@ -160,7 +160,7 @@ class DodamSelectionTest(unittest.TestCase):
 
         def fix(vendor, *lines, corrects=None, emp="E2001", reason="납기·단가 비교 결과"):
             body = {"vendor_code": vendor, "lines": [{"request_line": n, "quote_response": responses[vendor], "quote_line": n * 10, "reason": reason} for n in lines]}
-            return self.staff("POST", path + (f"/price-fixes/{corrects}/corrections" if corrects else "/price-fixes"), body, X_Emp_No=emp)
+            return self.staff[emp]("POST", path + (f"/price-fixes/{corrects}/corrections" if corrects else "/price-fixes"), body)
 
         def documents():
             with closing(sqlite3.connect(self.data / "dodam.purchase.sqlite3")) as db:
@@ -170,9 +170,9 @@ class DodamSelectionTest(unittest.TestCase):
         self.assertEqual(self.api("POST", path + "/price-fixes/PF00000000001/corrections", {})[0], 404)
         self.assertEqual(fix("V100", 1, emp="E1001")[0], 403, "단가확정 권한 없음")
         self.assertEqual(fix("V100", 1, reason=" ")[0], 400, "비고(사유) 필수")
-        self.assertEqual(self.staff("POST", path + "/price-fixes", {"vendor_code": "V100", "lines": [{"request_line": 1, "reason": "x"}]}, X_Emp_No="E2001")[0], 400)
-        st, err = self.staff("POST", path + "/price-fixes", {"vendor_code": "V200", "lines": [{"request_line": 1, "quote_response": responses["V100"], "quote_line": 10,
-                                                                                                "reason": "x"}]}, X_Emp_No="E2001")
+        self.assertEqual(self.staff["E2001"]("POST", path + "/price-fixes", {"vendor_code": "V100", "lines": [{"request_line": 1, "reason": "x"}]})[0], 400)
+        st, err = self.staff["E2001"]("POST", path + "/price-fixes", {"vendor_code": "V200", "lines": [{"request_line": 1, "quote_response": responses["V100"], "quote_line": 10,
+                                                                                                "reason": "x"}]})
         self.assertEqual((st, err["error"]["code"]), (422, "QUOTE_LINE_NOT_FOUND"), "다른 거래처 견적행")
 
         st, first = fix("V100", 1, 2)
@@ -186,14 +186,17 @@ class DodamSelectionTest(unittest.TestCase):
 
         st, fixed = fix("V200", 1, corrects=old, reason="V100 납기 지연으로 V200으로 정정")
         self.assertEqual((st, fixed["lines"][0]["vendor_code"], fixed["lines"][0]["replaces"]), (201, "V200", old), fixed)
-        self.assertEqual(self.current(path), [(1, fixed["selection_no"], "V200"), (2, old, "V100")])
+        st, view = buyer("GET", f"/purchase/sites/IC/approved-requests/{no}")
+        self.assertEqual(st, 200, view)
+        self.assertEqual([(x["request_line"], x["selection_no"], x["vendor_code"]) for x in view["selections"]],
+                         [(1, fixed["selection_no"], "V200"), (2, old, "V100")])
         self.assertEqual(fix("V200", 1, corrects=old)[1]["error"]["code"], "SELECTION_SUPERSEDED", "이미 바뀐 확정은 다시 정정하지 못한다")
         self.assertEqual(fix("V200", 1, corrects="PF00000000999")[0], 404)
         self.assertEqual((documents(), self.orders()), (docs, orders), "직원 확정은 접수 기록도 발주도 만들지 않는다")
 
         def po(vendor, line, selection, qty):
-            return self.staff("POST", "/purchase/sites/IC/purchase-orders", {"vendor_code": vendor, "lines": [
-                {"source_request": no, "source_line": line, "qty": qty, "price_basis": "quote", "selection_no": selection}]}, X_Emp_No="E2001")
+            return self.staff["E2001"]("POST", "/purchase/sites/IC/purchase-orders", {"vendor_code": vendor, "lines": [
+                {"source_request": no, "source_line": line, "qty": qty, "price_basis": "quote", "selection_no": selection}]})
         self.assertEqual(po("V100", 1, old, 10)[0], 409, "정정으로 끝난 확정 건")
         st, order = po("V200", 1, fixed["selection_no"], 10)
         self.assertEqual((st, order["lines"][0]["unit_price_minor"], order["lines"][0]["quote"]["selection_no"]), (201, 8_700, fixed["selection_no"]), order)
@@ -205,17 +208,17 @@ class DodamSelectionTest(unittest.TestCase):
         path = self.request("t6")
         no = path.rsplit("/", 1)[1]
         sel = self.select(path, "t6-s1", "V100", "t6-q-V100", 1, 2)[1]["erp_registration_no"]
-        st, buyer = self.staff("GET", path, X_Emp_No="E2001")
+        st, buyer = self.staff["E2001"]("GET", path.replace("/approval-requests/", "/approved-requests/"))
         self.assertEqual((st, [(x["request_line"], x["selection_no"]) for x in buyer["selections"]]), (200, [(1, sel), (2, sel)]))
         self.assertEqual(self.current(path), [(1, sel, "V100"), (2, sel, "V100")], "외부 게이트웨이도 권한이 있으면 보인다")
-        for response in (dodam_client(self.api.base, "E1001")("GET", path), self.staff("GET", path, X_Emp_No="E2002")):  # 품의 조회만 있는 요청자(외부), 결재권자(직원)
-            st, view = response
-            self.assertEqual((st, view), (200, {k: v for k, v in buyer.items() if k != "selections"}), emp)
+        expected = (200, {k: v for k, v in buyer.items() if k != "selections"})
+        self.assertEqual(dodam_client(self.api.base, "E1001")("GET", path), expected)
+        self.assertEqual(self.staff["E2002"]("GET", path), expected)
 
         pick = buyer["selections"][1]  # 발주등록 [단가확정 불러오기]: 상세의 확정 건으로 발주 행을 채운다
         st, order = self.po(pick["vendor_code"], no, (pick["request_line"], 5, {"selection_no": pick["selection_no"]}))
         self.assertEqual((st, order["lines"][0]["unit_price_minor"], order["lines"][0]["quote"]["selection_no"]), (201, pick["unit_price_minor"], sel), order)
-        st, closed = self.staff("POST", path + "/close", {"reason": "시험 종결"}, X_Emp_No="E2002")
+        st, closed = self.staff["E2002"]("POST", path + "/close", {"reason": "시험 종결"})
         self.assertEqual((st, closed["closed"]["by"], "selections" in closed), (200, "E2002", False), "상태 변경 응답도 같은 규칙")
 
     def test_quote_without_price_or_validity_is_not_fixed(self):
@@ -232,8 +235,8 @@ class DodamSelectionTest(unittest.TestCase):
         st, rejected = self.select(path, "t7-s2", "V200", "t7-q-V200", 1)
         self.assertEqual((st, rejected["error"]["code"], rejected["error"]["missing"]), (422, "QUOTE_NOT_ORDERABLE", ["valid_till"]))
         ids = self.responses(path)
-        st, err = self.staff("POST", path + "/price-fixes", {"vendor_code": "V100", "lines": [
-            {"request_line": n, "quote_response": ids["V100"], "quote_line": n, "reason": "직원 확정"} for n in (1, 2)]}, X_Emp_No="E2001")
+        st, err = self.staff["E2001"]("POST", path + "/price-fixes", {"vendor_code": "V100", "lines": [
+            {"request_line": n, "quote_response": ids["V100"], "quote_line": n, "reason": "직원 확정"} for n in (1, 2)]})
         self.assertEqual((st, err["error"]["code"], err["error"]["request_line"]), (422, "QUOTE_NOT_ORDERABLE", 2))
         self.assertEqual(self.current(path), [], "한 행이라도 못 쓰면 문서 전체를 저장하지 않는다")
         self.assertEqual(self.select(path, "t7-s3", "V100", "t7-q-V100", 1)[0], 201, "단가·유효기한이 있는 행은 확정된다")
@@ -254,8 +257,8 @@ class DodamSelectionTest(unittest.TestCase):
         self.assertEqual(self.po("V200", no, (1, 1, {"quote_response": old, "quote_line": 1}))[0], 409, "확정 없이 옛 판을 직접 고르면 최신 판 규칙 그대로")
         st, order = self.po("V200", no, (1, 4, {"selection_no": sel}))
         self.assertEqual((st, order["lines"][0]["unit_price_minor"], order["lines"][0]["quote"]["response_id"]), (201, 8_800, old), order)
-        st, fixed = self.staff("POST", path + f"/price-fixes/{sel}/corrections", {"vendor_code": "V200", "lines": [
-            {"request_line": 1, "quote_response": new, "quote_line": 1, "reason": "2회차 견적으로 정정"}]}, X_Emp_No="E2001")
+        st, fixed = self.staff["E2001"]("POST", path + f"/price-fixes/{sel}/corrections", {"vendor_code": "V200", "lines": [
+            {"request_line": 1, "quote_response": new, "quote_line": 1, "reason": "2회차 견적으로 정정"}]})
         self.assertEqual((st, fixed["lines"][0]["revision"], fixed["lines"][0]["replaces"]), (201, 2, sel), fixed)
         self.assertEqual(self.po("V200", no, (1, 1, {"selection_no": sel}))[0], 409, "정정된 확정 번호는 더 못 쓴다")
         st, order = self.po("V200", no, (1, 6, {"selection_no": fixed["selection_no"]}))
@@ -276,7 +279,7 @@ class DodamSelectionTest(unittest.TestCase):
         self.assertEqual(self.po("V100", no, (1, 2, sel))[0], 201, "4 다음 2")
         st, err = self.po("V100", no, (1, 1, sel))
         self.assertEqual((st, err["error"]["remaining"]), (409, 0), "견적 수량을 다 썼다(품의 잔량은 4)")
-        self.assertEqual(self.staff("POST", f"/purchase/sites/IC/purchase-orders/{first['order_no']}/cancel", {}, X_Emp_No="E2001")[0], 200)
+        self.assertEqual(self.staff["E2001"]("POST", f"/purchase/sites/IC/purchase-orders/{first['order_no']}/cancel", {})[0], 200)
         self.assertEqual(self.po("V100", no, (1, 4, sel))[0], 201, "취소한 4개만큼 다시 발주")
 
 

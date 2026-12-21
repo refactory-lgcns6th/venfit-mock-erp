@@ -1,16 +1,16 @@
 -- 가상 데이터. 실제 회사·거래처와 관계없음. 사업자번호는 형식만 흉내 낸 가짜 값.
 INSERT INTO site VALUES ('D01','IC','인천 1공장'),('D01','AS','안성 2공장');
-INSERT INTO employee VALUES
+INSERT INTO employee(company_code,employee_id,name,dept) VALUES
  ('D01','E1001','정생산','생산팀'),('D01','E2001','윤구매','구매팀'),('D01','E2002','오승인','구매팀'),
  ('D01','E3001','서자재','자재팀'),('D01','E3002','남품질','품질팀'),('D01','E9001','안구매','안성 구매팀');
 INSERT INTO site_permission VALUES
  ('D01','IC','E1001','PUR_REQ','create'),('D01','IC','E1001','PUR_REQ','read'),('D01','IC','E1001','MST','read'),
- ('D01','IC','E2001','PUR_REQ','read'),('D01','IC','E2001','PUR_REQ','create'),('D01','IC','E2001','PUR_ORD','create'),('D01','IC','E2001','PUR_ORD','read'),
+ ('D01','IC','E2001','PUR_REQ','read'),('D01','IC','E2001','PUR_ORD','create'),('D01','IC','E2001','PUR_ORD','read'),
  ('D01','IC','E2001','PUR_ORD','close'),('D01','IC','E2001','PRC_FIX','create'),('D01','IC','E2001','PRC_FIX','read'),('D01','IC','E2001','MST','read'),('D01','IC','E2001','RCV','read'),
  ('D01','IC','E2002','PUR_REQ','read'),('D01','IC','E2002','PUR_REQ','approve'),('D01','IC','E2002','PUR_REQ','close'),('D01','IC','E2002','PUR_ORD','read'),
  ('D01','IC','E3001','RCV','create'),('D01','IC','E3001','RCV','read'),('D01','IC','E3001','RCV','post'),('D01','IC','E3001','PUR_ORD','read'),
  ('D01','IC','E3002','QC','create'),('D01','IC','E3002','RCV','read'),
- ('D01','AS','E9001','PUR_REQ','read'),('D01','AS','E9001','PUR_ORD','create'),('D01','AS','E9001','PUR_ORD','read'),('D01','AS','E9001','MST','read');
+ ('D01','AS','E9001','PUR_REQ','read'),('D01','AS','E9001','PUR_ORD','create'),('D01','AS','E9001','PUR_ORD','read'),('D01','AS','E9001','PUR_ORD','close'),('D01','AS','E9001','MST','read');
 INSERT INTO item(company_code,item_code,name,spec,uom_code) VALUES
  ('D01','SV-50','위생 버터플라이 밸브','50A, SUS316L, 클램프형','EA'),
  ('D01','FG-50','페룰 가스켓','50A, EPDM','EA'),
@@ -27,18 +27,20 @@ INSERT INTO item_price_version VALUES
 INSERT INTO purchase_stage_policy VALUES ('D01','IC',1,0,1),('D01','AS',1,1,0);
 
 -- ===== 시연 데이터 추가분: 목록마다 20건 안팎 =====
-INSERT INTO employee VALUES
+-- E1002는 기존 청구품의의 작성자 정보로만 남긴다.
+INSERT INTO employee(company_code,employee_id,name,dept) VALUES
  ('D01','E1002','한생산','생산팀'),
  ('D01','E9002','배요청','안성 생산팀'),
  ('D01','E9003','문승인','안성 구매팀'),
- ('D01','E9004','탁자재','안성 자재팀');
+ ('D01','E9004','탁자재','안성 자재팀'),
+ ('D01','E0002','인천 관리자','전산팀'),
+ ('D01','E0003','안성 관리자','전산팀'),
+ ('D01','E0900','연동조회','전산팀');
 INSERT INTO site_permission VALUES
- ('D01','IC','E1002','PUR_REQ','create'),
- ('D01','IC','E1002','PUR_REQ','read'),
- ('D01','IC','E1002','MST','read'),
- ('D01','IC','E3002','PUR_ORD','read'),
- ('D01','IC','E0001','MST','read'),
- ('D01','IC','E0001','MST','manage'),
+ ('D01','IC','E0002','MST','read'),
+ ('D01','IC','E0002','MST','manage'),
+ ('D01','AS','E0003','MST','read'),
+ ('D01','AS','E0003','MST','manage'),
  ('D01','AS','E9002','PUR_REQ','create'),
  ('D01','AS','E9002','PUR_REQ','read'),
  ('D01','AS','E9002','MST','read'),
@@ -131,8 +133,33 @@ INSERT INTO site_permission VALUES
  ('D01','IC','E2001','RFQ','create'),('D01','IC','E2001','RFQ','read'),('D01','IC','E2002','RFQ','read'),
  ('D01','AS','E9001','RFQ','create'),('D01','AS','E9001','RFQ','read'),('D01','AS','E9003','RFQ','read');
 
+INSERT INTO site_permission
+SELECT company_code, site_code, 'E0900', menu, 'read' FROM site
+CROSS JOIN (SELECT 'PUR_REQ' AS menu UNION ALL SELECT 'PUR_ORD' UNION ALL SELECT 'RFQ'
+            UNION ALL SELECT 'PRC_FIX' UNION ALL SELECT 'RCV' UNION ALL SELECT 'QC' UNION ALL SELECT 'MST')
+WHERE company_code='D01';
+
 -- 포장 단위·입수량과 거래처 사용여부(2026-12-08, 수행계획서 v1.0 §3.4). V470 은 거래를 멈춘 거래처(단가·발주 없음).
 UPDATE item SET pack_uom_code='BX', pack_qty_milli=50000 WHERE company_code='D01' AND item_code='FG-50';
 UPDATE item SET pack_uom_code='BX', pack_qty_milli=20000 WHERE company_code='D01' AND item_code='CL-50';
 UPDATE item SET pack_uom_code='BX', pack_qty_milli=100000 WHERE company_code='D01' AND item_code='GSK-TR-25';
 UPDATE vendor SET use_yn='N' WHERE company_code='D01' AND vendor_code='V470';
+
+UPDATE employee SET password_hash=CASE employee_id
+ WHEN 'E0001' THEN 'pbkdf2_sha256$600000$8a7d055859b96338c51acbea9de252a7$a363aabcee5054727531ff3157f5c68baf46374417427d6547e3b2254854f3f1'
+ WHEN 'E0002' THEN 'pbkdf2_sha256$600000$049a05a11a2b3507b0d5b53b8d5f34ee$43b44621586a4d4b9f9fd2d4dbff4b833576fb2d088dbd2d4662174471bf2de6'
+ WHEN 'E0003' THEN 'pbkdf2_sha256$600000$e4e6246cdef7f5dd596a34739f4a6ed8$b3c20c4469de354873d357cfb40c90c7cb4f4ec845253eb9725f74e58da66e73'
+ WHEN 'E1001' THEN 'pbkdf2_sha256$600000$4c656779079185ea7000068607c1c808$1295db8a7d5aa1f67d1b70c0a0c2505faac9cf465ffe9a671bb6b2126cc27111'
+ WHEN 'E2001' THEN 'pbkdf2_sha256$600000$7a8e563f8ca276843b2ac3735b11fa78$b42485e5448f2a91c0482533a0582927aad08ad68c96e8a8cae0a3645f15bddb'
+ WHEN 'E2002' THEN 'pbkdf2_sha256$600000$ddfbff8d4f8970719bc641414a990c80$0d42c348eca6d5fd9b50c3285766cd9fcc59f9902d6c733e745031629ae1fa1c'
+ WHEN 'E3001' THEN 'pbkdf2_sha256$600000$75cdd80ff39706a232836b8204180481$d710fc64b57e0b407edf6b6b8ef86304d2a18546a563365e927735b731a3cf26'
+ WHEN 'E3002' THEN 'pbkdf2_sha256$600000$d24a2e09d585729824e5074836bdb1df$37323891ec23b66c4a38922c85e2f46ce5df4a5b666e55a475e7edf694becad3'
+ WHEN 'E9001' THEN 'pbkdf2_sha256$600000$1e262ce0c93ebaf1e61b77b272062206$babfd645a2c4fedeb44fb57886547a07a996207dae5aa09e42ea19bdda132343'
+ WHEN 'E9002' THEN 'pbkdf2_sha256$600000$f079ee4aa1978af8ec3b6f47cfdfcadd$4511766585a53903b50e7448e1e287383ae895d0ef9217cd23f3f039ecdb15b4'
+ WHEN 'E9003' THEN 'pbkdf2_sha256$600000$dbb7b97c9c15790e50610d30ae76e4c3$9223a5f0de07abe26f7bc288a74fccb36330e0744a1bcf5426c74f5f63345c3c'
+ WHEN 'E9004' THEN 'pbkdf2_sha256$600000$478f7ba96fec505e8c4d7ea391593cf7$94ba1d94cd912c93034e3c44db3bc18101d538e9a773b7739cdcc75af2f83c1b'
+ END WHERE company_code='D01';
+
+UPDATE employee SET api_key_version=1,
+ api_key_hash='pbkdf2_sha256$600000$257467d2c36d901c6ec2503edf118a08$f78c4c84fba1ea85e397ce25dd8fd1aeefa58afd473a328722d51f3385f92754'
+WHERE company_code='D01' AND employee_id='E0900';

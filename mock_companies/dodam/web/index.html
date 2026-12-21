@@ -108,14 +108,15 @@
 <div class="period">
   <b>[D01] 도담푸드</b>
   <label>사업장 <select id="site"></select></label>
-  <label>사원 <select id="emp"></select></label>
+  <button id="me" type="button" title="내 정보"></button>
+  <button id="logout" type="button">로그아웃</button>
   <div id="fn" aria-label="화면 기능"></div>
 </div>
 <div class="wrap">
   <nav class="tree" id="tree" aria-label="메뉴"></nav>
   <main id="screen" aria-live="polite"></main>
 </div>
-<footer class="status"><span><b>안내 ▸</b><span id="msg" role="status"></span></span><span id="me"></span></footer>
+<footer class="status"><span><b>안내 ▸</b><span id="msg" role="status"></span></span></footer>
 <dialog id="dlg" aria-labelledby="dlg-title"></dialog>
 <section id="print" aria-hidden="true"></section>
 
@@ -136,7 +137,8 @@ const MASTER = {
   sites: ["사업장", [["site_code", "사업장코드", { key: 1 }], ["name", "사업장명"]]],
   policies: ["구매단계설정", [["site_code", "사업장", { key: 1, ref: "sites" }], ["policy_version", "버전", { key: 1, type: "number", opt: 1 }],
     ["advice_required", "입고의뢰 필수", { bool: 1 }], ["inspection_required", "입고검사 필수", { bool: 1, def: true }]], "append"],
-  employees: ["사원", [["employee_id", "사번", { key: 1 }], ["name", "성명"], ["dept", "부서"]]],
+  employees: ["사원", [["employee_id", "사번", { key: 1 }], ["name", "성명"], ["dept", "부서"], ["locked", "잠금", { bool: 1 }],
+    ["password", "새 비밀번호", { type: "password", opt: 1 }]]],
   permissions: ["권한", [["site_code", "사업장", { key: 1, ref: "sites" }], ["employee_id", "사번", { key: 1, ref: "employees" }],
     ["menu_code", "메뉴", { key: 1, options: MENUS }], ["action_code", "행위", { key: 1, options: ACTIONS }]], "grant"],
   items: ["품목", [["item_code", "품목코드", { key: 1 }], ["name", "품명"], ["spec", "규격", { opt: 1 }], ["uom_code", "단위", { def: "EA" }],
@@ -155,7 +157,7 @@ const won = n => (n ?? 0).toLocaleString("ko-KR");
 const quoteAmount = (n, currency) => n == null ? "미확인" : currency === "KRW" ? won(n) + "원" : `${won(n)} ${esc(currency)} (최소 단위)`;
 const today = () => new Date().toISOString().slice(0, 10);
 const btn = (act, label, data = "") => `<button type="button" class="btn" data-act="${act}" ${data}>${label}</button>`;
-let accounts = { sites: [], employees: [] }, me = { permissions: [] }, opened = [], cur = "home", st = {}, cache = {}, fixing = false;
+let accounts = { sites: [], employees: [] }, session, me = { permissions: [] }, opened = [], cur = "home", st = {}, cache = {}, fixing = false;
 
 const S = () => `/sites/${$("#site").value}`;
 const empName = id => { const e = accounts.employees.find(x => x.employee_id === id); return e ? `${e.name} (${id})` : id ?? ""; };
@@ -163,9 +165,10 @@ const has = (menu, action) => me.permissions.some(p => p.menu === menu && p.acti
 const can = id => id === "home" || (id.startsWith("m-") ? has("MST", "manage") : has(SCREENS[id][1], SCREENS[id][2]));
 const nameOf = id => id === "home" ? "HOME" : id.startsWith("m-") ? MNAME[id.slice(2)] : SCREENS[id][0];
 const S_ = id => st[id] ||= {};
-async function api(method, path, body, emp = $("#emp").value) {
+async function api(method, path, body) {
   const r = await fetch("/erp" + path, { method, body: body && JSON.stringify(body),
-    headers: { "X-Emp-No": emp, ...(body ? { "Content-Type": "application/json" } : {}) } });
+    headers: body ? { "Content-Type": "application/json" } : {} });
+  if (r.status === 401) location.replace("/");
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(data.error?.message || `요청 실패 (${r.status})`), { status: r.status });
   return data;
@@ -198,22 +201,17 @@ const hint = text => `<p class="muted">${text}</p>`;
 // ---------- 계정·사업장 ----------
 async function loadAccounts() {
   accounts = await api("GET", "/master/accounts");
-  $("#emp").innerHTML = accounts.employees.map(e => `<option value="${esc(e.employee_id)}">${esc(e.employee_id)} ${esc(e.name)} (${esc(e.dept)})</option>`).join("");
-  const saved = localStorage.getItem("dodam-emp");
-  if (accounts.employees.some(e => e.employee_id === saved)) $("#emp").value = saved;
   fillSites();
 }
 function fillSites() {
-  const emp = accounts.employees.find(e => e.employee_id === $("#emp").value) || { sites: [] }, saved = localStorage.getItem("dodam-site");
+  const emp = accounts.employees.find(e => e.employee_id === session.emp_no) || { sites: [] }, saved = localStorage.getItem("dodam-site");
   $("#site").innerHTML = accounts.sites.filter(s => emp.sites.includes(s.site_code))
     .map(s => `<option value="${esc(s.site_code)}">${esc(s.site_code)} ${esc(s.name)}</option>`).join("") || `<option value="">권한 있는 사업장 없음</option>`;
   if (emp.sites.includes(saved)) $("#site").value = saved;
 }
-async function switchUser() {
-  localStorage.setItem("dodam-emp", $("#emp").value); localStorage.setItem("dodam-site", $("#site").value);
+async function switchSite() {
+  localStorage.setItem("dodam-site", $("#site").value);
   me = $("#site").value ? await api("GET", `/master${S()}/me`) : { permissions: [] };
-  const emp = accounts.employees.find(e => e.employee_id === $("#emp").value), site = accounts.sites.find(s => s.site_code === $("#site").value);
-  $("#me").textContent = `[${emp?.employee_id}] ${emp?.name} · ${site?.name || "-"}`;
   const purchase = Object.keys(SCREENS).filter(can), master = has("MST", "manage") ? Object.keys(MNAME) : [];
   const item = id => `<button type="button" data-open="${id}">${nameOf(id)}</button>`;
   $("#tree").innerHTML = (purchase.length ? `<details open><summary>구매관리</summary>${purchase.map(item).join("")}</details>` : "")
@@ -221,6 +219,37 @@ async function switchUser() {
     || `<p class="muted">이 사업장에서 쓸 수 있는 메뉴가 없습니다. 관리자에게 권한을 요청하세요.</p>`;
   st = {}; opened = opened.filter(can); if (!can(cur)) cur = "home";
   say(""); await draw();
+}
+
+function profile() {
+  const dialog = $("#dlg");
+  dialog.innerHTML = `<header><span id="dlg-title">내 정보</span><button type="button" data-x aria-label="닫기">✕</button></header>
+    <div class="body"><p>[${esc(session.emp_no)}] ${esc(session.name)} · ${esc(session.dept)}</p>
+      <label hidden id="key-label">API 인증키 <input id="api-key" readonly></label>
+      <p id="key-status" role="status"></p></div>
+    <footer><button type="button" id="issue-key" class="btn">API 인증키 발급·재발급</button></footer>`;
+  dialog.showModal();
+  const issue = $("#issue-key"), keyField = $("#api-key"), keyLabel = $("#key-label"), status = $("#key-status");
+  issue.addEventListener("click", async () => {
+    if (!confirm("새 키를 발급하면 이전 키는 즉시 사용할 수 없습니다. 계속하시겠습니까?")) return;
+    issue.disabled = true;
+    keyField.value = "";
+    keyLabel.hidden = true;
+    status.textContent = "";
+    try {
+      const key = await api("POST", "/session/api-key");
+      if (!dialog.open) return;
+      keyField.value = key.api_cert_key;
+      keyLabel.hidden = false;
+      keyField.select();
+      status.textContent = "새 키는 지금 한 번만 볼 수 있습니다. 복사해 보관하세요.";
+    } catch (err) {
+      status.textContent = err.message;
+    } finally {
+      issue.disabled = false;
+    }
+  });
+  dialog.addEventListener("close", () => { keyField.value = ""; keyLabel.hidden = true; }, { once: true });
 }
 
 // ---------- 화면 열기·그리기 ----------
@@ -349,11 +378,11 @@ async function scrOrd(id) {
   }
 }
 async function orderForm(s, orders) {
-  const reqs = (await api("GET", `/purchase${S()}/approval-requests?state=approved`)).filter(r => !r.closed && r.lines.some(l => l.remaining > 0));
+  const reqs = (await api("GET", `/purchase${S()}/approved-requests`)).filter(r => !r.closed && r.lines.some(l => l.remaining > 0));
   if (!reqs.length) return `<h2>발주 신규</h2><p class="next">발주할 승인된 청구품의가 없습니다. [청구품의승인]에서 승인된 품의만 발주할 수 있습니다.</p>`;
   const p = s.prefill || {}, hit = reqs.some(r => r.request_no === p.request), no = hit ? p.request : reqs[0].request_no;
   if (p.request && !hit) say(`${p.request}는 발주할 잔량이 없습니다(이미 발주했거나 종결). 발주 목록에서 확인하거나 다른 품의를 고르세요.`, true);
-  const r = await api("GET", `/purchase${S()}/approval-requests/${no}`), rem = n => r.lines.find(l => l.line_no === n).remaining;
+  const r = await api("GET", `/purchase${S()}/approved-requests/${no}`), rem = n => r.lines.find(l => l.line_no === n).remaining;
   // 확정 건 불러오기(이카운트 발주서입력 [단가요청]). 서버는 정정되지 않은 확정만 주고, PRC_FIX/read 가 없으면 selections 를 빼고 준다
   // 발주는 거래처 하나라 확정 건을 거래처별로 묶어 고른다. 줄마다 자기 확정 번호(selection_no)로 발주한다
   // 발주 가능 = min(품의 잔량, 견적 수량 − 같은 견적행으로 이미 낸 발주). 서버 검사처럼 취소 발주는 빼고 종결 발주는 낸 만큼 센다. 다 쓴 확정은 고를 수 없다
@@ -428,7 +457,7 @@ async function scrRfq(id) {
     rows, r => r.rfq_no, true, s.sel, "견적요청서가 없습니다."), right);
 }
 async function rfqForm(s, p) {
-  const reqs = (await api("GET", `/purchase${S()}/approval-requests?state=approved`)).filter(r => !r.closed && r.lines.some(l => l.remaining > 0));
+  const reqs = (await api("GET", `/purchase${S()}/approved-requests`)).filter(r => !r.closed && r.lines.some(l => l.remaining > 0));
   const cand = reqs.flatMap(r => r.lines.filter(l => l.remaining > 0).map(l => ({ r, l, it: l.item_code ? cache.items.find(i => i.item_code === l.item_code) || { name: l.item_code, spec: "" } : { name: l.item_name, spec: l.spec } })));
   if (!cand.length) return `<h2>견적요청서 신규</h2><p class="next">견적요청할 품목이 없습니다. 승인되고 종결되지 않았으며 잔량이 남은 청구품의 품목만 고를 수 있습니다.</p>`;
   const t = s.type ||= "STANDARD", first = s.prefill?.request || cand[0].r.request_no, head = typeFields(p, t, "require", "header"), due = new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10);
@@ -483,7 +512,7 @@ async function rfqDetail(s, p, cmp) {
     [`첨부 (${r.attachments.length})`, files(r.attachments)],
     ["기타 견적 조건", `<p class="pre">${esc(r.remark) || "-"}</p>`]], s);
   // 단가확정(이카운트 [확정단가선택/수정] → [단가확정/저장]): 품목행마다 거래처 한 곳과 사유. 확정 내용은 품의 상세에 PRC_FIX/read 가 있을 때만 온다(selections)
-  const reqs = got.length ? await Promise.all(r.request_nos.map(no => api("GET", `/purchase${S()}/approval-requests/${no}`).catch(() => ({})))) : [];
+  const reqs = got.length ? await Promise.all(r.request_nos.map(no => api("GET", `/purchase${S()}/approved-requests/${no}`).catch(() => ({})))) : [];
   const seen = reqs.every(x => x.selections), fixer = has("PRC_FIX", "create"), key = ln => `${ln.source_request}/${ln.source_line}`;
   const fixed = cache.fixed = Object.fromEntries(reqs.flatMap(x => (x.selections || []).map(y => [`${x.request_no}/${y.request_line}`, y])));
   const pad = seen || fixer ? "<td></td>" : "";
@@ -538,7 +567,7 @@ const responseForm = (r, p) => `<form class="card save" id="resp-form"><label>�
     ${typeFields(p, r.rfq_type, "respond", "line", `r${l.line_no}_`, l.attrs)}</fieldset>`).join("")}
   <div class="wide"><button class="btn" type="submit">응답 저장</button></div></form>`;
 // 고른 칸을 품의·거래처·정정 대상별로 묶어 차례로 저장한다(서버는 한 번에 품의 하나, 거래처 하나). 409·422 는 서버 메시지를 그대로 보인다
-// 저장을 시작할 때 사업장·사번을 고정하고, 끝날 때까지 저장 버튼과 사번·사업장 선택기를 잠근다. 한 묶음이 실패하면 뒤 묶음은 보내지 않는다
+// 저장을 시작할 때 사업장을 고정하고, 끝날 때까지 사업장 선택·로그아웃을 잠근다. 한 묶음이 실패하면 뒤 묶음은 보내지 않는다
 async function savePriceFix(f) {
   if (fixing) return;
   const r = cache.rfq, s = S_(cur), groups = {}, draft = {}, held = {};
@@ -554,13 +583,13 @@ async function savePriceFix(f) {
     (groups[[ln.source_request, vendor, corrects]] ||= { no: ln.source_request, vendor, corrects, lines: [] }).lines.push(
       { request_line: ln.source_line, quote_response: response, quote_line: ln.line_no, reason });
   }
-  const list = Object.values(groups), site = $("#site").value, emp = $("#emp").value, lock = [$("#site"), $("#emp"), f.querySelector("button[type=submit]")];
+  const list = Object.values(groups), site = $("#site").value, lock = [$("#site"), $("#logout"), f.querySelector("button[type=submit]")];
   const skip = Object.keys(held).length ? ` ${Object.keys(held).join(", ")}번 품목은 확정이나 견적이 바뀌어 저장하지 않았습니다. 최신 내용을 확인하고 [확정단가 수정]으로 직접 정정하세요.` : "";
   if (!list.length) return say(skip.trim() || "단가확정할 품목의 거래처를 고르세요.", true);
-  fixing = true; lock.forEach(x => x.disabled = true); say(`단가확정 ${list.length}건을 저장하는 중입니다. 끝날 때까지 사번·사업장을 바꿀 수 없습니다.`);
+  fixing = true; lock.forEach(x => x.disabled = true); say(`단가확정 ${list.length}건을 저장하는 중입니다.`);
   try {
     for (const g of list) {
-      try { g.saved = (await api("POST", `/purchase/sites/${site}/approval-requests/${g.no}/price-fixes${g.corrects ? `/${g.corrects}/corrections` : ""}`, { vendor_code: g.vendor, lines: g.lines }, emp)).selection_no; }
+      try { g.saved = (await api("POST", `/purchase/sites/${site}/approval-requests/${g.no}/price-fixes${g.corrects ? `/${g.corrects}/corrections` : ""}`, { vendor_code: g.vendor, lines: g.lines })).selection_no; }
       catch (e) { g.error = e.message + (e.status === 409 && !has("PRC_FIX", "read") ? " 이미 확정된 행일 수 있습니다. 단가확정 조회 권한이 있는 담당자에게 정정을 요청하세요." : ""); break; }
     }
   } finally { fixing = false; lock.forEach(x => x.disabled = false); }
@@ -595,7 +624,7 @@ async function download(id) {
 
 // ---------- 입고처리 (입고의뢰·입고·입고검사·재고반영) ----------
 async function scrRcv(id) {
-  const s = S_(id), orders = qf(await api("GET", `/purchase${S()}/purchase-orders`), s, o => o.order_no).filter(o => o.order_state === "issued" && !o.closed);
+  const s = S_(id), orders = qf(await api("GET", `/purchase${S()}/receipt-orders`), s, o => o.order_no);
   const lines = await Promise.all(orders.flatMap(o => o.lines.map(l =>
     api("GET", `/receiving${S()}/orders/${o.order_no}/lines/${l.line_no}/status`).then(x => ({ ...x, vendor: o.vendor_code })))));
   const key = l => `${l.order_no}/${l.order_line}`, l = lines.find(x => key(x) === s.sel);
@@ -637,12 +666,12 @@ async function scrMaster(ent) {
     }
     const val = sel ? (o.milli ? shown(f, sel) : sel[col] ?? "") : typeof o.def === "function" ? o.def() : o.def ?? "";
     return `<label>${name} <input name="${col}" type="${o.milli ? "number" : o.type || "text"}" ${o.milli ? 'step="any" min="0"' : o.type === "number" ? 'min="0"' : ""} value="${esc(val)}" ${o.opt ? "" : "required"} ${lock}
-      ${col === "policy_version" ? 'placeholder="비우면 다음 버전"' : ""}></label>`;
+      ${col === "policy_version" ? 'placeholder="비우면 다음 버전"' : o.type === "password" ? 'autocomplete="new-password" placeholder="비우면 기존 유지"' : ""}></label>`;
   };
   const note = mode === "grant" ? "권한은 사업장 × 사번 × 메뉴 × 행위로 줍니다. 고치지 않고 부여하거나 회수합니다."
     : mode === "append" ? "구매단계설정은 발주·입고가 버전 번호로 다시 읽으므로 고치지 않고 새 버전을 만듭니다. 새 발주부터 새 버전을 씁니다."
     : "목록에서 줄을 고르면 고칠 수 있습니다. 지난 거래가 참조하므로 지우지 않습니다.";
-  layout("", `<h2>${label} (${rows.length}건)</h2>` + grid([...flds.map(f => [f[1], r => esc(shown(f, r)), f[2]?.type === "number" ? "num" : ""]),
+  layout("", `<h2>${label} (${rows.length}건)</h2>` + grid([...flds.filter(f => f[2]?.type !== "password").map(f => [f[1], r => esc(shown(f, r)), f[2]?.type === "number" ? "num" : ""]),
     ...(mode === "grant" ? [["", r => btn("revoke", "회수", `data-row="${rows.indexOf(r)}"`)]] : [])], rows, r => rowKey(ent, r), !mode, s.sel, "아직 없습니다. 오른쪽에서 등록하세요."),
     `<h2>${sel ? `${label} 수정 (키는 바꿀 수 없음)` : mode === "grant" ? "권한 부여" : mode === "append" ? "새 버전 등록" : `${label} 신규`}</h2><p class="next">${note}</p>
     <form class="card save" id="m-form">${flds.map(input).join("")}<div class="wide"><button class="btn" type="submit">저장</button></div></form>`);
@@ -733,8 +762,9 @@ document.addEventListener("change", e => {
   if (t.matches("input[name=pick]")) t.closest("fieldset").disabled = !t.checked;  // 잠긴 칸은 필수 검사도 빠진다
   if (t.matches("[data-item-pick]")) t.closest("fieldset").querySelector(".loose").hidden = !!t.value;
 });
-$("#emp").addEventListener("change", () => { fillSites(); switchUser().catch(fail); });
-$("#site").addEventListener("change", () => switchUser().catch(fail));
+$("#me").addEventListener("click", profile);
+$("#logout").addEventListener("click", () => api("DELETE", "/session").then(() => location.replace("/")).catch(fail));
+$("#site").addEventListener("change", () => switchSite().catch(fail));
 document.addEventListener("submit", e => {
   e.preventDefault();
   const f = e.target, s = S_(cur);
@@ -815,6 +845,7 @@ document.addEventListener("submit", e => {
     for (const [col, , o = {}] of flds) {
       if (o.key && sel) { body[col] = sel[col]; continue; }
       const el = f.elements[col];
+      if (o.type === "password" && !el.value) continue;
       body[col] = o.bool ? el.checked : o.milli ? (el.value === "" ? null : Math.round(+el.value * 1000)) : o.type === "number" ? (el.value === "" ? null : +el.value) : el.value || null;
     }
     if (ent === "policies" && body.policy_version == null)
@@ -822,11 +853,15 @@ document.addEventListener("submit", e => {
     run(async () => {
       const row = await api("PUT", `/master${S()}/admin/${ent}`, body);
       if (!mode) s.sel = rowKey(ent, row);
-      if (["employees", "permissions", "sites"].includes(ent)) { const emp = $("#emp").value, site = $("#site").value; await loadAccounts(); $("#emp").value = emp; fillSites(); $("#site").value = site; }
+      if (["employees", "permissions", "sites"].includes(ent)) await loadAccounts();
     }, `${label}을(를) 저장했습니다.`);
   }
 });
-loadAccounts().then(switchUser).catch(fail);
+api("GET", "/session").then(user => {
+  session = user;
+  $("#me").textContent = `[${user.emp_no}] ${user.name}`;
+  return loadAccounts();
+}).then(switchSite).catch(fail);
 </script>
 </body>
 </html>

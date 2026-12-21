@@ -5,7 +5,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 
-from tests.support import Client, later, start, dodam_client
+from tests.support import StaffClients, dodam_client, later, start
 
 
 class QuoteReceiptsTest(unittest.TestCase):
@@ -14,7 +14,7 @@ class QuoteReceiptsTest(unittest.TestCase):
         env = start()
         cls.data = env["data"]
         cls.dodam = dodam_client(env["dodam"], "E2001")
-        cls.dodam_staff = Client(env["dodam_web"], {})
+        cls.dodam_staff = StaffClients(env["dodam_web"])
 
         status, req = dodam_client(cls.dodam.base, "E1001")("POST", "/purchase/sites/IC/approval-requests",
                                 {"reason": "견적 접수 시험", "submit": True, "lines": [
@@ -22,7 +22,7 @@ class QuoteReceiptsTest(unittest.TestCase):
         if status != 201:
             raise AssertionError(req)
         cls.dodam_req = f"/purchase/sites/IC/approval-requests/{req['request_no']}"
-        status, result = cls.dodam_staff("POST", f"{cls.dodam_req}/approve", {}, X_Emp_No="E2002")
+        status, result = cls.dodam_staff["E2002"]("POST", f"{cls.dodam_req}/approve", {})
         if status != 200:
             raise AssertionError(result)
 
@@ -123,8 +123,8 @@ class QuoteReceiptsTest(unittest.TestCase):
         })
         self.assertEqual(status, 201, req)
         request = f"/purchase/sites/IC/approval-requests/{req['request_no']}"
-        self.assertEqual(self.dodam_staff("POST", request + "/approve", {}, X_Emp_No="E2002")[0], 200)
-        self.assertEqual(self.dodam_staff("POST", request + "/close", {"reason": "접수 종료"}, X_Emp_No="E2002")[0], 200)
+        self.assertEqual(self.dodam_staff["E2002"]("POST", request + "/approve", {})[0], 200)
+        self.assertEqual(self.dodam_staff["E2002"]("POST", request + "/close", {"reason": "접수 종료"})[0], 200)
         st, rejected = self.dodam("POST", request + "/quotes", self.body("test-dodam-closed", {"vendor_code": "V100"}))
         self.assertEqual((st, rejected["error"]["code"]), (422, "REQUEST_CLOSED"))
         self.assertEqual(self.dodam("GET", "/purchase/sites/IC/integration-documents/quote/test-dodam-closed"), (200, rejected))

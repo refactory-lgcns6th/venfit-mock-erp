@@ -3,10 +3,12 @@
 고정값(테스트·Ven:Fit 계약): PR-1042(MAT-100101 10 + MAT-100102 20, V01·V02 단가), PR-1043·RFQ-20261207-001(V14·V16·V07 draft),
 V12 MAT-100142 6EA 98,000원 납기 2026-11-25 확정 발주, 계정(kim·park·choi·jung·…), 거래처 코드 V01~.
 """
+import hashlib
 import random
 from datetime import date, timedelta
 from pathlib import Path
 
+from kit.auth import hash_secret
 from vdf.purchase import policy
 
 HERE = Path(__file__).parent
@@ -44,7 +46,9 @@ MEMBERS = [  # (plant, login, dept, role, name)
     ("PT", "lim", "PRD", "requester", "임모듈"), ("PT", "noh", "PRD", "approver", "노모듈"),
     ("PT", "lee", "PUR", "buyer", "이평택"), ("PT", "seo", "PUR", "approver", "서승인"),
     ("AS", "M12345", "MNT", "requester", "김민준"), ("AS", "M12377", "MNT", "requester", "최서연"), ("AS", "M10021", "MNT", "approver", "이성민"),
-    ("AS", "P10007", "P100", "approver", "박지현"), ("AS", "P10031", "P100", "buyer", "박민수")]
+    ("AS", "P10007", "P100", "approver", "박지현"), ("AS", "P10031", "P100", "buyer", "박민수"),
+    ("IC", "admin_ic", "PUR", "admin", "인천 관리자"), ("PT", "admin_pt", "PUR", "admin", "평택 관리자"),
+    ("AS", "admin_as", "P100", "admin", "아산 관리자"), ("IC", "VENFIT_COMM", "PUR", "reader", "연동조회")]
 LEAD = {(m[0], m[2]): m[1] for m in MEMBERS if m[3] == "approver" and m[2] not in ("PUR", "P100")}
 SECOND = {"IC": "choi", "PT": "seo", "AS": "P10007"}
 BUYER = {"IC": ["park", "yoo"], "PT": ["lee"], "AS": ["P10031"]}
@@ -157,14 +161,27 @@ def price(item, vendor, on):
     raise KeyError((item, vendor))
 
 
+def demo_hash(login):
+    # 생성한 시연 SQL을 재현할 수 있도록 공개 시연 계정별 salt를 고정한다.
+    salt = hashlib.sha256(f"vdf-demo:{login}".encode()).digest()[:16]
+    return hash_secret("Comm!2026" if login == "VENFIT_COMM" else "Demo!2026", salt)
+
+
 def master_sql():
+    members = [("C01", *m) for m in MEMBERS] + [
+        ("C02", "IC", "han", "PUR", "buyer", "한소재"),
+        ("C02", "IC", "c02_request", "PUR", "requester", "소재 요청자"),
+        ("C02", "IC", "c02_approve", "PUR", "approver", "소재 승인자"),
+        ("C02", "IC", "c02_admin", "PUR", "admin", "소재 관리자"),
+    ]
     out = ["-- 가상 데이터. 실제 회사·거래처와 관계없음. C01 회사·본사·관리자·EA 단위는 bootstrap.sql 에 있다.",
            "-- 이 파일은 vdf/make_seed.py 로 만든 것이다. 직접 고치지 말고 생성기를 고쳐 다시 만든다. 품목은 OLED 패널 공장 설비 예비품·클린룸·공정 소모품·유틸리티 자재.",
            "INSERT INTO company VALUES ('C02','VDF소재','KRW');",
            insert("plant", ["company_id", "code", "name", "ship_to", "purchasing_dept"], [("C01", *p) for p in PLANTS] + [("C02", "IC", "인천", "VDF소재 인천 창고", "PUR")]),
            insert("department", ["company_id", "plant_code", "code", "name"], [("C01", *d) for d in DEPTS] + [("C02", "IC", "PUR", "구매팀")]),
-           insert("member", ["company_id", "plant_code", "login", "dept_code", "role", "name"],
-                  [("C01", p, l, d, r, n) for p, l, d, r, n in MEMBERS] + [("C02", "IC", "han", "PUR", "buyer", "한소재")]),
+           f"UPDATE member SET password_hash={q(demo_hash('admin'))} WHERE login='admin';",
+           insert("member", ["company_id", "plant_code", "login", "dept_code", "role", "name", "password_hash"],
+                  [(*m, demo_hash(m[2])) for m in members]),
            insert("uom", ["code", "label_ko"], UOMS),
            insert("supplier", ["company_id", "code", "name", "active"], [("C01", c, n, 0 if c in INACTIVE else 1) for c, n in SUPPLIERS]
                   + [("C02", "V01", "소재상사", 1)]),

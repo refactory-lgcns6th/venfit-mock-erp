@@ -4,7 +4,7 @@ Ven:Fit 이 하는 일은 외부 API(gateway)로, ERP 담당자가 하는 일은
 """
 import unittest
 
-from tests.support import Client, eventually, later, start, vdf_client
+from tests.support import StaffClients, eventually, later, start, vdf_client
 
 
 class VdfFlowTest(unittest.TestCase):
@@ -12,14 +12,14 @@ class VdfFlowTest(unittest.TestCase):
     def setUpClass(cls):
         env = start()
         cls.gateway = env["vdf"]
-        cls.web = Client(env["vdf_web"], {})
+        cls.web = StaffClients(env["vdf_web"])
 
     def vf(self, who, m, p, b=None): return vdf_client(self.gateway, who.rsplit("/", 1)[-1])(m, p, b)
-    def kim(self, m, p, b=None): return self.web(m, p, b, X_Erp_User="C01/IC/kim")
+    def kim(self, m, p, b=None): return self.web["kim"](m, p, b)
     def vf_park(self, *a): return self.vf("C01/IC/park", *a)
-    def park(self, m, p, b=None): return self.web(m, p, b, X_Erp_User="C01/IC/park")
-    def choi(self, m, p, b=None): return self.web(m, p, b, X_Erp_User="C01/IC/choi")
-    def jung(self, m, p, b=None): return self.web(m, p, b, X_Erp_User="C01/IC/jung")  # 설비팀 팀장(1차 승인)
+    def park(self, m, p, b=None): return self.web["park"](m, p, b)
+    def choi(self, m, p, b=None): return self.web["choi"](m, p, b)
+    def jung(self, m, p, b=None): return self.web["jung"](m, p, b)  # 설비팀 팀장(1차 승인)
 
     def lines(self):
         st, pr = self.park("GET", "/purchase/purchase-requests/PR-1042")
@@ -180,7 +180,7 @@ class VdfFlowTest(unittest.TestCase):
         st, m = self.park("POST", f"/mail/inbox/{unread['id']}/read", {})
         self.assertTrue(m["read_at"])
         self.assertEqual(self.park("POST", f"/mail/inbox/{unread['id']}/read", {})[1]["read_at"], m["read_at"], "처음 읽은 시각 유지")
-        self.assertEqual(self.web("GET", f"/mail/inbox/{unread['id']}", X_Erp_User="C01/PT/lee")[0], 404, "다른 사업장 메일은 안 보인다")
+        self.assertEqual(self.web["lee"]("GET", f"/mail/inbox/{unread['id']}")[0], 404, "다른 사업장 메일은 안 보인다")
         st, sent = self.park("GET", "/mail/documents")
         self.assertEqual(st, 200, sent)
         original = next(m for m in sent if m["id"] == quote["reply_to"])

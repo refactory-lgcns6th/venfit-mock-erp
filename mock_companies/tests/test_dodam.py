@@ -4,7 +4,7 @@ Ven:Fit 이 하는 일은 외부 API(gateway)로, ERP 담당자가 하는 일은
 """
 import unittest
 
-from tests.support import Client, eventually, start, dodam_client
+from tests.support import StaffClients, dodam_client, eventually, start
 
 REQ = "QP20261201001"
 
@@ -14,10 +14,10 @@ class DodamFlowTest(unittest.TestCase):
     def setUpClass(cls):
         env = start()
         cls.gateway = env["dodam"]
-        cls.web = Client(env["dodam_web"], {})
+        cls.web = StaffClients(env["dodam_web"])
 
     def as_(self, emp, m, p, b=None):
-        return self.web(m, p, b, X_Emp_No=emp)
+        return self.web[emp](m, p, b)
 
     def vf(self, emp, m, p, b=None):
         return dodam_client(self.gateway, emp)(m, p, b)
@@ -99,7 +99,7 @@ class DodamFlowTest(unittest.TestCase):
         self.assertEqual(st, 409, f"과입고: {err}")
 
         # 잔량 세 가지: 미발주 4, 미도착 2, 재고 반영 3
-        st, r = self.buyer("GET", f"/purchase/sites/IC/approval-requests/{REQ}")
+        st, r = self.as_("E2002", "GET", f"/purchase/sites/IC/approval-requests/{REQ}")
         self.assertEqual(r["lines"][0]["remaining"], 4)
         st, s = self.as_("E3001", "GET", f"/receiving/sites/IC/orders/{no}/lines/1/status")
         self.assertEqual((s["not_arrived"], s["posted"], s["rejected"], s["inspection_required"]), (2, 3, 1, True))
@@ -149,12 +149,12 @@ class DodamFlowTest(unittest.TestCase):
         """배열·객체 자리가 틀린 입력은 500이 아니라 400(#79 D1·D2·D3·D15 청구품의, D12 발주). 비었거나 거짓값인 lines 도 400(청구품의·발주·견적요청서)."""
         path, line = "/purchase/sites/IC/approval-requests", {"item_code": "CL-50", "qty": 1}
         empty = ({"lines": []}, {"lines": {}}, {"lines": False}, {"lines": 0})
-        before = len(self.buyer("GET", path)[1])
+        before = len(self.as_("E1001", "GET", path)[1])
         for bad in ({"lines": ["x"]}, {"lines": {"item_code": "CL-50", "qty": 1}}, {"reason": ["x"]}, {"attachments": ["x"]},
                     {"attachments": [{"filename": ["a"], "mime_type": "text/plain", "content_base64": ""}]}, {"lines": [{**line, "note": ["x"]}]}, *empty):
             st, err = self.vf("E1001", "POST", path, {"reason": "형식 검사", "lines": [line], **bad})
             self.assertEqual(st, 400, (bad, err))
-        self.assertEqual(len(self.buyer("GET", path)[1]), before, "빈 헤더 품의를 만들지 않는다")
+        self.assertEqual(len(self.as_("E1001", "GET", path)[1]), before, "빈 헤더 품의를 만들지 않는다")
         st, r = self.vf("E1001", "POST", path, {"reason": "발주 형식 검사", "submit": True, "lines": [{"item_code": "SV-50", "qty": 2}]})
         self.assertEqual(self.as_("E2002", "POST", f"{path}/{r['request_no']}/approve", {})[0], 200)
         src = {"source_request": r["request_no"], "source_line": 1, "qty": 1}
