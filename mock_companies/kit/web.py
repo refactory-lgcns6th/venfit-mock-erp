@@ -45,6 +45,15 @@ class Request:
     def header(self, name: str) -> str | None:
         return self.headers.get(name)
 
+    @property
+    def form(self) -> dict:
+        if (self.header("Content-Type") or "").split(";")[0].strip().lower() != "application/x-www-form-urlencoded":
+            raise HttpError(400, "폼 본문이 필요합니다.")
+        fields = urllib.parse.parse_qs(self._body.decode(), keep_blank_values=True)
+        if any(len(values) != 1 for values in fields.values()):
+            raise HttpError(400, "중복된 폼 항목입니다.")
+        return {key: values[0] for key, values in fields.items()}
+
 
 class App:
     def __init__(self, name: str, *, extra_methods: bool = False):
@@ -110,7 +119,9 @@ def make_handler(app: App):
             body = self.rfile.read(length) if length else b""
             status, payload, *reply_headers = app.dispatch(self.command, self.path, self.headers, body)
             if isinstance(payload, (bytes, bytearray)):
-                data, ctype = bytes(payload), "text/html; charset=utf-8"  # 바이트 응답은 직원용 화면(index.html)뿐이다
+                data, ctype = bytes(payload), "text/html; charset=utf-8"
+            elif isinstance(payload, str):
+                data, ctype = payload.encode(), "text/plain; charset=utf-8"
             else:
                 data, ctype = json.dumps(payload, ensure_ascii=False).encode(), "application/json; charset=utf-8"
             self.send_response(status)
@@ -130,6 +141,11 @@ def make_handler(app: App):
         def log_message(self, fmt, *args):
             if os.environ.get("MOCK_ERP_LOG") == "1":
                 sys.stderr.write(f"[{app.name}] {fmt % args}\n")
+
+        def log_request(self, code="-", size="-"):
+            # 쿼리에는 OAPI 세션 자격이 들어갈 수 있다.
+            self.log_message('"%s %s %s" %s %s', self.command, self.path.partition("?")[0],
+                             self.request_version, code, size)
     return Handler
 
 

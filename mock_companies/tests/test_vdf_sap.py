@@ -9,7 +9,7 @@ from threading import Barrier, local
 from urllib.parse import urlencode
 from unittest.mock import patch
 
-from tests.support import Client, later, start
+from tests.support import Client, later, start, vdf_client
 
 ODATA = "/sap/opu/odata/sap"
 PR = ODATA + "/API_PURCHASEREQ_PROCESS_SRV"
@@ -44,13 +44,12 @@ class SapPurchaseTest(unittest.TestCase):
     def setUpClass(cls):
         env = start()
         cls.url = env["vdf"].removesuffix("/api")
-        cls.headers = {"X-Api-Key": "vdf-demo-key", "X-Erp-User": "C01/IC/park"}
-        cls.api = Client(cls.url, cls.headers)
+        cls.api = vdf_client(cls.url, "park")
         cls.staff = Client(env["vdf_web"], {})
         cls.db_path = env["data"] / "vdf.purchase.sqlite3"
 
     def post_with_etag(self, path, body=None, match=None, method="POST"):
-        headers = {"Content-Type": "application/json", **self.headers}
+        headers = {"Content-Type": "application/json", **self.api.headers, **{key.replace("_", "-"): value for key, value in self.api.csrf_headers(path).items()}}
         if match:
             headers["If-Match"] = match
         req = urllib.request.Request(self.url + path, None if body is None else json.dumps(body).encode(),
@@ -59,7 +58,7 @@ class SapPurchaseTest(unittest.TestCase):
             return response.status, json.load(response), response.headers["ETag"]
 
     def create_pr(self, ref):
-        status, body = self.api("POST", PR_HEADER, pr_body(ref), X_Erp_User="C01/IC/kim")
+        status, body = vdf_client(self.url, "kim")("POST", PR_HEADER, pr_body(ref))
         self.assertEqual(status, 201, body)
         pr = body["d"]["PurchaseRequisition"]
         for step, user in (("review", "jung"), ("approve", "choi")):
@@ -167,9 +166,8 @@ class SapPurchaseTest(unittest.TestCase):
         self.assertEqual(self.receipt("sap-atomic")["Items"], [])
         self.assertEqual(self.api("GET", filtered(QTN + "/A_SupplierQuotation", RequestForQuotation=rfq))[1]["d"]["results"], [])
         self.assertEqual(self.api("GET", filtered(MOCK + "/A_SupplierQuotationHistory", ExternalReference="sap-atomic"))[0], 404)
-        self.assertEqual(self.api("GET", filtered(MOCK + "/A_IntegrationDocument", ExternalReference="sap-atomic"),
-                                  X_Erp_User="C01/PT/lee")[0], 404)
-        self.assertEqual(self.api("POST", QUOTE, quote, X_Erp_User="C01/IC/kim")[0], 403)
+        self.assertEqual(vdf_client(self.url, "lee")("GET", filtered(MOCK + "/A_IntegrationDocument", ExternalReference="sap-atomic"))[0], 404)
+        self.assertEqual(vdf_client(self.url, "kim")("POST", QUOTE, quote)[0], 403)
 
     def test_concurrent_replay(self):
         pr = self.create_pr("sap-concurrent-pr")
@@ -320,7 +318,7 @@ class SapPurchaseTest(unittest.TestCase):
 
     def test_pr_keys_filters_scope_and_bad_input(self):
         body = pr_body("sap-pr-test")
-        status, result = self.api("POST", PR_HEADER, body, X_Erp_User="C01/IC/kim")
+        status, result = vdf_client(self.url, "kim")("POST", PR_HEADER, body)
         self.assertEqual(status, 201)
         pr = result["d"]["PurchaseRequisition"]
         st, error = self.api("POST", PR_HEADER, body)
@@ -341,8 +339,7 @@ class SapPurchaseTest(unittest.TestCase):
                           {**body, "attachments": ["x"]}):
             self.assertEqual(self.api("POST", PR_HEADER, malformed)[0], 400)
         self.assertEqual(self.api("GET", PR_HEADER + "?$filter=Plant+eq+%27IC%27")[0], 400)
-        self.assertEqual(self.api("GET", PR_HEADER + f"('{pr}')", X_Erp_User="C01/PT/lee")[0], 404)
-        self.assertEqual(self.api("GET", PR_HEADER, X_Erp_User="C01/IC/no-user")[0], 401)
+        self.assertEqual(vdf_client(self.url, "lee")("GET", PR_HEADER + f"('{pr}')")[0], 404)
 
     def test_purchase_history_and_master_arrangements(self):
         st, output = self.api("GET", filtered(MOCK + "/A_PurchaseOrderHistory", Material="MAT-100142"))
@@ -350,7 +347,7 @@ class SapPurchaseTest(unittest.TestCase):
         self.assertIn(("V12", "6", "98000", odata_date("2026-11-25")),
                       [(row["Supplier"], row["OrderQuantity"], row["NetPriceAmount"], row["AgreedDeliveryDate"])
                        for row in output["d"]["results"]])
-        st, output = self.api("GET", MOCK + "/A_PurchaseOrderHistory", X_Erp_User="C01/AS/P10031")
+        st, output = vdf_client(self.url, "P10031")("GET", MOCK + "/A_PurchaseOrderHistory")
         ic = self.api("GET", MOCK + "/A_PurchaseOrderHistory")[1]["d"]["results"]
         receipts = [row["GoodsReceipts"] for row in ic + output["d"]["results"]]
         self.assertTrue(any(any(rec["IsReversal"] and rec["GoodsMovementType"] == "102" for rec in group) for group in receipts))

@@ -147,7 +147,7 @@ mock_companies/
 ├─ run.py              실행기 (전체 / 회사별 / 서비스 하나)
 ├─ kit/web.py          두 회사가 함께 쓰는 작은 HTTP·SQLite 도구 (표준 라이브러리)
 ├─ vdf/              VDF디스플레이
-│  ├─ gateway/         Ven:Fit 외부 API. X-Api-Key 검사, 대응표 경로만 /api/{master|purchase|mail}/... 로 넘김
+│  ├─ gateway/         Ven:Fit 외부 API. 직원 OAuth와 통신 사용자 Basic, OData·메일 허용 경로
 │  ├─ web/             직원용 진입점. 모든 업무 경로를 내부 서비스로 넘김
 │  ├─ master/          조직·사용자·거래처·품목·단가·예시 재고 + 기준정보 관리(/admin)
 │  ├─ purchase/        구매요청 → 공급사별 RFQ → 회신 견적 → 추천 견적 수신 → 발주 전환
@@ -191,7 +191,7 @@ mock_companies/
 
 ## VDF디스플레이 (B형)
 
-헤더 두 개가 필요합니다: `X-Api-Key: vdf-demo-key`, `X-Erp-User: 회사/사업장/로그인`.
+직원용 화면은 ERP 계정으로 로그인합니다. Ven:Fit은 직원별 SAP형 OAuth 2.0 자격을 사용합니다. 발급과 CSRF 절차는 [연동 인증](docs/venfit-integration.md#연동-인증)을 참고하세요.
 
 | 계정 | 역할 | 용도 |
 | --- | --- | --- |
@@ -234,12 +234,12 @@ mock_companies/
 cmd에서 확인하는 예:
 
 ```bat
-curl -s -H "X-Api-Key: vdf-demo-key" -H "X-Erp-User: C01/IC/park" http://127.0.0.1:8101/api/purchase/purchase-requests/PR-1042
+curl -s -u VENFIT_COMM:Comm!2026 "http://127.0.0.1:8101/sap/opu/odata/sap/API_PRODUCT_SRV/A_Product"
 ```
 
 ## 도담푸드 (K-ERP형)
 
-헤더 두 개가 필요합니다: `Authorization: Bearer dodam-demo-token`, `X-Emp-No: 사번`. 사업장은 경로에 들어갑니다(`/sites/IC/...`). 권한은 사번 × 사업장 × 메뉴 × 행위로 판단합니다.
+직원용 화면은 ERP 계정으로 로그인합니다. Ven:Fit은 직원별 API 인증키로 OAPI 세션을 발급합니다. 사업장은 경로에 포함되며 권한은 사번 × 사업장 × 메뉴 × 행위로 판단합니다.
 
 | 사번 | 인천(IC) 권한 |
 | --- | --- |
@@ -268,7 +268,7 @@ curl -s -H "X-Api-Key: vdf-demo-key" -H "X-Erp-User: C01/IC/park" http://127.0.0
 | 기준정보·발주 이력 | `GET /master/sites/IC/items` (포장단위 `pack_uom_code`·입수량 `pack_qty_milli`), `/vendors` (사용여부 `use_yn` Y/N), `/prices?item=&on=`, `/me`, `GET /purchase/sites/IC/purchase-history` (입고 반영 `received`·`last_received_at`) |
 
 ```bat
-curl -s -H "Authorization: Bearer dodam-demo-token" -H "X-Emp-No: E2001" http://127.0.0.1:8201/erp/purchase/sites/IC/approval-requests/QP20261201001
+curl -s "http://127.0.0.1:8201/erp/purchase/sites/IC/approval-requests/QP20261201001?SESSION_ID=발급받은_세션_ID"
 ```
 
 K-ERP 참고 DDL이 막지 못하던 규칙을 앱에서 강제합니다: 과입고 금지, 입고의뢰 필수 설정, 검사 필수 설정에서 검사 전 재고 반영 금지, 재고 중복 반영 금지, 단가 버전의 품목·거래처·유효기간 일치, 직전단가의 품목·거래처 일치, 종결된 문서의 후속 입력 금지, 입고가 있는 발주의 취소 금지(종결로 끝냄), 재고 반영 뒤 검사 금지. 공백 종결 사유도 거절합니다.
@@ -278,6 +278,6 @@ K-ERP 참고 DDL이 막지 못하던 규칙을 앱에서 강제합니다: 과입
 - **VDF:** 메일·첨부는 메일 서비스, `code_detail`(구매요청 상태 코드)은 구매 서비스로 옮겼습니다. 사람 이름 칸(`member.name`)과 견적 수신 시각, 발주 확정자 칸, 발주 확정 일시 칸(`purchase_order.confirmed_at`)을 더했습니다.
 - **VDF·도담 공통 (2026-12-07):** 가상 고객사 구매요청서 양식과 RFQ 작성 정책을 따르려고 구매요청 칸(문서유형, 제목, 부서, 구매 담당 조직, 비고, 품목별 납기·설비·비고, 미등록 자재)과 `attachment`, 견적요청서(`rfq`, `rfq_line`, `rfq_attr`), 응답 유형별 항목 테이블을 더했습니다. VDF는 공급사별 `purchase_order`를 발송 건으로 그대로 쓰고 `rfq_id`로 견적요청서에 잇습니다. 도담은 `rfq_vendor`(발송 처리), `rfq_response`(회차)와 결재이력 `approval_request_event`를 더했습니다.
 - **도담:** K-ERP 참고 모델에는 견적 테이블이 없어서, 벤핏의 15번 단계(추천 견적 전송)가 들어갈 자리로 `quote_inbox`(+`quote_inbox_line`)를 더했습니다. 접수만 하고 발주는 만들지 않습니다. 사번 이름을 보여 주려고 `employee`도 더했습니다. 이 둘은 벤핏 쪽과 합의가 필요한 **임시 설계**입니다.
-- 실제 SMTP 발송, 운영 인증(SSO), 운영 배포는 범위 밖입니다. API 키·토큰은 시연용 고정값이며 환경변수(`VDF_API_KEY`, `DODAM_API_TOKEN`)로 바꿀 수 있습니다.
+- 실제 SMTP 발송, 운영 인증(SSO), 운영 배포는 범위 밖입니다.
 
 벤핏 팀이 연결할 때 볼 대응표는 [docs/venfit-integration.md](docs/venfit-integration.md)에 있습니다.

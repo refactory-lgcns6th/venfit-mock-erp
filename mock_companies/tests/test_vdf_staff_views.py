@@ -5,7 +5,7 @@ from contextlib import closing
 from datetime import date
 from unittest.mock import patch
 
-from tests.support import Client, later, start
+from tests.support import Client, later, start, vdf_client
 from tests.test_vdf_sap import AWARD, MOCK, PR_HEADER, QUOTE, filtered, pr_body
 
 RECEIPTS = "/purchase/integration-documents"
@@ -15,14 +15,14 @@ class StaffViewTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         env = start()
-        cls.api = Client(env["vdf"].removesuffix("/api"), {"X-Api-Key": "vdf-demo-key", "X-Erp-User": "C01/IC/park"})
+        cls.api = vdf_client(env["vdf"].removesuffix("/api"), "park")
         cls.park = Client(env["vdf_web"], {"X-Erp-User": "C01/IC/park"})
         cls.lee = Client(env["vdf_web"], {"X-Erp-User": "C01/PT/lee"})
         cls.kim = Client(env["vdf_web"], {"X-Erp-User": "C01/IC/kim"})
         cls.db_path = env["data"] / "vdf.purchase.sqlite3"
 
     def create_pr(self, ref):
-        status, body = self.api("POST", PR_HEADER, pr_body(ref), X_Erp_User="C01/IC/kim")
+        status, body = vdf_client(self.api.base, "kim")("POST", PR_HEADER, pr_body(ref))
         self.assertEqual(status, 201, body)
         pr = body["d"]["PurchaseRequisition"]
         for step, user in (("review", "jung"), ("approve", "choi")):

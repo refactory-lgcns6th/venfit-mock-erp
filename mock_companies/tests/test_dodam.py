@@ -4,7 +4,7 @@ Ven:Fit 이 하는 일은 외부 API(gateway)로, ERP 담당자가 하는 일은
 """
 import unittest
 
-from tests.support import Client, eventually, start
+from tests.support import Client, eventually, start, dodam_client
 
 REQ = "QP20261201001"
 
@@ -13,14 +13,14 @@ class DodamFlowTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         env = start()
-        cls.api = Client(env["dodam"], {"Authorization": "Bearer dodam-demo-token"})
+        cls.gateway = env["dodam"]
         cls.web = Client(env["dodam_web"], {})
 
     def as_(self, emp, m, p, b=None):
         return self.web(m, p, b, X_Emp_No=emp)
 
     def vf(self, emp, m, p, b=None):
-        return self.api(m, p, b, X_Emp_No=emp)
+        return dodam_client(self.gateway, emp)(m, p, b)
 
     def buyer(self, *a): return self.as_("E2001", *a)
     def vf_buyer(self, *a): return self.vf("E2001", *a)
@@ -29,7 +29,6 @@ class DodamFlowTest(unittest.TestCase):
         self.assertEqual(self.vf("E2001", "GET", f"/purchase/sites/IC/approval-requests/{REQ}")[0], 200)
         self.assertEqual(self.vf("E9001", "GET", f"/purchase/sites/IC/approval-requests/{REQ}")[0], 403, "안성 사번은 인천 품의를 못 봄")
         self.assertEqual(self.as_("E1001", "POST", "/purchase/sites/IC/purchase-orders", {"vendor_code": "V100", "lines": []})[0], 403, "생산팀은 발주 권한 없음")
-        self.assertEqual(self.api("GET", f"/purchase/sites/IC/approval-requests/{REQ}", X_Emp_No="E2001", Authorization="Bearer x")[0], 401)
         st, me = self.vf("E3001", "GET", "/master/sites/IC/me")
         self.assertIn({"menu": "RCV", "action": "post"}, me["permissions"])
         for m, p in (("POST", "/purchase/sites/IC/purchase-orders"), ("POST", f"/purchase/sites/IC/approval-requests/{REQ}/approve"),

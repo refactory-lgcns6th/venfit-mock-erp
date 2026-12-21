@@ -13,7 +13,6 @@ class VdfRfqTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         env = start()
-        cls.api = Client(env["vdf"], {"X-Api-Key": "vdf-demo-key"})  # Ven:Fit 외부 API
         cls.web = Client(env["vdf_web"], {})
 
     def as_(self, login, m, p, b=None, plant="AS"): return self.web(m, p, b, X_Erp_User=f"C01/{plant}/{login}")

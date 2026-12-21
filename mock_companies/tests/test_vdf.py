@@ -4,18 +4,17 @@ Ven:Fit 이 하는 일은 외부 API(gateway)로, ERP 담당자가 하는 일은
 """
 import unittest
 
-from tests.support import Client, eventually, later, start
+from tests.support import Client, eventually, later, start, vdf_client
 
 
 class VdfFlowTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         env = start()
-        cls.raw = Client(env["vdf"], {"X-Api-Key": "vdf-demo-key"})
-        cls.sap = Client(env["vdf"].removesuffix("/api"), {"X-Api-Key": "vdf-demo-key"})
+        cls.gateway = env["vdf"]
         cls.web = Client(env["vdf_web"], {})
 
-    def vf(self, who, m, p, b=None): return self.raw(m, p, b, X_Erp_User=who)
+    def vf(self, who, m, p, b=None): return vdf_client(self.gateway, who.rsplit("/", 1)[-1])(m, p, b)
     def kim(self, m, p, b=None): return self.web(m, p, b, X_Erp_User="C01/IC/kim")
     def vf_park(self, *a): return self.vf("C01/IC/park", *a)
     def park(self, m, p, b=None): return self.web(m, p, b, X_Erp_User="C01/IC/park")
@@ -37,10 +36,8 @@ class VdfFlowTest(unittest.TestCase):
 
     def test_2_scope(self):
         for who in ("C01/PT/lee", "C02/IC/han"):
-            st, _ = self.sap("GET", "/sap/opu/odata/sap/API_PURCHASEREQ_PROCESS_SRV/A_PurchaseRequisitionHeader('0000001042')", X_Erp_User=who)
+            st, _ = vdf_client(self.gateway.removesuffix("/api"), who.rsplit("/", 1)[-1])("GET", "/sap/opu/odata/sap/API_PURCHASEREQ_PROCESS_SRV/A_PurchaseRequisitionHeader('0000001042')")
             self.assertEqual(st, 404, who)
-        st, _ = self.raw("GET", "/purchase/purchase-requests/PR-1042", X_Erp_User="C01/IC/park", X_Api_Key="wrong")
-        self.assertEqual(st, 401)
         st, _ = self.vf_park("GET", "/master/internal/members/C01/IC/park")
         self.assertEqual(st, 404, "내부 API는 게이트웨이 밖으로 안 나간다")
         for m, p in (("POST", "/purchase/purchase-requests/PR-1042/review"), ("POST", "/purchase/purchase-orders/1/award"),

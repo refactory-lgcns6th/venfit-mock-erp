@@ -8,7 +8,7 @@ import unittest
 import urllib.request
 from pathlib import Path
 
-from tests.support import ROOT, Client, later, start
+from tests.support import ROOT, Client, later, start, dodam_client, vdf_client
 from kit.web import Store
 
 
@@ -55,7 +55,7 @@ class VdfMasterTest(unittest.TestCase):
     def setUpClass(cls):
         env = start()
         cls.web = Client(env["vdf_web"], {})
-        cls.api = Client(env["vdf"], {"X-Api-Key": "vdf-demo-key"})
+        cls.api = vdf_client(env["vdf"], "park")
 
     def admin(self, entity, body):
         return self.web("PUT", f"/master/admin/{entity}", body, X_Erp_User="C01/HQ/admin")
@@ -90,7 +90,7 @@ class VdfMasterTest(unittest.TestCase):
         self.assertEqual(self.web("PUT", "/master/admin/items", {"code": "X"}, X_Erp_User="C01/IC/park")[0], 403, "관리자만")
         self.assertIn("jung", [a["login"] for a in self.web("GET", "/master/accounts")[1]])
         for m, p in (("PUT", "/master/admin/items"), ("GET", "/master/admin/items"), ("GET", "/master/accounts")):
-            self.assertEqual(self.api(m, p, {} if m == "PUT" else None, X_Erp_User="C01/HQ/admin")[0], 404, f"게이트웨이 밖: {m} {p}")
+            self.assertEqual(self.api(m, p, {} if m == "PUT" else None)[0], 404, f"게이트웨이 밖: {m} {p}")
 
         # 외부 SAP형 등록에서 새 사람·품목을 사용한다.
         from tests.test_vdf_sap import ODATA, PR_HEADER, pr_body, filtered
@@ -118,7 +118,7 @@ class DodamMasterTest(unittest.TestCase):
     def setUpClass(cls):
         env = start()
         cls.web = Client(env["dodam_web"], {})
-        cls.api = Client(env["dodam"], {"Authorization": "Bearer dodam-demo-token"})
+        cls.gateway = env["dodam"]
 
     def admin(self, m, entity, body=None, q=""):
         return self.web(m, f"/master/sites/HQ/admin/{entity}{q}", body, X_Emp_No="E0001")
@@ -145,11 +145,10 @@ class DodamMasterTest(unittest.TestCase):
         self.assertEqual(self.web("GET", "/master/sites/IC/admin/items", X_Emp_No="E2001")[0], 403, "MST/manage 권한이 있어야 한다")
         self.assertIn("GH", next(e for e in self.web("GET", "/master/accounts")[1]["employees"] if e["employee_id"] == "E5001")["sites"])
         for m, p in (("PUT", "/master/sites/HQ/admin/items"), ("GET", "/master/accounts")):
-            self.assertEqual(self.api(m, p, {} if m == "PUT" else None, X_Emp_No="E0001")[0], 404, f"게이트웨이 밖: {m} {p}")
+            self.assertEqual(dodam_client(self.gateway, "E0001")(m, p, {} if m == "PUT" else None)[0], 404, f"게이트웨이 밖: {m} {p}")
 
         # 새 사업장·사번·품목·단가로 청구품의 → 승인 → 발주
-        st, r = self.api("POST", "/purchase/sites/GH/approval-requests", {"reason": "포장재", "need_by": "2026-12-28", "lines": [{"item_code": "PK-10", "qty": 30}], "submit": True},
-                         X_Emp_No="E5001")
+        st, r = dodam_client(self.gateway, "E5001")("POST", "/purchase/sites/GH/approval-requests", {"reason": "포장재", "need_by": "2026-12-28", "lines": [{"item_code": "PK-10", "qty": 30}], "submit": True})
         self.assertEqual(st, 201, r)
         no = r["request_no"]
         self.assertEqual(self.web("POST", f"/purchase/sites/GH/approval-requests/{no}/approve", {}, X_Emp_No="E5002")[0], 200)
@@ -165,7 +164,7 @@ class DodamMasterTest(unittest.TestCase):
 
         # 권한 회수
         self.assertEqual(self.admin("DELETE", "permissions", q="?site_code=GH&employee_id=E5001&menu_code=PUR_REQ&action_code=create")[0], 200)
-        self.assertEqual(self.api("POST", "/purchase/sites/GH/approval-requests", {"reason": "x", "lines": [{"item_code": "PK-10", "qty": 1}]}, X_Emp_No="E5001")[0], 403)
+        self.assertEqual(dodam_client(self.gateway, "E5001")("POST", "/purchase/sites/GH/approval-requests", {"reason": "x", "lines": [{"item_code": "PK-10", "qty": 1}]})[0], 403)
 
 
 if __name__ == "__main__":

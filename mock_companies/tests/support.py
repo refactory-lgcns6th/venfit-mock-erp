@@ -3,6 +3,9 @@
 모듈이 import 될 때 서비스 주소를 읽으므로, 환경변수를 먼저 정한 뒤 import 한다.
 """
 import json
+from base64 import b64encode
+from functools import lru_cache
+from urllib.parse import parse_qs, urlencode, urlsplit
 import os
 import socket
 import sys
@@ -81,3 +84,124 @@ class Client:
                 return r.status, json.loads(r.read() or b"{}")
         except urllib.error.HTTPError as e:
             return e.code, json.loads(e.read() or b"{}")
+
+
+OAUTH = "/sap/bc/sec/oauth2"
+REDIRECT = "http://127.0.0.1:3000/erp/vdf/callback"
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def raw_http(base, method, path, form=None, headers=None):
+    headers = dict(headers or {})
+    if form is not None:
+        headers["Content-Type"] = "application/x-www-form-urlencoded"
+    req = urllib.request.Request(base + path, None if form is None else urlencode(form).encode(),
+                                 headers, method=method)
+    try:
+        response = urllib.request.build_opener(NoRedirect()).open(req, timeout=10)
+    except urllib.error.HTTPError as exc:
+        response = exc
+    with response:
+        return response.code, response.read(), response.headers
+
+
+def basic_headers(login, password):
+    return {"Authorization": "Basic " + b64encode(f"{login}:{password}".encode()).decode()}
+
+
+def vdf_comm_headers():
+    return basic_headers("VENFIT_COMM", "Comm!2026")
+
+
+def authorize_vdf(base, login, scope, password="Demo!2026", decision="allow"):
+    root = base.removesuffix("/api")
+    params = {"response_type": "code", "client_id": "VENFIT", "redirect_uri": REDIRECT,
+              "scope": scope, "state": "consent-test"}
+    status, _, _ = raw_http(root, "GET", OAUTH + "/authorize?" + urlencode(params))
+    assert status == 200, (status, params)
+    return raw_http(root, "POST", OAUTH + "/authorize",
+                    {**params, "decision": decision, "login": login, "password": password})
+
+
+def exchange_vdf(base, form):
+    status, data, _ = raw_http(base.removesuffix("/api"), "POST", OAUTH + "/token", form,
+                               basic_headers("VENFIT", "venfit-demo-secret"))
+    return status, json.loads(data)
+
+
+def vdf_tokens(base, login, scope):
+    status, data, headers = authorize_vdf(base, login, scope)
+    assert status == 302, (status, data)
+    query = parse_qs(urlsplit(headers["Location"]).query)
+    assert query["state"] == ["consent-test"], query
+    status, tokens = exchange_vdf(base, {"grant_type": "authorization_code", "code": query["code"][0],
+                                         "redirect_uri": REDIRECT})
+    assert status == 200, (status, tokens)
+    return tokens
+
+
+class VdfClient(Client):
+    def csrf_headers(self, path):
+        base = self.base.removesuffix("/api")
+        route = self.base.removeprefix(base) + path
+        if route.startswith("/api/mail/"):
+            root = "/api/mail"
+        elif route.startswith("/sap/opu/odata/sap/"):
+            root = "/".join(route.split("/")[:6])
+        else:
+            return {}
+        status, _, headers = raw_http(base, "GET", root, headers={**self.headers, "X-CSRF-Token": "Fetch"})
+        return {"X_CSRF_Token": headers["X-CSRF-Token"]} if status == 200 else {}
+
+    def __call__(self, method, path, body=None, **headers):
+        if method == "POST":
+            headers = {**self.csrf_headers(path), **headers}
+        return super().__call__(method, path, body, **headers)
+
+
+@lru_cache
+def vdf_client(base, login):
+    from vdf.gateway.app import SCOPES
+    tokens = vdf_tokens(base, login, " ".join(sorted(SCOPES)))
+    return VdfClient(base, {"Authorization": "Bearer " + tokens["access_token"]})
+
+
+def dodam_api_key(emp):
+    status, key = Client(os.environ["DODAM_MASTER_URL"], {})("POST", f"/internal/auth/api-key/{emp}")
+    assert status == 200, (status, key)
+    return key["api_cert_key"]
+
+
+def dodam_login(base, emp, key):
+    api = Client(base.removesuffix("/erp"), {})
+    status, zone = api("POST", "/OAPI/V2/Zone", {"COM_CODE": "D01"})
+    assert status == 200, (status, zone)
+    data = zone["Data"]
+    return api("POST", "/OAPI/V2/OAPILogin",
+               {"COM_CODE": data["COM_CODE"], "USER_ID": emp, "API_CERT_KEY": key,
+                "LAN_TYPE": "ko-KR", "ZONE": data["ZONE"]})
+
+
+class DodamClient(Client):
+    def __init__(self, base, session_id):
+        super().__init__(base, {})
+        self.session_id = session_id
+
+    def __call__(self, method, path, body=None, **headers):
+        joiner = "&" if "?" in path else "?"
+        return super().__call__(method, path + joiner + urlencode({"SESSION_ID": self.session_id}), body, **headers)
+
+
+def dodam_session(base, emp, key):
+    status, login = dodam_login(base, emp, key)
+    assert status == 200, (status, login)
+    return DodamClient(base, login["Data"]["Datas"]["SESSION_ID"])
+
+
+@lru_cache
+def dodam_client(base, emp):
+    return dodam_session(base, emp, dodam_api_key(emp))

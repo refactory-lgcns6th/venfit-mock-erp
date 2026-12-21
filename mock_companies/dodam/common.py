@@ -13,7 +13,6 @@ URLS = {
     "purchase": os.environ.get("DODAM_PURCHASE_URL", "http://127.0.0.1:8212"),
     "receiving": os.environ.get("DODAM_RECEIVING_URL", "http://127.0.0.1:8213"),
 }
-TOKEN = os.environ.get("DODAM_API_TOKEN", "dodam-demo-token")
 SEED_ENV = "DODAM_SEED"
 
 # 메뉴 코드 (RFQ: 견적요청서·공급사 응답, 2026-12-07 추가 / PRC_FIX: 단가확정, 2026-12-20 추가)
