@@ -124,7 +124,7 @@ VDF `offers[]` 한 건은 회신 견적 등록과 같은 이름을 쓰고, 공�
 | --- | --- | --- |
 | §3.4 품목 포장 정보 | `pack_uom_code`(단위 코드), `pack_qty_milli`(1 포장에 든 기본 단위 수, 1/1000). 둘 다 `null`이면 낱개. 예: `MAT-100102` 1 BOX = 10 EA | 같은 이름. 예: `FG-50` 1 BX = 50 EA |
 | §3.4 거래처 거래 가능 상태 | `active` (있던 필드) | `use_yn` `Y`/`N`. 거래를 멈춘 거래처도 목록에 남습니다(시연 `V470`). 발주를 막지는 않으니 후보에서 거르는 것은 Ven:Fit 몫 |
-| §3.4 거래 실적의 납기 | `delivery_on`(약속 납기). 입고 서비스가 없어서 실제 입고일은 없습니다. 시연 데이터에 석 달 치 확정 발주 46건이 있습니다(예: `MAT-100142` V12 6EA, 납기 2026-11-25) | `received`(입고 반영 수량), `last_received_at`(마지막 입고 반영일, 아직 없으면 `null`) |
+| §3.4 거래 실적의 납기 | `delivery_on`(약속 납기). 입고 서비스가 없어서 실제 입고일은 없습니다. 시연 데이터에 여섯 달 치 확정 발주 63건이 있습니다(예: `MAT-100142` V12 6EA, 납기 2026-11-25) | `received`(입고 반영 수량), `last_received_at`(마지막 입고 반영일, 아직 없으면 `null`) |
 | FR-15·상태 8 ERP 접수번호 | `receipt_no` `QH-YYYYMMDD-NNN` (회사 안에서 하나) | `receipt_no` `QI` + 날짜 + 순번 (품의번호처럼 사업장마다) |
 | E.6 기존 참조값으로 먼저 조회 | `GET /purchase/purchase-requests?external_id=` | `GET /purchase/sites/IC/approval-requests?interface_key=` |
 
