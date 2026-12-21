@@ -140,8 +140,8 @@ class DodamFlowTest(unittest.TestCase):
         self.assertEqual((st, pack["FG-50"], pack["SV-50"]), (200, ("BX", 50000), (None, None)), "입수량 50, 포장 정보 없으면 낱개")
         use = {v["vendor_code"]: v["use_yn"] for v in self.vf_buyer("GET", "/master/sites/IC/vendors")[1]}
         self.assertEqual((use["V100"], use["V470"]), ("Y", "N"), "거래를 멈춘 거래처도 목록에 남고 사용여부로 구분")
-        rows = lambda item: [(h["order_no"], h["ordered"], h["received"], h["last_received_at"])
-                             for h in self.vf_buyer("GET", f"/purchase/sites/IC/purchase-history?item={item}")[1]]
+        rows = lambda item: [(h["order_no"], h["ordered"], h["received"], h["last_received_at"])  # 고정 발주만 본다(시연 이력은 생성기가 바꾼다)
+                             for h in self.vf_buyer("GET", f"/purchase/sites/IC/purchase-history?item={item}")[1] if h["order_no"] in ("PO20261117001", "PO20261110001")]
         self.assertEqual(rows("BOX-A4"), [("PO20261117001", 15, 7.5, "2026-11-21 09:00:00")], "일부 입고")
         self.assertEqual(rows("HOSE-FD-25"), [("PO20261110001", 7.5, 0, None)], "아직 입고 없음")
 

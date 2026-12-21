@@ -4,6 +4,7 @@
 V12 MAT-100142 6EA 98,000원 납기 2026-11-25 확정 발주, 계정(kim·park·choi·jung·…), 거래처 코드 V01~.
 """
 import hashlib
+import json
 import random
 from datetime import date, timedelta
 from pathlib import Path
@@ -106,16 +107,28 @@ ITEMS = [
     ("MAT-500102", "릴레이", "24VDC, 2C, 소켓 포함", "EA", "BOX", 20),
     ("MAT-500103", "퓨즈", "10A, 250V, 6x30, 10개입", "BOX", None, None),
     ("MAT-500111", "표면 저항 측정기", "10³~10¹²Ω, ESD 관리용", "EA", None, None),
+    ("MAT-100180", "진공 게이트밸브 시트", "DN63, FKM, 슬릿 이송 챔버용", "EA", "BOX", 5),
+    ("MAT-100181", "스퍼터 타깃 실드", "SUS316L, 타깃 300mm용", "EA", None, None),
+    ("MAT-100182", "진공 벨로스", "KF40 x 150mm, SUS316L", "EA", None, None),
+    ("MAT-100183", "로드록 압력 스위치", "−100~100kPa, PNP, 24VDC", "EA", None, None),
+    ("MAT-200130", "청정실 검사용 와이퍼", "폴리에스터, 6인치, 이중 포장", "EA", "BOX", 100),
+    ("MAT-200131", "ULPA 필터 차압계", "0~500Pa, 4~20mA, 패널형", "EA", None, None),
+    ("MAT-300120", "코터 노즐 가스켓", "PTFE, 40 x 12mm", "EA", "BOX", 20),
+    ("MAT-300121", "검사용 편광 필름", "550nm, 폭 300mm, 10m", "RL", None, None),
+    ("MAT-400110", "DI 순환 유량계", "5~50L/min, PVDF, 3/4인치", "EA", None, None),
+    ("MAT-400111", "냉각수 스트레이너 스크린", "40A, SUS316, 80mesh", "EA", "BOX", 5),
+    ("MAT-500120", "엔코더 케이블", "M12 8핀, 차폐, 5m", "EA", None, None),
+    ("MAT-500121", "정전기 제거기 송풍 팬", "120mm, 24VDC, ESD형", "EA", None, None),
 ]
 ITEM = {i[0]: i for i in ITEMS}
 
-SUPPLIERS = [("V01", "한결세라믹"), ("V02", "가온진공부품"), ("V03", "대성베어링"), ("V04", "미래클린에어"), ("V05", "청정필터텍"),
-             ("V06", "한빛펌프"), ("V07", "정밀센서"), ("V08", "동일전기"), ("V09", "서해케이블"), ("V10", "클린웨어산업"),
-             ("V11", "신진테이프"), ("V12", "대한진공화학"), ("V13", "금강벨트"), ("V14", "유니진공"), ("V15", "서울퓨즈"),
-             ("V16", "진공그립텍"), ("V17", "광명UV"), ("V18", "클린룸솔루션"), ("V19", "씰테크"), ("V20", "종합상사"),
-             ("V21", "한국카세트"), ("V22", "이온테크"), ("V23", "케미텍"), ("V24", "퓨어워터시스템"), ("V25", "세정테크"),
-             ("V26", "본딩머티리얼즈"), ("V27", "히트텍"), ("V28", "오토디스펜스"), ("V29", "비전라이트"), ("V30", "크라이오텍"),
-             ("V31", "롤텍"), ("V32", "에처파츠")]
+SUPPLIERS = [
+    ("V01", "한결세라믹"), ("V02", "가온진공부품"), ("V03", "대성베어링"), ("V04", "미래클린에어"),
+    ("V05", "청정필터텍"), ("V06", "한빛펌프"), ("V07", "정밀센서"), ("V08", "동일전기"),
+    ("V09", "서해케이블"), ("V10", "클린웨어산업"), ("V11", "신진테이프"), ("V12", "대한진공화학"),
+    ("V13", "금강벨트"), ("V14", "유니진공"), ("V16", "진공그립텍"), ("V18", "클린룸솔루션"),
+    ("V19", "씰테크"), ("V20", "종합상사"), ("V22", "이온테크"), ("V25", "세정테크"),
+]
 INACTIVE = {"V20"}
 SUP = dict(SUPPLIERS)
 EMAIL = {"V01": "sales@hangyeol.example", "V02": "quote@gaon.example"}
@@ -124,30 +137,36 @@ PRICES = {
     "MAT-100101": [("V01", 120000, 5), ("V02", 115000, 9)], "MAT-100102": [("V01", 3000, 5), ("V02", 2800, 9), ("V19", 3100, 6)],
     "MAT-100110": [("V14", 98000, 10), ("V01", 104000, 14), ("V16", 101000, 12)], "MAT-100111": [("V16", 7200, 6), ("V14", 7850, 8)],
     "MAT-100112": [("V14", 2850000, 30), ("V16", 2990000, 35)], "MAT-100120": [("V02", 420000, 12), ("V01", 445000, 15)],
-    "MAT-100121": [("V19", 1450000, 21), ("V12", 1520000, 28), ("V02", 1490000, 25)], "MAT-100122": [("V27", 38000, 7), ("V07", 41500, 10)],
-    "MAT-100123": [("V27", 24000, 7), ("V07", 25800, 9)], "MAT-100130": [("V32", 1850000, 28), ("V01", 1920000, 35)],
-    "MAT-100131": [("V32", 640000, 21)], "MAT-100140": [("V06", 2600000, 14), ("V30", 2480000, 21)],
-    "MAT-100141": [("V30", 1900000, 18)], "MAT-100142": [("V12", 98000, 7), ("V19", 102900, 10)],
+    "MAT-100121": [("V19", 1450000, 21), ("V12", 1520000, 28), ("V02", 1490000, 25)], "MAT-100122": [("V07", 41500, 10)],
+    "MAT-100123": [("V07", 25800, 9)], "MAT-100130": [("V14", 1850000, 28), ("V01", 1920000, 35)],
+    "MAT-100131": [("V14", 640000, 21)], "MAT-100140": [("V06", 2600000, 14), ("V02", 2480000, 21)],
+    "MAT-100141": [("V02", 1900000, 18)], "MAT-100142": [("V12", 98000, 7), ("V19", 102900, 10)],
     "MAT-100150": [("V03", 8500, 3), ("V13", 8750, 7)], "MAT-100151": [("V13", 11000, 3), ("V03", 11650, 11)],
-    "MAT-100152": [("V09", 520000, 4), ("V08", 566800, 7)], "MAT-100160": [("V21", 2400000, 21)],
-    "MAT-100161": [("V25", 286000, 10), ("V31", 298000, 14)], "MAT-100162": [("V25", 74000, 7)],
-    "MAT-100170": [("V17", 680000, 14)], "MAT-100171": [("V31", 1260000, 21), ("V25", 1310000, 25)],
-    "MAT-100172": [("V11", 52000, 5), ("V26", 54500, 7)], "MAT-100173": [("V29", 310000, 10), ("V17", 329000, 14)],
+    "MAT-100152": [("V09", 520000, 4), ("V08", 566800, 7)], "MAT-100160": [("V16", 2400000, 21)],
+    "MAT-100161": [("V25", 286000, 10)], "MAT-100162": [("V25", 74000, 7)],
+    "MAT-100170": [("V07", 680000, 14)], "MAT-100171": [("V25", 1310000, 25)],
+    "MAT-100172": [("V11", 52000, 5)], "MAT-100173": [("V07", 310000, 10)],
     "MAT-200101": [("V04", 310000, 4), ("V18", 322400, 8)], "MAT-200102": [("V05", 185000, 5), ("V04", 194250, 9)],
     "MAT-200103": [("V05", 236000, 10), ("V04", 248000, 12)], "MAT-200110": [("V10", 12000, 5), ("V18", 12360, 8)],
     "MAT-200111": [("V18", 21000, 4), ("V10", 22050, 11)], "MAT-200112": [("V10", 68000, 7), ("V18", 71000, 9)],
     "MAT-200113": [("V10", 32000, 7)], "MAT-200114": [("V10", 9500, 3), ("V18", 9800, 5)],
     "MAT-200115": [("V18", 18000, 4), ("V10", 18900, 6)], "MAT-200120": [("V22", 780000, 10), ("V18", 812000, 14)],
-    "MAT-200121": [("V22", 6500, 3), ("V10", 6900, 5)], "MAT-300101": [("V23", 96000, 3), ("V20", 99000, 5)],
-    "MAT-300102": [("V05", 186000, 10), ("V24", 192000, 12)], "MAT-300103": [("V11", 15000, 6), ("V10", 15600, 9)],
-    "MAT-300104": [("V28", 85000, 5)], "MAT-300105": [("V26", 410000, 14)],
+    "MAT-200121": [("V22", 6500, 3), ("V10", 6900, 5)], "MAT-300101": [("V12", 96000, 3), ("V20", 99000, 5)],
+    "MAT-300102": [("V05", 186000, 10)], "MAT-300103": [("V11", 15000, 6), ("V10", 15600, 9)],
+    "MAT-300104": [("V08", 85000, 5)], "MAT-300105": [("V11", 410000, 14)],
     "MAT-300106": [("V07", 64000, 10), ("V02", 67500, 14)], "MAT-400101": [("V06", 420000, 6), ("V20", 445200, 10)],
-    "MAT-400102": [("V24", 46000, 5), ("V05", 48300, 7)], "MAT-400103": [("V19", 380000, 10), ("V24", 395000, 14)],
-    "MAT-500101": [("V07", 42000, 7), ("V27", 44940, 11)], "MAT-500102": [("V08", 9800, 3), ("V15", 10580, 12)],
-    "MAT-500103": [("V15", 6500, 5), ("V08", 7020, 7)], "MAT-500111": [("V22", 980000, 14)],
+    "MAT-400102": [("V05", 48300, 7)], "MAT-400103": [("V19", 380000, 10), ("V05", 395000, 14)],
+    "MAT-500101": [("V07", 42000, 7)], "MAT-500102": [("V08", 9800, 3)],
+    "MAT-500103": [("V08", 7020, 7)], "MAT-500111": [("V22", 980000, 14)],
+    "MAT-100180": [("V19", 27800, 5), ("V14", 29400, 8)], "MAT-100181": [("V14", 860000, 12), ("V01", 899000, 14)],
+    "MAT-100182": [("V02", 133000, 5), ("V14", 128000, 8)], "MAT-100183": [("V07", 186000, 6), ("V08", 197000, 9)],
+    "MAT-200130": [("V18", 480, 4), ("V10", 510, 6)], "MAT-200131": [("V04", 156000, 6), ("V07", 149000, 10)],
+    "MAT-300120": [("V19", 3800, 5), ("V25", 4100, 7)], "MAT-300121": [("V11", 73000, 6), ("V07", 77500, 8)],
+    "MAT-400110": [("V06", 273000, 7), ("V07", 285000, 9)], "MAT-400111": [("V05", 21800, 4), ("V06", 22700, 8)],
+    "MAT-500120": [("V09", 28500, 3), ("V08", 30900, 6)], "MAT-500121": [("V22", 75000, 5), ("V08", 79500, 7)],
 }
 REVISED = {"MAT-200110": 11500, "MAT-200102": 178000, "MAT-100142": 98000}  # 10/1 재계약 단가(첫 거래처). 그 전은 표 값
-MOQ = {"MAT-100102": 10}  # 최소 주문 수량(포장 단위). 없으면 1
+MOQ = {"MAT-100102": 10, "MAT-100180": 5, "MAT-200130": 100, "MAT-300120": 20, "MAT-400111": 5}
 STOCK = {"MAT-100101": 0, "MAT-100102": 4000, "MAT-200110": 18000, "MAT-200111": 9000, "MAT-100142": 5000, "MAT-100150": 12000,
          "MAT-200102": 2000, "MAT-100111": 25000, "MAT-500102": 30000, "MAT-300101": 3000}
 
@@ -185,6 +204,7 @@ def master_sql():
            insert("uom", ["code", "label_ko"], UOMS),
            insert("supplier", ["company_id", "code", "name", "active"], [("C01", c, n, 0 if c in INACTIVE else 1) for c, n in SUPPLIERS]
                   + [("C02", "V01", "소재상사", 1)]),
+           "INSERT INTO supplier_purchasing_org VALUES ('C01','V20','PUR',1),('C01','V20','P100',1);",
            insert("contact", ["company_id", "vendor", "code", "name", "email"],
                   [("C01", c, "S1", f"{n} 영업", EMAIL.get(c, f"sales@{c.lower()}.example")) for c, n in SUPPLIERS]
                   + [("C02", "V01", "S1", "소재 영업", "sales@sojae.example")]),
@@ -206,7 +226,7 @@ def master_sql():
 
 # ---------------------------------------------------------------- 구매요청
 # (번호, 요청일, 사업장, 요청자, 문서유형, 제목, 구매 목적, [(자재, 수량, 대상 설비)], 흐름)
-# 흐름: direct=단가표로 바로 발주, bid=견적 경쟁 후 발주, open=견적 회신 대기, wait=견적요청 전, 20/10=승인 대기
+# 흐름: direct=단가표로 바로 발주, bid=견적 경쟁 후 발주, open=견적 회신 대기, cancel=견적 뒤 구매 취소, wait=견적요청 전, 20/10=승인 대기
 PRS = [
     (1000, "2026-09-01", "IC", "kim", "ZMNT", "증착기 1호기 정기 PM 소모품", "증착기 1호기 분기 PM, 챔버 도어 O링·펌프 오일 교체", [("MAT-100121", 2, "증착기 1호기"), ("MAT-100142", 4, "증착기 1호기")], "bid"),
     (1001, "2026-09-02", "IC", "jang", "ZCON", "9월 클린룸 소모품", "OLED 생산팀 월간 클린룸 소모품", [("MAT-200110", 20, ""), ("MAT-200111", 15, ""), ("MAT-200114", 30, "")], "direct"),
@@ -265,12 +285,20 @@ class Book:
         self.rfq_id = self.po_id = self.off_id = self.mail_id = 0
         self.rfq_day = {}
         self.events = []  # (시각, 행) audit 정렬용
+        self.outbox, self.mail_outbox, self.processed = [], [], []  # 발행 끝난 이벤트(앱이 같은 변경에서 emit 하는 것)
 
     def ev(self, when, plant, actor, entity, record, before, after, reason):
         self.events.append((when, ("C01", plant, actor, entity, record, before, after, reason, when)))
 
 
 B = Book()
+
+
+def event(box, when, topic, type_, key, data):
+    eid = hashlib.md5(f"{topic}:{type_}:{key}:{when}".encode()).hexdigest()  # 재현 가능한 id
+    body = json.dumps({"id": eid, "type": type_, "key": str(key), "occurred_at": when.replace(" ", "T"), "data": data}, ensure_ascii=False)
+    box.append((eid, topic, str(key), body, when, when))
+    return eid
 B.po_id = 3  # 1~3 은 RFQ-20261207-001 의 발송 건(테스트·매뉴얼이 order_id 1 을 쓴다)
 
 
@@ -338,6 +366,8 @@ def mail(oid, plant, buyer, template, when, state):
     to = EMAIL.get(vendor, f"sales@{vendor.lower()}.example")
     B.mail.append(("C01", B.mail_id, oid, buyer, plant, template, subject, body, None, to, 1, state))
     B.deliv.append(("C01", B.mail_id, to, f"seed-{template.lower()}-{B.mail_id}", 1, "accepted", when))
+    B.processed.append((event(B.mail_outbox, when, "vdf.mail.events", "MailDispatched", oid,
+                              {"company": "C01", "plant": plant, "login": buyer, "order_id": oid, "message_id": B.mail_id}), when))
     if template == "RFQ":
         o[10] = "sent"
         B.ev(when, plant, buyer, "purchase_order", str(oid), "draft", "sent", f"견적요청 메일 {B.mail_id} 발송")
@@ -355,6 +385,9 @@ def place(oid, prices, when, plant, buyer, reason, award_offer=None):
     o[10], o[11] = "purchase", when
     if award_offer:
         B.award.append(("C01", oid, award_offer, buyer, when))
+        event(B.outbox, when, "vdf.purchase.events", "PurchaseOrderAwarded", oid, {"company": "C01", "order_id": oid, "offer_id": award_offer})
+    else:
+        event(B.outbox, when, "vdf.purchase.events", "PurchaseOrderConfirmed", oid, {"company": "C01", "order_id": oid})
     B.ev(when, plant, buyer, "purchase_order", str(oid), before, "purchase", reason)
 
 
@@ -362,6 +395,10 @@ def cancel(oid, when, plant, buyer, reason):
     o = next(x for x in B.po if x[0] == oid)
     B.ev(when, plant, buyer, "purchase_order", str(oid), o[10], "cancel", reason)
     o[10] = "cancel"
+    event(B.outbox, when, "vdf.purchase.events", "PurchaseOrderCancelled", oid, {"company": "C01", "order_id": oid})
+    for i, message in enumerate(B.mail):
+        if message[2] == oid:
+            B.mail[i] = message[:-1] + ("closed",)
 
 
 def offer(oid, plant, buyer, received, lines, valid=30, partial=False):
@@ -395,11 +432,11 @@ def vendors_for(lines, k=3):
     return vs[:k]
 
 
-for pid, on, plant, who, dtype, title, reason, items, flow in PRS:
+def seed_request(pid, on, plant, who, dtype, title, reason, items, flow, need_days=None):
     state = flow if flow in ("10", "20") else "30"
-    need = add_pr(pid, on, plant, who, dtype, title, reason, items, state)
+    need = add_pr(pid, on, plant, who, dtype, title, reason, items, state, need_days)
     if flow in ("10", "20", "wait", "rfq2"):
-        continue
+        return
     buyer = rng.choice(BUYER[plant])
     day = (D(on) + timedelta(days=rng.choice([3, 4]))).isoformat()
     lines = [(pid, n, code, qty_, need) for n, (code, qty_, _) in enumerate(items, 1)]
@@ -418,7 +455,7 @@ for pid, on, plant, who, dtype, title, reason, items, flow in PRS:
                     pr_[n * 10] = (ln[3] * 1000, unit, (D(day) + timedelta(days=lead)).isoformat())
             place(oid, pr_, when, plant, buyer, "단가표 단가로 바로 발주 확정")
             mail(oid, plant, buyer, "PO", at(day, "16:50"), "queued")
-        continue
+        return
     rid, name, due, _ = new_rfq(plant, day, buyer, title, lines)
     docs = [new_doc(rid, name, plant, v, lines, day, buyer) for v in vendors_for(lines)]
     for oid in docs:
@@ -430,7 +467,11 @@ for pid, on, plant, who, dtype, title, reason, items, flow in PRS:
         recv = at((D(day) + timedelta(days=1 + i % 3)).isoformat(), f"{10 + i}:{rng.randint(0, 5)}0")
         got[oid] = offer(oid, plant, buyer, recv, lines, partial=(i == 1))
     if flow == "open":
-        continue
+        return
+    if flow == "cancel":  # 견적은 받았으나 요청 부서가 구매를 취소
+        for oid in docs:
+            cancel(oid, at((D(due) + timedelta(days=1)).isoformat(), "09:40"), plant, buyer, "요청 부서 구매 취소: 설비 개조 일정 연기")
+        return
     total = lambda g: sum(q_ * u // 1000 for q_, u, _ in g[1].values()) / max(1, len(g[1])) - 10 ** 9 * len(g[1])
     win = min(got, key=lambda o: total(got[o]))
     when = at((D(due) + timedelta(days=1)).isoformat(), "10:30")
@@ -442,6 +483,38 @@ for pid, on, plant, who, dtype, title, reason, items, flow in PRS:
         if oid != win:
             cancel(oid, at((D(due) + timedelta(days=1)).isoformat(), "10:40"), plant, buyer, "다른 공급사 견적으로 발주 확정, 낙찰 제외")
     mail(win, plant, buyer, "PO", at((D(due) + timedelta(days=1)).isoformat(), "11:20"), "queued")
+
+# 6~8월 이력. PR-1000 앞 번호(980~)로 먼저 만들어 견적요청·발송 건 번호도 날짜 순서를 따른다.
+HISTORY = [
+    ("IC", "kim", "MAT-100180", 10, "로드록 밸브 기밀 저하"),
+    ("AS", "M12345", "MAT-100181", 2, "스퍼터 타깃 교체에 맞춘 실드 갱신"),
+    ("PT", "kwon", "MAT-100182", 4, "모듈 진공 매니폴드 벨로스 균열"),
+    ("IC", "jang", "MAT-100183", 5, "로드록 압력 스위치 영점 편차"),
+    ("IC", "song", "MAT-200130", 500, "검사실 표면 이물 대응"),
+    ("AS", "M12377", "MAT-200131", 4, "TFE 라인 클린룸 차압 측정점 추가"),
+    ("PT", "lim", "MAT-300120", 40, "코터 노즐 교체 작업용 예비 가스켓 확보"),
+    ("PT", "kwon", "MAT-300121", 8, "모듈 검사기 편광 교정", "cancel"),
+    ("IC", "ryu", "MAT-400110", 3, "DI 순환 라인 유량계 응답 지연"),
+    ("AS", "M12345", "MAT-400111", 10, "냉각수 스트레이너 정기 세척분 교체"),
+    ("IC", "jang", "MAT-500120", 6, "글라스 로더 엔코더 케이블 피복 손상"),
+    ("PT", "lim", "MAT-500121", 8, "편광 부착 공정 이오나이저 팬 마모"),
+    ("AS", "M12377", "MAT-100110", 24, "TFE 챔버 글라스 이송 핀 예비 수량 보충"),
+    ("IC", "kim", "MAT-100121", 2, "증착기 챔버 도어 헬륨 누설 점검"),
+    ("IC", "ryu", "MAT-200103", 8, "외조기 필터 정기 교체"),
+    ("PT", "kwon", "MAT-100151", 12, "모듈 이송 장치 벨트 늘어짐"),
+    ("IC", "song", "MAT-200115", 20, "품질동 클린룸 출입구 점착 매트 보충"),
+    ("AS", "M12345", "MAT-300106", 20, "증착률 정기 교정용 센서 교체"),
+    ("IC", "jang", "MAT-100161", 4, "세정기 브러시 수명 도래"),
+    ("PT", "lim", "MAT-500101", 8, "본딩 열판용 온도센서 온도 편차"),
+]
+for i, (plant, who, code, amount, reason, *flow) in enumerate(HISTORY):
+    on = (D("2026-06-02") + timedelta(days=4 * i)).isoformat()
+    seed_request(980 + i, on, plant, who, "ZMNT", ITEM[code][1] + " 구매", reason,
+                 [(code, amount, "")], flow[0] if flow else "bid", max(21, 9 + max(lead for _, _, lead in PRICES[code])))
+
+for request in PRS:
+    seed_request(*request)
+
 
 # PR-1024·1027 을 묶은 견적요청서: 공급사마다 자기 품목만 단가표 단가로 확정 (V12 진공펌프 오일 6EA 98,000원, 납기 11-25)
 lines2 = [(1024, 1, "MAT-200110", 4, "2026-11-23"), (1024, 2, "MAT-200111", 5, "2026-11-23"), (1024, 3, "MAT-100142", 6, "2026-11-23"),
@@ -490,6 +563,12 @@ for oid, vendor in ((1, "V14"), (2, "V16"), (3, "V07")):
         B.pol.append(["C01", oid, n, 1043, n, code, "EA", _rest[3], None, None, None])
 B.ev("2026-12-07 15:20:00", "AS", "P10031", "rfq", str(B.rfq_id), None, "created", "견적요청서 작성 (일반 물품 견적)")
 
+seed_request(1044, "2026-12-15", "IC", "ryu", "ZMNT", "DI 순환 여과기 연말 점검", "DI수 순환 필터 차압 상승",
+             [("MAT-400102", 6, "DI 순환 라인")], "open")
+add_pr(1045, "2026-12-16", "PT", "lim", "ZMNT", "모듈 본딩기 제어 릴레이 교체", "릴레이 투입 접점 불량",
+       [("MAT-500102", 20, "모듈 본딩기")], "10")
+B.ev("2026-12-17 10:20:00", "PT", "noh", "purchase_request", "PR-1045", "10", "10", "반려: 설비별 교체 대상과 예비 수량 확인 후 재상신")
+
 
 # PR-1043 첨부: 작은 견본 PDF·PNG
 ATTACHMENTS = """INSERT INTO attachment(company_id,plant_code,owner,owner_id,line_no,filename,mime_type,content,uploaded_by,uploaded_at) VALUES
@@ -499,11 +578,11 @@ ATTACHMENTS = """INSERT INTO attachment(company_id,plant_code,owner,owner_id,lin
 
 
 def receipt_seed():
-    """시연 입고 이력. 최초 라인은 부분 입고와 역분개를 함께 보여 준다."""
+    """시연 입고 이력: 납기가 12-18 까지인 발주 품목은 납기일에 입고. 최초 라인은 부분 입고와 역분개를 함께 보여 준다."""
     placed = {order[0] for order in B.po if order[10] == "purchase"}
     lines = [line for line in B.pol if line[1] in placed and line[7] > 0 and line[10]]
     receipts = []
-    for i, line in enumerate(lines[:12]):
+    for i, line in enumerate(x for x in lines if x[10] <= "2026-12-18"):
         company, order_id, line_no = line[:3]
         qty, due = line[7], date.fromisoformat(line[10])
         moves = [(qty, due, "101", 0)]
@@ -519,7 +598,7 @@ def receipt_seed():
 def purchase_sql():
     att = ATTACHMENTS
     audit = [r for _, r in sorted(B.events, key=lambda e: e[0])]
-    out = ["-- 가상 데이터. vdf/make_seed.py 로 만든 것이다. 직접 고치지 말고 생성기를 고쳐 다시 만든다: 2026-09-01~12-07 구매요청 44건과 견적요청·회신 견적·발주 이력.",
+    out = ["-- 가상 데이터. vdf/make_seed.py 로 만든 것이다. 직접 고치지 말고 생성기를 고쳐 다시 만든다: 2026년 6~12월 구매요청·견적요청·회신 견적·발주 이력.",
            "-- 고정값: PR-1042(Ven:Fit E2E 기준 요청, 등록 상태), PR-1043·RFQ-20261207-001(가상 고객사 양식 예시, 발송 건 1~3 draft).",
            insert("purchase_request", ["id", "company_id", "plant_code", "requested_by", "requested_on", "need_by", "reason", "title", "dept_code", "purchasing_dept", "remark", "pa_001", "doc_type"], B.pr),
            insert("purchase_request_line", ["company_id", "request_id", "line_no", "product_code", "item_name", "specification", "uom_code", "qty_milli", "need_by", "equipment", "note"], B.prl),
@@ -534,7 +613,10 @@ def purchase_sql():
            insert("award", ["company_id", "order_id", "offer_id", "actor", "awarded_at"], B.award),
            "-- 시연용 입고·역분개 자료. 과거 DB에 합성 입고를 이관하지 않는다.",
            insert("goods_receipt", ["company_id", "order_id", "line_no", "reference_document", "posting_date", "qty_milli", "movement_type", "is_reversal"], receipt_seed()),
-           insert("audit_event", ["company_id", "plant_code", "actor", "entity", "record_id", "before_state", "after_state", "reason", "happened_at"], audit)]
+           insert("audit_event", ["company_id", "plant_code", "actor", "entity", "record_id", "before_state", "after_state", "reason", "happened_at"], audit),
+           "-- 발주 확정·낙찰·취소 때 앱이 내는 이벤트(발행 끝남)와 메일 서비스의 발송 이벤트 처리 기록.",
+           insert("outbox_event", ["id", "topic", "key", "body", "created_at", "published_at"], sorted(B.outbox, key=lambda e: e[4])),
+           insert("processed_event", ["id", "processed_at"], B.processed)]
     return "\n".join(out)
 
 
@@ -616,6 +698,8 @@ def mail_sql():
                       insert("mail_document", ["company_id", "id", "res_id", "author", "plant_code", "template", "subject", "body", "attachment_id", "recipient", "revision", "state"], B.mail),
                       insert("mail_delivery", ["company_id", "message_id", "recipient", "approval_key", "revision", "status"], [d[:6] for d in B.deliv]),
                       insert("mail_attempt", ["company_id", "message_id", "recipient", "attempt", "outcome", "happened_at"], att),
+                      "-- 첫 발송 성공 때 내는 MailDispatched(발행 끝남). 구매 서비스 processed_event 와 짝이다.",
+                      insert("outbox_event", ["id", "topic", "key", "body", "created_at", "published_at"], sorted(B.mail_outbox, key=lambda e: e[4])),
                       "-- 받은 메일: 공급사 회신. 첨부는 파일 이름만 있다.",
                       insert("mail_inbound", ["company_id", "id", "plant_code", "reply_to", "res_id", "sender", "sender_name", "subject", "body", "attachment_name", "received_at", "read_at"], inbound())])
 
