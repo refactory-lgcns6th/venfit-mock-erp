@@ -246,7 +246,7 @@ def dispatch(req):
 
 
 # 받은 메일 한 통. 보낸 메일(d)은 같은 회사·사업장 것만 잇고, 그 밖을 가리키면 미연결로 본다. order_id·supplier 도 이었을 때만 낸다.
-# request_for_quotation = 회신한 견적요청 메일의 발송 건 번호(= SAP RFQ 번호), 발주서 메일 회신·미연결이면 null.
+# request_for_quotation = 회신한 견적요청 메일의 발송 건 번호(gateway 가 SAP RFQ 번호로 바꿔 낸다), 발주서 메일 회신·미연결이면 null.
 INBOX = ("SELECT i.id, i.message_id, i.in_reply_to, i.references_header AS \"references\", d.id AS reply_to, d.template AS reply_to_template, "
          "d.subject AS reply_to_subject, CASE WHEN d.id IS NULL THEN 'unlinked' ELSE 'linked' END AS link_state, "
          "CASE d.template WHEN 'RFQ' THEN CAST(i.res_id AS TEXT) END AS request_for_quotation, "

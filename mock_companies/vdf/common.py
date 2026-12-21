@@ -49,3 +49,17 @@ def resolve_user(req) -> User:
 def require_role(user: User, *roles: str):
     if user.role not in roles:
         raise HttpError(403, f"이 작업은 {', '.join(roles)} 역할만 할 수 있습니다. (현재 역할: {user.role})")
+
+
+# mock 가정: SAP 기본 번호 범위 시작값은 공식 문서에서 찾지 못해 정한 값이다. 번호 = 시작값 + 내부 id, DB 에는 두지 않는다.
+DOC_START = {"PR": 10_000_000, "RFQ": 7_000_000_000, "QTN": 8_000_000_000, "PO": 4_500_000_000}
+
+
+def doc_no(kind: str, oid: int) -> str:
+    return f"{DOC_START[kind] + oid:010d}"
+
+
+def doc_id(kind: str, number) -> int:
+    """10자리 문서번호 → 내부 id. 시작값 이하(범위 밖)면 0, 어느 문서도 아닌 id 라 호출부의 '없음' 처리로 간다."""
+    # shortcut: 범위 끝은 보지 않는다(다른 종류 번호는 없는 큰 id 가 된다), 한 종류 문서가 다음 시작값까지 쌓일 수 있으면 끝값을 둔다
+    return max(int(number) - DOC_START[kind], 0)
