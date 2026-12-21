@@ -196,7 +196,7 @@ def create_pr(req):
     자재코드가 없는 미등록 자재는 item_name, specification, uom 을 적는다.
     external_id(선택)는 보낸 쪽의 요청 키다(Odoo External ID 와 같은 자리). 같은 키가 또 오면 만들지 않고 409 와 처음 request_key 를 준다."""
     user = resolve_user(req)
-    require_role(user, "requester", "buyer")
+    require_role(user, "requester")
     data = req.json
     scalars(data, "need_by", "reason", "external_id", "requested_on", "title", "doc_type", "remark", "source")
     need_by, reason = need(data, "need_by", "reason")

@@ -436,11 +436,11 @@ async function prList(v, purchases) {
   const opt = (k, list) => list.map(([c, l]) => `<option value="${esc(c)}" ${v[k] === c ? "selected" : ""}>${esc(l)}</option>`).join("");
   searchBox(v, "번호, 제목, 요청자", `<label>상태 <select data-f="status"><option value="">전체</option>${opt("status", PR_STEPS)}</select></label>
     <label>요청 부서 <select data-f="dept"><option value="">전체</option>${opt("dept", [...new Map(all.map(r => [r.dept, deptName(r.plant, r.dept)]))])}</select></label>`);
-  $("#main").innerHTML = tiles + tbar(v.state ? todo[v.state][0] : "구매요청", rows.length, ["requester", "buyer"].includes(me.role) ? btn("new-pr", "신규", 1) : "") + (rows.length ? listTable([["번호", r => `<b>${esc(r.request_key)}</b>`], ["요청 제목", r => esc(r.title)], ["문서유형", r => esc(r.doc_type.code)],
+  $("#main").innerHTML = tiles + tbar(v.state ? todo[v.state][0] : "구매요청", rows.length, me.role === "requester" ? btn("new-pr", "신규", 1) : "") + (rows.length ? listTable([["번호", r => `<b>${esc(r.request_key)}</b>`], ["요청 제목", r => esc(r.title)], ["문서유형", r => esc(r.doc_type.code)],
     ["요청 부서", r => esc(deptName(r.plant, r.dept))], ["요청자", r => esc(pname(r.plant, r.requested_by))], ["필요 납기", r => esc(r.need_by)],
     ["잔량 / 요청", r => `${sum(r.lines, "remaining")} / ${sum(r.lines, "requested")}`, "num"],
     ["상태", prBadge], ["", rowAct, "nw"]], rows, r => `data-pr="${esc(r.request_key)}"`)
-    : v.state ? empty(`${todo[v.state][0]}이 없습니다.`) : empty(["requester", "buyer"].includes(me.role) ? "구매요청이 없습니다. <b>신규</b>로 시작하세요." : "이 사업장에 구매요청이 없습니다."));
+    : v.state ? empty(`${todo[v.state][0]}이 없습니다.`) : empty(me.role === "requester" ? "구매요청이 없습니다. <b>신규</b>로 시작하세요." : "이 사업장에 구매요청이 없습니다."));
 }
 function nextStep(pr, quotes) {
   const left = sum(pr.lines, "remaining");
