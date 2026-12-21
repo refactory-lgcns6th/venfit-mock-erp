@@ -50,7 +50,7 @@ class VdfRfqTest(unittest.TestCase):
         self.assertEqual([s["supplier"] for s in r["suppliers"]], ["V14", "V16", "V07"])
         st, f = self.buyer("GET", f"/purchase/attachments/{pr['attachments'][0]['id']}")
         self.assertTrue(base64.b64decode(f["content_base64"]).startswith(b"%PDF"))
-        self.assertEqual(self.web["park"]("GET", f"/purchase/attachments/{pr['attachments'][0]['id']}")[0], 404, "다른 사업장은 못 연다")
+        self.assertEqual(self.web["P20101"]("GET", f"/purchase/attachments/{pr['attachments'][0]['id']}")[0], 404, "다른 사업장은 못 연다")
 
     def test_pr_form_fields_and_two_step_approval(self):
         pr = self.new_pr([{"item_code": "MAT-100110", "qty": 2, "line_no": 10, "need_by": later(10), "equipment": "TFE 증착기 A"},

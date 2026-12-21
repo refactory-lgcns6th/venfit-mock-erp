@@ -16,10 +16,10 @@ class StaffAuthTest(unittest.TestCase):
 
     def test_web_identity_comes_only_from_session(self):
         cases = (
-            (self.vdf, "kim", "/master/me", "login", "SAP_SESSIONID_VDF_100",
-             {"X_Erp_User": "C01/IC/admin_ic", "X_Emp_No": "E0001"}),
+            (self.vdf, "M20101", "/master/me", "login", "SAP_SESSIONID_VDF_100",
+             {"X_Erp_User": "C01/IC/A20001", "X_Emp_No": "E0001"}),
             (self.dodam, "E1001", "/master/sites/IC/me", "employee_id", "DODAM_SID",
-             {"X_Erp_User": "C01/IC/admin_ic", "X_Emp_No": "E0001"}),
+             {"X_Erp_User": "C01/IC/A20001", "X_Emp_No": "E0001"}),
         )
         for base, user, path, field, cookie, headers in cases:
             with self.subTest(user=user):
@@ -40,14 +40,14 @@ class StaffAuthTest(unittest.TestCase):
         self.assertEqual(client("POST", "/session", {**login_data(self.dodam, "E1001"), "com_code": "C01"})[0], 401)
 
     def test_session_cookie_found_among_other_apps_cookies(self):
-        with Client(self.vdf, {}).open("POST", "/session", login_data(self.vdf, "kim")) as res:
+        with Client(self.vdf, {}).open("POST", "/session", login_data(self.vdf, "M20101")) as res:
             sid = res.headers["Set-Cookie"].split(";")[0]
         mixed = f'theme={{"dark":true}}; a=b c; x=a"b; {sid}'  # 같은 호스트 다른 포트 앱의 규칙 밖 쿠키
         self.assertEqual(Client(self.vdf, {})("GET", "/session", Cookie=mixed)[0], 200)
 
     def test_session_expires_after_30_minutes_of_inactivity(self):
         with patch("kit.auth.monotonic", return_value=100) as clock:
-            client = staff_client(self.vdf, "park")
+            client = staff_client(self.vdf, "P20101")
             clock.return_value = 1899
             self.assertEqual(client("GET", "/session")[0], 200)
             clock.return_value = 3699
@@ -57,8 +57,8 @@ class StaffAuthTest(unittest.TestCase):
         vdf_admin = staff_client(self.vdf, "admin")
         dodam_admin = staff_client(self.dodam, "E0001")
         cases = (
-            (self.vdf, "jang", vdf_admin, "/master/admin/members", {"plant_code": "IC", "login": "jang"}, self.vdf_master,
-             "/internal/members/C01/IC/jang", "/purchase/purchase-requests"),
+            (self.vdf, "M20201", vdf_admin, "/master/admin/members", {"plant_code": "IC", "login": "M20201"}, self.vdf_master,
+             "/internal/members/C01/IC/M20201", "/purchase/purchase-requests"),
             (self.dodam, "E1001", dodam_admin, "/master/sites/HQ/admin/employees", {"employee_id": "E1001"}, self.dodam_master,
              "/internal/employees/E1001", "/purchase/sites/IC/approval-requests"),
         )
@@ -75,7 +75,7 @@ class StaffAuthTest(unittest.TestCase):
                     if base == self.dodam:
                         self.assertEqual(master("GET", "/internal/permissions/IC/E1001/PUR_REQ/create")[0], 403)
                     else:
-                        purchase = Client(os.environ["VDF_PURCHASE_URL"], {"X-Erp-User": "C01/IC/jang"})
+                        purchase = Client(os.environ["VDF_PURCHASE_URL"], {"X-Erp-User": "C01/IC/M20201"})
                         self.assertEqual(purchase("GET", "/purchase-requests")[0], 401)
                     status, changed = admin("PUT", path, {**identity, "locked": 0, "password": "Reset!2026"})
                     self.assertEqual(status, 200, changed)
@@ -124,7 +124,7 @@ class StaffAuthTest(unittest.TestCase):
             guard.assert_called_once()
 
     def test_staff_writes_need_json(self):
-        for base, user, path in ((self.vdf, "kim", "/purchase/purchase-requests"), (self.dodam, "E1001", "/purchase/sites/IC/approval-requests")):
+        for base, user, path in ((self.vdf, "M20101", "/purchase/purchase-requests"), (self.dodam, "E1001", "/purchase/sites/IC/approval-requests")):
             with self.subTest(user=user):
                 client = staff_client(base, user)
                 self.assertEqual(client("POST", path, {"reason": "x"}, Content_Type="text/plain")[0], 415)
@@ -187,8 +187,8 @@ class StaffAuthTest(unittest.TestCase):
         self.assertEqual(Client(self.vdf, {})("POST", "/session", login_data(self.vdf, "VENFIT_COMM", "Comm!2026"))[0], 401)
 
         path = "/internal/oauth/grants"
-        form = {"login": "park", "client_id": "auth-test", "scope": "read"}
-        password_tag = master("POST", login, {"login": "park", "password": "Demo!2026"})[1]["password_tag"]
+        form = {"login": "P20101", "client_id": "auth-test", "scope": "read"}
+        password_tag = master("POST", login, {"login": "P20101", "password": "Demo!2026"})[1]["password_tag"]
         st, created = master("POST", path, {**form, "password_tag": password_tag})
         self.assertEqual(st, 201, created)
         self.assertEqual(master("POST", path, {**form, "login": "missing", "password_tag": password_tag})[0], 401)
@@ -196,17 +196,17 @@ class StaffAuthTest(unittest.TestCase):
         own = {**form, "grant_id": key, "company": "C01", "plant": "IC", "revoked": False}
         self.assertEqual(master("GET", f"{path}/missing")[0], 404)
         self.assertEqual(master("GET", path)[0], 400)
-        listed = next(g for g in master("GET", path + "?login=park")[1] if g["grant_id"] == key)
+        listed = next(g for g in master("GET", path + "?login=P20101")[1] if g["grant_id"] == key)
         created = listed.pop("created_at")
         expires = listed["expires_at"]
         own["expires_at"] = expires
         self.assertEqual(listed, own)
         self.assertEqual(master("GET", f"{path}/{key}"), (200, own))
         self.assertEqual(date.fromisoformat(expires[:10]) - date.fromisoformat(created[:10]), timedelta(days=30), "refresh 토큰 30일")
-        other = staff_client(self.vdf, "kim")
-        self.assertNotIn(key, [g["grant_id"] for g in other("GET", "/session/grants?login=park")[1]])
-        self.assertEqual(other("DELETE", f"/session/grants/{key}?login=park")[0], 404)
-        park = staff_client(self.vdf, "park")
+        other = staff_client(self.vdf, "M20101")
+        self.assertNotIn(key, [g["grant_id"] for g in other("GET", "/session/grants?login=P20101")[1]])
+        self.assertEqual(other("DELETE", f"/session/grants/{key}?login=P20101")[0], 404)
+        park = staff_client(self.vdf, "P20101")
         self.assertIn(listed | {"created_at": created, "expires_at": expires}, park("GET", "/session/grants")[1])
         self.assertEqual(park("DELETE", f"/session/grants/{key}")[0], 204)
         self.assertEqual(master("GET", f"{path}/{key}"), (200, {**own, "revoked": True}))

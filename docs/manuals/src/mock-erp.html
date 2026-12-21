@@ -138,15 +138,15 @@ kind delete cluster --name mock-erp  <span class="c"># 지우기 (DB도 같이 �
 
 <section>
   <h2><span class="no">3</span>로그인과 계정</h2>
-  <p>직원 화면은 ERP 자체 ID·비밀번호로 로그인합니다. VDF는 사용자 ID, 도담은 회사코드 <code>D01</code>과 사번을 넣습니다. 30분 동안 요청이 없으면 세션이 끝나 다시 로그인합니다. <code>--demo</code> 계정과 빈 ERP의 본사 관리자(VDF <code>admin</code>, 도담 <code>E0001</code>) 비밀번호는 모두 <b><code>Demo!2026</code></b>입니다.</p>
+  <p>직원 화면은 ERP 자체 ID·비밀번호로 로그인합니다. 로그인 ID는 두 ERP 모두 사번입니다. VDF는 사번, 도담은 회사코드 <code>D01</code>과 사번을 넣습니다. Ven:Fit도 회사 SSO 토큰의 사번으로 그 직원의 ERP 계정을 찾습니다. 30분 동안 요청이 없으면 세션이 끝나 다시 로그인합니다. <code>--demo</code> 계정과 빈 ERP의 본사 관리자(VDF <code>admin</code>, 도담 <code>E0001</code>) 비밀번호는 모두 <b><code>Demo!2026</code></b>입니다.</p>
   <div class="two">
     <figure><div class="crop" style="aspect-ratio:1440/900"><img src="../../images/vdf/v01-logon.png" alt="VDF 로그온 화면"></div><figcaption><b>그림 3-1</b> VDF 로그온. 사용자 ID와 비밀번호.</figcaption></figure>
     <figure><div class="crop" style="aspect-ratio:1440/900"><img src="../../images/dodam/d01-login.png" alt="도담 로그인 화면"></div><figcaption><b>그림 3-2</b> 도담 로그인. 회사코드·사번·비밀번호.</figcaption></figure>
   </div>
   <table>
-    <tr><th style="width:12%">ERP</th><th style="width:12%">사업장</th><th>역할별 사용자 ID 또는 사번</th></tr>
+    <tr><th style="width:12%">ERP</th><th style="width:12%">사업장</th><th>역할별 사번</th></tr>
     <tr><td>VDF</td><td>C01 HQ</td><td>관리자 <code>admin</code></td></tr>
-    <tr><td>VDF</td><td>C01 IC</td><td>요청자 <code>kim</code> · 구매 <code>park</code> · 1차 승인(설비팀장) <code>jung</code> · 2차 승인(구매팀) <code>choi</code> · 관리자 <code>admin_ic</code></td></tr>
+    <tr><td>VDF</td><td>C01 IC</td><td>요청자 <code>M20101</code> · 구매 <code>P20101</code> · 1차 승인(설비팀장) <code>M20102</code> · 2차 승인(구매팀) <code>P20103</code> · 관리자 <code>A20001</code></td></tr>
     <tr><td>VDF</td><td>C01 AS</td><td>요청자 <code>M12345</code> · 구매 <code>P10031</code> · 승인 <code>M10021</code>, <code>P10007</code></td></tr>
     <tr><td>VDF</td><td>C01 IC</td><td>연동 조회 <code>VENFIT_COMM</code> (Basic 비밀번호 <code>Comm!2026</code>, 회사 전체 사업장 조회만, 직원 화면 로그인 불가)</td></tr>
     <tr><td>도담</td><td>D01 HQ</td><td>관리자 <code>E0001</code></td></tr>

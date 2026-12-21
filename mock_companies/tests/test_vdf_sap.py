@@ -44,7 +44,7 @@ class SapPurchaseTest(unittest.TestCase):
     def setUpClass(cls):
         env = start()
         cls.url = env["vdf"].removesuffix("/api")
-        cls.api = vdf_client(cls.url, "park")
+        cls.api = vdf_client(cls.url, "P20101")
         cls.staff = StaffClients(env["vdf_web"])
         cls.db_path = env["data"] / "vdf.purchase.sqlite3"
 
@@ -61,10 +61,10 @@ class SapPurchaseTest(unittest.TestCase):
 
     def create_pr(self, ref):
         from vdf.common import doc_id  # 서비스 주소를 읽는 모듈이라 start() 뒤에 가져온다
-        status, body = vdf_client(self.url, "kim")("POST", PR_HEADER, pr_body(ref))
+        status, body = vdf_client(self.url, "M20101")("POST", PR_HEADER, pr_body(ref))
         self.assertEqual(status, 201, body)
         pr = body["d"]["PurchaseRequisition"]
-        for step, user in (("review", "jung"), ("approve", "choi")):
+        for step, user in (("review", "M20102"), ("approve", "P20103")):
             status, response = self.staff[user]("POST", f"/purchase/purchase-requests/PR-{doc_id('PR', pr)}/{step}", {})
             self.assertEqual(status, 200, response)
         return pr
@@ -147,7 +147,7 @@ class SapPurchaseTest(unittest.TestCase):
         self.assertEqual(self.api("GET", MOCK + "/A_PurchaseOrderHistory")[1], initial_pos)
         with closing(sqlite3.connect(self.db_path)) as db:
             self.assertEqual(db.execute("SELECT note FROM quotation_selection WHERE order_id=?", (doc_id("QTN", qtn),)).fetchone(), ("납기 충족",))
-        st, po = self.staff["park"]("POST", f"/purchase/purchase-orders/{doc_id('RFQ', rfq)}/award",
+        st, po = self.staff["P20101"]("POST", f"/purchase/purchase-orders/{doc_id('RFQ', rfq)}/award",
                             {"offer_id": int(revised["SnapshotKey"])})
         self.assertEqual((st, po["total"]["net_minor"]), (200, 330000))
         po_no = doc_no("PO", doc_id("RFQ", rfq))
@@ -175,8 +175,8 @@ class SapPurchaseTest(unittest.TestCase):
         self.assertEqual(self.receipt("sap-atomic")["Items"], [])
         self.assertEqual(self.api("GET", filtered(QTN + "/A_SupplierQuotation", RequestForQuotation=rfq))[1]["d"]["results"], [])
         self.assertEqual(self.api("GET", filtered(MOCK + "/A_SupplierQuotationHistory", ExternalReference="sap-atomic"))[0], 404)
-        self.assertEqual(vdf_client(self.url, "lee")("GET", filtered(MOCK + "/A_IntegrationDocument", ExternalReference="sap-atomic"))[0], 404)
-        self.assertEqual(vdf_client(self.url, "kim")("POST", QUOTE, quote)[0], 403)
+        self.assertEqual(vdf_client(self.url, "P30101")("GET", filtered(MOCK + "/A_IntegrationDocument", ExternalReference="sap-atomic"))[0], 404)
+        self.assertEqual(vdf_client(self.url, "M20101")("POST", QUOTE, quote)[0], 403)
 
     def test_concurrent_replay(self):
         pr = self.create_pr("sap-concurrent-pr")
@@ -200,7 +200,7 @@ class SapPurchaseTest(unittest.TestCase):
                          "Items": [{"SupplierQuotationItem": "00001", "PurchaseRequisition": pr,
                                     "PurchaseRequisitionItem": "00001", "AwardedQuantity": str(external_qty)}]}
                 self.assertEqual(self.api("POST", AWARD, award, If_Match='"rev-1"')[0], 200)
-                staff = self.staff["park"]
+                staff = self.staff["P20101"]
                 status, made = staff("POST", f"/purchase/purchase-requests/PR-{doc_id('PR', pr)}/rfqs",
                                      {"suppliers": [{"supplier": "V02"}], "line_nos": [1]})
                 self.assertEqual(status, 201, made)
@@ -239,7 +239,7 @@ class SapPurchaseTest(unittest.TestCase):
     def test_staff_mail_cannot_be_approved_through_external_api(self):
         from vdf.common import doc_id
         pr = self.create_pr("sap-staff-mail-pr")
-        staff = self.staff["park"]
+        staff = self.staff["P20101"]
         st, made = staff("POST", f"/purchase/purchase-requests/PR-{doc_id('PR', pr)}/rfqs", {"suppliers": [{"supplier": "V01"}]})
         self.assertEqual(st, 201, made)
         st, doc = staff("POST", "/mail/documents", {"order_id": made["documents"][0]["order_id"]})
@@ -332,7 +332,7 @@ class SapPurchaseTest(unittest.TestCase):
 
     def test_pr_keys_filters_scope_and_bad_input(self):
         body = pr_body("sap-pr-test")
-        requester = vdf_client(self.url, "kim")
+        requester = vdf_client(self.url, "M20101")
         status, result = requester("POST", PR_HEADER, body)
         self.assertEqual(status, 201)
         pr = result["d"]["PurchaseRequisition"]
@@ -354,7 +354,7 @@ class SapPurchaseTest(unittest.TestCase):
                           {**body, "attachments": ["x"]}):
             self.assertEqual(requester("POST", PR_HEADER, malformed)[0], 400)
         self.assertEqual(self.api("GET", PR_HEADER + "?$filter=Plant+eq+%27IC%27")[0], 400)
-        self.assertEqual(vdf_client(self.url, "lee")("GET", PR_HEADER + f"('{pr}')")[0], 404)
+        self.assertEqual(vdf_client(self.url, "P30101")("GET", PR_HEADER + f"('{pr}')")[0], 404)
 
     def test_purchase_history_and_master_arrangements(self):
         st, output = self.api("GET", filtered(MOCK + "/A_PurchaseOrderHistory", Material="MAT-100142"))

@@ -4,7 +4,7 @@ import sqlite3
 import subprocess
 import unittest
 from contextlib import closing
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -18,9 +18,9 @@ class StaffViewTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         env = start()
-        cls.api = vdf_client(env["vdf"].removesuffix("/api"), "park")
+        cls.api = vdf_client(env["vdf"].removesuffix("/api"), "P20101")
         cls.staff = StaffClients(env["vdf_web"])
-        cls.park, cls.lee, cls.kim = (cls.staff[user] for user in ("park", "lee", "kim"))
+        cls.park, cls.lee, cls.kim = (cls.staff[user] for user in ("P20101", "P30101", "M20101"))
         cls.db_path = env["data"] / "vdf.purchase.sqlite3"
 
     @unittest.skipUnless(shutil.which("node"), "화면 스크립트를 실행할 Node.js 필요")
@@ -54,10 +54,10 @@ msgList({q: "0010001042"}).then(() => {
 
     def create_pr(self, ref):
         from vdf.common import doc_id  # 서비스 주소를 읽는 모듈이라 start() 뒤에 가져온다
-        status, body = vdf_client(self.api.base, "kim")("POST", PR_HEADER, pr_body(ref))
+        status, body = vdf_client(self.api.base, "M20101")("POST", PR_HEADER, pr_body(ref))
         self.assertEqual(status, 201, body)
         pr = body["d"]["PurchaseRequisition"]
-        for step, user in (("review", "jung"), ("approve", "choi")):
+        for step, user in (("review", "M20102"), ("approve", "P20103")):
             self.assertEqual(self.staff[user]("POST", f"/purchase/purchase-requests/PR-{doc_id('PR', pr)}/{step}", {})[0], 200)
         return pr
 
@@ -119,9 +119,10 @@ msgList({q: "0010001042"}).then(() => {
         self.assertEqual(mine & set(self.refs(self.park, "?operation=AWARD")), {"staff-receipt-award"})
         self.assertEqual(mine & set(self.refs(self.park, "?status=rejected")), {"staff-receipt-bad", "staff-receipt-legacy"})
         self.assertEqual(mine & set(self.refs(self.park, "?from=2026-01-02&to=2026-01-02")), {"staff-receipt-legacy"})
-        self.assertEqual(mine & set(self.refs(self.park, f"?from={date.today()}&operation=QUOTE&status=accepted")), {"staff-receipt-q1"})
+        # 접수일 조회는 UTC 기준이라 오늘도 UTC 날짜로 본다
+        self.assertEqual(mine & set(self.refs(self.park, f"?from={datetime.now(timezone.utc).date()}&operation=QUOTE&status=accepted")), {"staff-receipt-q1"})
         self.assertFalse(mine & set(self.refs(self.lee)))
-        self.assertFalse(mine & set(self.refs(self.staff["han"])))
+        self.assertFalse(mine & set(self.refs(self.staff["P50101"])))
         for bad in ("?from=2026-13-01", "?to=20261220", "?operation=quote", "?status=ok"):
             self.assertEqual(self.park("GET", RECEIPTS + bad)[0], 400, bad)
         self.assertEqual(self.kim("GET", RECEIPTS)[0], 403)

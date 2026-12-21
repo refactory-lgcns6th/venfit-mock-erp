@@ -29,7 +29,7 @@ class IntegrationAuthTest(unittest.TestCase):
 
     def test_old_headers_rejected_and_staff_routes_closed(self):
         status, _, headers = raw_http(self.vdf, "GET", DOCUMENT,
-                                     headers={"X-Api-Key": "vdf-demo-key", "X-Erp-User": "C01/IC/park"})
+                                     headers={"X-Api-Key": "vdf-demo-key", "X-Erp-User": "C01/IC/P20101"})
         self.assertEqual((status, headers["WWW-Authenticate"]), (401, "Bearer"))
         old_dodam = Client(self.dodam, {"Authorization": "Bearer dodam-demo-token", "X-Emp-No": "E2001"})
         self.assertEqual(old_dodam("GET", ME)[0], 401)
@@ -46,12 +46,12 @@ class IntegrationAuthTest(unittest.TestCase):
                 self.assertEqual(raw_http(base, method, path)[0], 404)
 
     def test_service_identity_and_reader_permissions(self):
-        lee = vdf_client(self.vdf, "lee")
-        park = vdf_client(self.vdf, "park")
-        self.assertEqual(lee("GET", DOCUMENT, X_Erp_User="C01/IC/park")[0], 404)
-        self.assertEqual(park("GET", DOCUMENT, X_Erp_User="C01/PT/lee")[0], 200)
-        self.assertEqual(park("POST", PR_HEADER, pr_body("auth-buyer-denied"), X_Erp_User="C01/IC/kim")[0], 403)
-        self.assertEqual(staff_client(self.vdf_web + "/api", "park")("POST", "/purchase/purchase-requests", {})[0], 403)
+        lee = vdf_client(self.vdf, "P30101")
+        park = vdf_client(self.vdf, "P20101")
+        self.assertEqual(lee("GET", DOCUMENT, X_Erp_User="C01/IC/P20101")[0], 404)
+        self.assertEqual(park("GET", DOCUMENT, X_Erp_User="C01/PT/P30101")[0], 200)
+        self.assertEqual(park("POST", PR_HEADER, pr_body("auth-buyer-denied"), X_Erp_User="C01/IC/M20101")[0], 403)
+        self.assertEqual(staff_client(self.vdf_web + "/api", "P20101")("POST", "/purchase/purchase-requests", {})[0], 403)
         reader = Client(self.vdf, vdf_comm_headers())
         self.assertEqual(reader("GET", PRODUCT)[0], 200)
         self.assertEqual(reader("POST", PR_HEADER, pr_body("auth-reader-denied"))[0], 403)
@@ -71,7 +71,7 @@ class IntegrationAuthTest(unittest.TestCase):
         bidders = RFQ + "/A_RequestForQuotationBidder"
         every_rfq = {b["RequestForQuotation"] for b in reader("GET", bidders)[1]["d"]["results"]}
         every_mail = {m["id"] for m in reader("GET", "/api/mail/inbox")[1]}
-        for login in ("lee", "P10031"):  # 평택·아산 구매 담당
+        for login in ("P30101", "P10031"):  # 평택·아산 구매 담당
             with self.subTest(login=login):
                 buyer = vdf_client(self.vdf, login)
                 own = [b["RequestForQuotation"] for b in buyer("GET", bidders)[1]["d"]["results"]]
@@ -105,11 +105,11 @@ class IntegrationAuthTest(unittest.TestCase):
         self.assertEqual(exchange_vdf(self.vdf, {"grant_type": "client_credentials"}),
                          (400, {"error": "unsupported_grant_type"}))
         self.assertEqual(authorize_vdf(self.vdf, "no-user", scope)[0], 401)
-        denied, _, headers = authorize_vdf(self.vdf, "kim", scope, decision="deny")
+        denied, _, headers = authorize_vdf(self.vdf, "M20101", scope, decision="deny")
         self.assertEqual(denied, 302)
         self.assertEqual(parse_qs(urlsplit(headers["Location"]).query),
                          {"error": ["access_denied"], "state": ["consent-test"]})
-        status, _, headers = authorize_vdf(self.vdf, "kim", scope)
+        status, _, headers = authorize_vdf(self.vdf, "M20101", scope)
         self.assertEqual(status, 302)
         code = parse_qs(urlsplit(headers["Location"]).query)["code"][0]
         form = {"grant_type": "authorization_code", "code": code, "redirect_uri": params["redirect_uri"]}
@@ -124,13 +124,13 @@ class IntegrationAuthTest(unittest.TestCase):
         self.assertEqual((status, data, headers["X-CSRF-Token"]), (403, b"CSRF Token required", "Required"))
         status, _, headers = raw_http(self.vdf, "GET", PR, headers={**auth, "X-CSRF-Token": "Fetch"})
         self.assertEqual(status, 200)
-        other = vdf_client(self.vdf, "kim")
+        other = vdf_client(self.vdf, "M20101")
         self.assertNotEqual(headers["X-CSRF-Token"], other.csrf_headers(PR_HEADER)["X-CSRF-Token"])
         self.assertEqual(Client(self.vdf, auth)("POST", PR_HEADER, pr_body("auth-csrf"),
                                                 X_CSRF_Token=headers["X-CSRF-Token"])[0], 201)
 
     def test_oauth_refresh_and_revocation(self):
-        tokens = vdf_tokens(self.vdf, "park", "API_PRODUCT_SRV")
+        tokens = vdf_tokens(self.vdf, "P20101", "API_PRODUCT_SRV")
         refresh = {"grant_type": "refresh_token", "refresh_token": tokens["refresh_token"]}
         self.assertEqual(exchange_vdf(self.vdf, {**refresh, "scope": "ZMOCK_MAIL_SRV"}),
                          (400, {"error": "invalid_scope"}))
@@ -138,7 +138,7 @@ class IntegrationAuthTest(unittest.TestCase):
         self.assertEqual((status, fresh["expires_in"], fresh["scope"]), (200, 3600, "API_PRODUCT_SRV"))
         api = Client(self.vdf, {"Authorization": "Bearer " + fresh["access_token"]})
         self.assertEqual(api("GET", PRODUCT)[0], 200)
-        staff = staff_client(self.vdf_web + "/api", "park")
+        staff = staff_client(self.vdf_web + "/api", "P20101")
         grants = "/session/grants"
         status, data = staff("GET", grants)
         self.assertEqual(status, 200)
@@ -151,7 +151,7 @@ class IntegrationAuthTest(unittest.TestCase):
         staff_url = self.vdf_web + "/api"
         admin = staff_client(staff_url, "admin")
         master = Client(os.environ["VDF_MASTER_URL"], {})
-        member = {"plant_code": "IC", "login": "ryu"}
+        member = {"plant_code": "IC", "login": "M20401"}
         path = "/master/admin/members"
         grants = "/internal/oauth/grants?login=" + member["login"]
         scope = "API_PRODUCT_SRV"
@@ -183,8 +183,8 @@ class IntegrationAuthTest(unittest.TestCase):
     def test_oauth_refresh_keeps_consent_expiry(self):
         from vdf.gateway import oauth
 
-        tokens = vdf_tokens(self.vdf, "park", "API_PRODUCT_SRV")
-        staff = staff_client(self.vdf_web + "/api", "park")
+        tokens = vdf_tokens(self.vdf, "P20101", "API_PRODUCT_SRV")
+        staff = staff_client(self.vdf_web + "/api", "P20101")
         original = oauth.claims_for(tokens["refresh_token"], "refresh")
         grants = staff("GET", "/session/grants")[1]
         expiry = next(g["expires_at"] for g in grants if g["grant_id"] == original["grant_id"])

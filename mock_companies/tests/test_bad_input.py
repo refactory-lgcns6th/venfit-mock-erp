@@ -8,7 +8,7 @@ class BadInputTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         env = start()
-        cls.vdf = vdf_client(env["vdf"].removesuffix("/api"), "kim")
+        cls.vdf = vdf_client(env["vdf"].removesuffix("/api"), "M20101")
         cls.dodam = dodam_client(env["dodam"], "E2001")
 
     def test_space_in_path_is_not_500(self):

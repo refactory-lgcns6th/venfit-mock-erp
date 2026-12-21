@@ -3,7 +3,7 @@
 Ven:Fit ERP 어댑터가 두 mock 고객사 ERP에 붙을 때 지키는 계약이다. 연동 계약은 이 문서에만 적는다. 실행·계정·직원 화면은 [mock_companies/README.md](../README.md)에 있다.
 
 - 기준: `feature/erp-realism`(f1fc71f) 코드와 `mock_companies/tests/`.
-- 예시 값(`kim`, `E2001`, `0010001042`, `QP20261201001`)은 시연 데이터다. `python -B run.py --reset --demo`로 넣는다. 시연 데이터 없이 띄우면 회사와 관리자 계정만 있다.
+- 예시 값(`M20101`, `E2001`, `0010001042`, `QP20261201001`)은 시연 데이터다. `python -B run.py --reset --demo`로 넣는다. 시연 데이터 없이 띄우면 회사와 관리자 계정만 있다.
 
 ## 1. 접속
 
@@ -21,6 +21,8 @@ Ven:Fit ERP 어댑터가 두 mock 고객사 ERP에 붙을 때 지키는 계약�
 - `run.py`, `docker compose`, kind(`deploy/local-up.ps1`) 어느 쪽으로 띄워도 주소가 같다.
 
 ## 2. 인증
+
+직원 로그인 ID는 두 ERP 모두 사번이다. 회사 SSO 토큰의 사번이 곧 ERP 사용자 ID(VDF)·`USER_ID`(도담)이므로 Ven:Fit에 별도 대응 표가 없다. 사람이 아닌 계정(VDF `admin`·`VENFIT_COMM`, 도담 연동 조회 `E0900`)은 SSO 사용자와 대응하지 않는다.
 
 ### 2.1 VDF 직원 OAuth
 

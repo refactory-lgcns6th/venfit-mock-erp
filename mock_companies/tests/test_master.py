@@ -46,7 +46,7 @@ class StaffScreenAndDemoTest(unittest.TestCase):
             self.assertGreaterEqual(len(vdf("GET", path)[1]), 20, path)
         for path in ("/master/sites/HQ/admin/items", "/master/sites/HQ/admin/vendors"):
             self.assertGreaterEqual(len(dodam("GET", path)[1]), 20, path)
-        st, prs = staff_client(env["vdf_web"], "park")("GET", "/purchase/purchase-requests")
+        st, prs = staff_client(env["vdf_web"], "P20101")("GET", "/purchase/purchase-requests")
         self.assertGreaterEqual(len(prs), 15)
         ic = staff_client(env["dodam_web"], "E1001")("GET", "/purchase/sites/IC/approval-requests")[1]
         self.assertGreaterEqual(len(ic), 14)
@@ -57,7 +57,7 @@ class VdfMasterTest(unittest.TestCase):
     def setUpClass(cls):
         env = start()
         cls.web = StaffClients(env["vdf_web"])
-        cls.api = vdf_client(env["vdf"], "park")
+        cls.api = vdf_client(env["vdf"], "P20101")
 
     def admin(self, entity, body):
         return self.web["admin"]("PUT", f"/master/admin/{entity}", body)
@@ -89,7 +89,7 @@ class VdfMasterTest(unittest.TestCase):
         st, err = self.admin("members", {"plant_code": "GS", "login": "x", "dept_code": "NOPE", "role": "buyer", "name": "x"})
         self.assertEqual(st, 409)
         self.assertIn("먼저 등록", err["error"]["message"])
-        self.assertEqual(self.web["park"]("PUT", "/master/admin/items", {"code": "X"})[0], 403, "관리자만")
+        self.assertEqual(self.web["P20101"]("PUT", "/master/admin/items", {"code": "X"})[0], 403, "관리자만")
         self.assertIn("gs_jung", [a["login"] for a in self.web["admin"]("GET", "/master/accounts")[1]])
         for m, p in (("PUT", "/master/admin/items"), ("GET", "/master/admin/items"), ("GET", "/master/accounts")):
             self.assertEqual(self.api(m, p, {} if m == "PUT" else None)[0], 404, f"게이트웨이 밖: {m} {p}")

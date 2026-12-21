@@ -15,11 +15,11 @@ class VdfFlowTest(unittest.TestCase):
         cls.web = StaffClients(env["vdf_web"])
 
     def vf(self, who, m, p, b=None): return vdf_client(self.gateway, who.rsplit("/", 1)[-1])(m, p, b)
-    def kim(self, m, p, b=None): return self.web["kim"](m, p, b)
-    def vf_park(self, *a): return self.vf("C01/IC/park", *a)
-    def park(self, m, p, b=None): return self.web["park"](m, p, b)
-    def choi(self, m, p, b=None): return self.web["choi"](m, p, b)
-    def jung(self, m, p, b=None): return self.web["jung"](m, p, b)  # 설비팀 팀장(1차 승인)
+    def kim(self, m, p, b=None): return self.web["M20101"](m, p, b)
+    def vf_park(self, *a): return self.vf("C01/IC/P20101", *a)
+    def park(self, m, p, b=None): return self.web["P20101"](m, p, b)
+    def choi(self, m, p, b=None): return self.web["P20103"](m, p, b)
+    def jung(self, m, p, b=None): return self.web["M20102"](m, p, b)  # 설비팀 팀장(1차 승인)
 
     def lines(self):
         st, pr = self.park("GET", "/purchase/purchase-requests/PR-1042")
@@ -35,10 +35,10 @@ class VdfFlowTest(unittest.TestCase):
         self.assertEqual(st, 200, "요청자 본인은 열 수 있다")
 
     def test_2_scope(self):
-        for who in ("C01/PT/lee", "C02/IC/han"):
+        for who in ("C01/PT/P30101", "C02/IC/P50101"):
             st, _ = vdf_client(self.gateway.removesuffix("/api"), who.rsplit("/", 1)[-1])("GET", "/sap/opu/odata/sap/API_PURCHASEREQ_PROCESS_SRV/A_PurchaseRequisitionHeader('0010001042')")
             self.assertEqual(st, 404, who)
-        st, _ = self.vf_park("GET", "/master/internal/members/C01/IC/park")
+        st, _ = self.vf_park("GET", "/master/internal/members/C01/IC/P20101")
         self.assertEqual(st, 404, "내부 API는 게이트웨이 밖으로 안 나간다")
         for m, p in (("POST", "/purchase/purchase-requests/PR-1042/review"), ("POST", "/purchase/purchase-orders/1/award"),
                      ("GET", "/purchase/purchase-orders/1"), ("GET", "/master/stock")):
@@ -53,7 +53,7 @@ class VdfFlowTest(unittest.TestCase):
         self.assertEqual((st, pr["status"]["code"]), (200, "20"))
         self.assertEqual(self.jung("POST", "/purchase/purchase-requests/PR-1042/approve", {})[0], 403, "팀장은 2차 승인 불가")
         st, pr = self.choi("POST", "/purchase/purchase-requests/PR-1042/approve", {})
-        self.assertEqual((pr["review"]["by"], pr["approval"]["by"]), ("jung", "choi"))
+        self.assertEqual((pr["review"]["by"], pr["approval"]["by"]), ("M20102", "P20103"))
 
         # 공급사별 RFQ 문서 두 개
         st, rfq = self.park("POST", "/purchase/purchase-requests/PR-1042/rfqs", {"suppliers": [{"supplier": "V01"}, {"supplier": "V02"}]})
@@ -180,7 +180,7 @@ class VdfFlowTest(unittest.TestCase):
         st, m = self.park("POST", f"/mail/inbox/{unread['id']}/read", {})
         self.assertTrue(m["read_at"])
         self.assertEqual(self.park("POST", f"/mail/inbox/{unread['id']}/read", {})[1]["read_at"], m["read_at"], "처음 읽은 시각 유지")
-        self.assertEqual(self.web["lee"]("GET", f"/mail/inbox/{unread['id']}")[0], 404, "다른 사업장 메일은 안 보인다")
+        self.assertEqual(self.web["P30101"]("GET", f"/mail/inbox/{unread['id']}")[0], 404, "다른 사업장 메일은 안 보인다")
         st, sent = self.park("GET", "/mail/documents")
         self.assertEqual(st, 200, sent)
         original = next(m for m in sent if m["id"] == quote["reply_to"])
