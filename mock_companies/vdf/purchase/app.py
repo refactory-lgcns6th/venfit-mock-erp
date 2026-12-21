@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlencode
 
-from vdf.common import SEED_ENV, URLS, User, db_env, master, require_role, resolve_user
+from vdf.common import SEED_ENV, URLS, User, db_env, doc_no, master, require_role, resolve_user
 from vdf.purchase import policy
 from kit.events import consume, emit, start_relay
 from kit.web import App, HttpError, Store, call, need, objs, one, qty, rows, scalars
@@ -680,7 +680,7 @@ def offer_view(c, company: str, offer_id: int, request_id: int | None = None) ->
         charges += sum(v for k, v in ln["attrs"].items() if k.endswith("_minor"))
     latest = c.execute("SELECT MAX(revision) FROM vendor_offer WHERE company_id=? AND order_id=?", (company, o["order_id"])).fetchone()[0]
     return {"offer_id": o["id"], "order_id": o["order_id"], "supplier": o["supplier"], "request_key": pr_key(request_id) if request_id else (keys[0] if keys else None),
-            "quotation_no": f"{o['order_id']:010d}", "lifecycle_status": "Awarded" if selected else "Submitted",
+            "quotation_no": doc_no("QTN", o["order_id"]), "lifecycle_status": "Awarded" if selected else "Submitted",
             "selection_note": selected["note"] if selected else None,
             "request_keys": keys, "rfq": o["rfq_name"], "rfq_type": o["rfq_type"],
             "revision": o["revision"], "is_latest": o["revision"] == latest, "external_number": o["external_number"],

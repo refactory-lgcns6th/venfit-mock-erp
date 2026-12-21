@@ -10,7 +10,7 @@ from tests.support import (Client, OAUTH, REDIRECT, authorize_vdf, dodam_api_key
 from tests.test_vdf_sap import PR, PR_HEADER, pr_body
 
 PRODUCT = "/sap/opu/odata/sap/API_PRODUCT_SRV/A_Product?$top=1"
-DOCUMENT = PR_HEADER + "('0000001042')"
+DOCUMENT = PR_HEADER + "('0010001042')"
 ME = "/master/sites/IC/me"
 REQUESTS = "/purchase/sites/IC/approval-requests"
 

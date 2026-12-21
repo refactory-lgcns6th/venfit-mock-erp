@@ -182,6 +182,7 @@ def external(req):
 
 
 def mail(req, path, headers):
+    from vdf.common import doc_id
     target = "/" + path if path.startswith("inbox") else "/internal/sap-mail/" + path
     query = dict(req.query)
     if path.startswith("inbox"):
@@ -191,7 +192,7 @@ def mail(req, path, headers):
             rfq = query["request_for_quotation"]
             if not re.fullmatch(r"[0-9]{10}", rfq):
                 raise HttpError(400, "견적요청 번호는 10자리여야 합니다.")
-            query["request_for_quotation"] = str(int(rfq))
+            query["request_for_quotation"] = str(doc_id("RFQ", rfq))
     query = "?" + urlencode(query) if query else ""
     status, data = call(URLS["mail"], req.method, target + query, headers,
                         req.json if req.method == "POST" else None)
@@ -203,10 +204,11 @@ def mail(req, path, headers):
 
 
 def inbound_view(data):
+    from vdf.common import doc_no
     rfq = data["request_for_quotation"]
     return {**{k: data[k] for k in ("id", "in_reply_to", "references", "message_id", "sender", "sender_name", "subject", "body",
                                     "received_at", "attachments", "link_state", "reply_to_template", "supplier")},
-            "request_for_quotation": rfq and f"{int(rfq):010d}"}
+            "request_for_quotation": rfq and doc_no("RFQ", int(rfq))}
 
 
 for method in ("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"):

@@ -21,11 +21,12 @@ class StaffViewTest(unittest.TestCase):
         cls.db_path = env["data"] / "vdf.purchase.sqlite3"
 
     def create_pr(self, ref):
+        from vdf.common import doc_id  # 서비스 주소를 읽는 모듈이라 start() 뒤에 가져온다
         status, body = vdf_client(self.api.base, "kim")("POST", PR_HEADER, pr_body(ref))
         self.assertEqual(status, 201, body)
         pr = body["d"]["PurchaseRequisition"]
         for step, user in (("review", "jung"), ("approve", "choi")):
-            self.assertEqual(self.staff[user]("POST", f"/purchase/purchase-requests/PR-{int(pr)}/{step}", {})[0], 200)
+            self.assertEqual(self.staff[user]("POST", f"/purchase/purchase-requests/PR-{doc_id('PR', pr)}/{step}", {})[0], 200)
         return pr
 
     def mail_draft(self, pr, ref):
@@ -60,12 +61,13 @@ class StaffViewTest(unittest.TestCase):
         return {r["ExternalReference"]: r for r in body}
 
     def test_integration_documents_list_scope_filters_and_bad_input(self):
+        from vdf.common import doc_id, doc_no
         pr = self.create_pr("staff-receipt-pr")
         rfq = self.sent_rfq(pr, "staff-receipt-mail")
         status, accepted = self.api("POST", QUOTE, self.quote(pr, rfq, "staff-receipt-q1"))
         self.assertEqual(status, 201, accepted)
         self.assertEqual(self.api("POST", QUOTE, self.quote(pr, "9999999999", "staff-receipt-bad"))[0], 422)
-        award = {"ExternalReference": "staff-receipt-award", "ApprovalReference": "ok", "SupplierQuotation": rfq, "Revision": 1,
+        award = {"ExternalReference": "staff-receipt-award", "ApprovalReference": "ok", "SupplierQuotation": accepted["SupplierQuotation"], "Revision": 1,
                  "Note": "납기 충족", "Items": [{"SupplierQuotationItem": "00001", "PurchaseRequisition": pr,
                                               "PurchaseRequisitionItem": "00001", "AwardedQuantity": "6"}]}
         self.assertEqual(self.api("POST", AWARD, award, If_Match='"rev-1"')[0], 200)
@@ -78,6 +80,7 @@ class StaffViewTest(unittest.TestCase):
         self.assertLessEqual(mine, set(found))
         gateway = self.api("GET", filtered(MOCK + "/A_IntegrationDocument", ExternalReference="staff-receipt-q1"))[1]
         self.assertEqual(found["staff-receipt-q1"], gateway["d"]["results"][0])
+        self.assertEqual(found["staff-receipt-q1"]["SupplierQuotation"], doc_no("QTN", doc_id("RFQ", rfq)), "직원 목록도 견적 번호 범위")
         self.assertEqual((found["staff-receipt-bad"]["Status"], found["staff-receipt-bad"]["LogMessage"][0]["LogMessageCode"]), ("rejected", "RFQ_NOT_PUBLISHED"))
         self.assertEqual((found["staff-receipt-legacy"]["ReceivedAt"], found["staff-receipt-legacy"]["LogMessage"][0]["LogMessageText"]),
                          ("2026-01-02T03:04:05Z", "구형 거절"))
@@ -93,29 +96,33 @@ class StaffViewTest(unittest.TestCase):
         self.assertEqual(self.api("GET", "/api/purchase/integration-documents")[0], 404)  # 게이트웨이에는 없다
 
     def test_quotation_history_for_staff(self):
+        from vdf.common import doc_id, doc_no
         pr = self.create_pr("staff-history-pr")
         rfq = self.sent_rfq(pr, "staff-history-mail")
-        self.assertEqual(self.api("POST", QUOTE, self.quote(pr, rfq, "staff-history-r1"))[0], 201)
-        revised = self.quote(pr, rfq, "staff-history-r2", SupplierQuotation=rfq)
+        status, first = self.api("POST", QUOTE, self.quote(pr, rfq, "staff-history-r1"))
+        self.assertEqual(status, 201, first)
+        revised = self.quote(pr, rfq, "staff-history-r2", SupplierQuotation=first["SupplierQuotation"])
         revised["Items"][0]["NetPriceAmount"] = "110000"
         self.assertEqual(self.api("POST", QUOTE, revised, If_Match='"rev-1"')[0], 200)
-        path = f"/purchase/purchase-orders/{int(rfq)}/quotation-history"
+        path = f"/purchase/purchase-orders/{doc_id('RFQ', rfq)}/quotation-history"
         status, history = self.park("GET", path)
         self.assertEqual(status, 200, history)
-        self.assertEqual([(h["Revision"], h["ExternalReference"], h["Items"][0]["NetPriceAmount"]) for h in history],
-                         [(1, "staff-history-r1", "120000"), (2, "staff-history-r2", "110000")])
+        self.assertEqual([(h["Revision"], h["ExternalReference"], h["Items"][0]["NetPriceAmount"], h["SupplierQuotation"]) for h in history],
+                         [(1, "staff-history-r1", "120000", first["SupplierQuotation"]), (2, "staff-history-r2", "110000", first["SupplierQuotation"])])
         self.assertEqual(self.lee("GET", path)[0], 404)
         self.assertEqual(self.kim("GET", path)[0], 403)
-        status, made = self.park("POST", f"/purchase/purchase-requests/PR-{int(pr)}/rfqs", {"suppliers": [{"supplier": "V02"}], "line_nos": [1]})
+        status, made = self.park("POST", f"/purchase/purchase-requests/PR-{doc_id('PR', pr)}/rfqs", {"suppliers": [{"supplier": "V02"}], "line_nos": [1]})
         self.assertEqual(status, 201, made)
         order = made["documents"][0]["order_id"]
         self.assertEqual(self.park("GET", f"/purchase/purchase-orders/{order}/quotation-history"), (200, []))
-        self.assertEqual(self.park("POST", f"/purchase/purchase-orders/{order}/offers", {"external_number": "STAFF-1", "valid_till": later(30),
-                         "lines": [{"order_line": 1, "offered_qty": 4, "unit_minor": 100, "delivery_on": later(10)}]})[0], 201)
+        status, offer = self.park("POST", f"/purchase/purchase-orders/{order}/offers", {"external_number": "STAFF-1", "valid_till": later(30),
+                                  "lines": [{"order_line": 1, "offered_qty": 4, "unit_minor": 100, "delivery_on": later(10)}]})
+        self.assertEqual((status, offer["quotation_no"]), (201, doc_no("QTN", order)), offer)
         history = self.park("GET", f"/purchase/purchase-orders/{order}/quotation-history")[1]
         self.assertEqual([(h["Revision"], h["ExternalReference"], h["SupplierQuotationExternalID"]) for h in history], [(1, None, "STAFF-1")])
 
     def test_linked_mail_shows_reference_and_staff_cannot_approve(self):
+        from vdf.common import doc_id
         pr = self.create_pr("staff-linked-mail-pr")
         linked = self.mail_draft(pr, "staff-linked-mail")
         path = f"/mail/documents/{linked['id']}"
@@ -124,7 +131,7 @@ class StaffViewTest(unittest.TestCase):
         self.assertEqual(status, 409, err)
         self.assertEqual(self.park("GET", path)[1]["state"], "draft")
         self.assertEqual(self.api("POST", f"/api{path}/approve", {"approval_key": "staff-linked-mail", "revision": 1})[0], 200)
-        status, made = self.park("POST", f"/purchase/purchase-requests/PR-{int(pr)}/rfqs", {"suppliers": [{"supplier": "V02"}]})
+        status, made = self.park("POST", f"/purchase/purchase-requests/PR-{doc_id('PR', pr)}/rfqs", {"suppliers": [{"supplier": "V02"}]})
         self.assertEqual(status, 201, made)
         status, own = self.park("POST", "/mail/documents", {"order_id": made["documents"][0]["order_id"]})
         self.assertEqual((status, own["external_ref"]), (201, None))

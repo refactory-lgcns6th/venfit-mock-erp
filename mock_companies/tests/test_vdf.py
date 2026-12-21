@@ -36,7 +36,7 @@ class VdfFlowTest(unittest.TestCase):
 
     def test_2_scope(self):
         for who in ("C01/PT/lee", "C02/IC/han"):
-            st, _ = vdf_client(self.gateway.removesuffix("/api"), who.rsplit("/", 1)[-1])("GET", "/sap/opu/odata/sap/API_PURCHASEREQ_PROCESS_SRV/A_PurchaseRequisitionHeader('0000001042')")
+            st, _ = vdf_client(self.gateway.removesuffix("/api"), who.rsplit("/", 1)[-1])("GET", "/sap/opu/odata/sap/API_PURCHASEREQ_PROCESS_SRV/A_PurchaseRequisitionHeader('0010001042')")
             self.assertEqual(st, 404, who)
         st, _ = self.vf_park("GET", "/master/internal/members/C01/IC/park")
         self.assertEqual(st, 404, "내부 API는 게이트웨이 밖으로 안 나간다")

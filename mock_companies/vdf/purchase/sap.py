@@ -7,7 +7,7 @@ from decimal import Decimal
 from kit.events import emit
 from kit.quote_receipts import check_date, lookup_document, money_scale, receive_document, reference
 from kit.web import HttpError, objs, one, rows, scalars
-from vdf.common import master, require_role, resolve_user
+from vdf.common import doc_id, doc_no, master, require_role, resolve_user
 from vdf.purchase import app as purchase
 
 store = purchase.store
@@ -87,13 +87,13 @@ def fields(data, *allowed):
 
 
 def pr_summary(pr):
-    return {"PurchaseRequisition": number(pr["id"], 10), "PurchaseRequisitionType": pr["doc_type"],
+    return {"PurchaseRequisition": doc_no("PR", pr["id"]), "PurchaseRequisitionType": pr["doc_type"],
             "PurReqnDescription": pr["title"] or pr["reason"]}
 
 
 def pr_items(c, pr):
     for ln in purchase.pr_lines(c, pr["company_id"], pr["id"]):
-        yield {"PurchaseRequisition": number(pr["id"], 10), "PurchaseRequisitionItem": number(ln["line_no"], 5),
+        yield {"PurchaseRequisition": doc_no("PR", pr["id"]), "PurchaseRequisitionItem": number(ln["line_no"], 5),
                "Material": ln["product_code"], "Plant": pr["plant_code"],
                "PurchaseRequisitionItemText": ln["item_name"] or None,
                "RequestedQuantity": units(ln["requested_milli"]), "BaseUnit": ln["uom_code"],
@@ -151,7 +151,7 @@ def create_pr(req, user):
         if duplicate:
             details = {}
             if duplicate["plant_code"] == user.plant and (user.role != "requester" or duplicate["requested_by"] == user.login):
-                details["PurchaseRequisition"] = number(duplicate["id"], 10)
+                details["PurchaseRequisition"] = doc_no("PR", duplicate["id"])
             raise HttpError(409, "같은 외부 참조로 등록된 구매요청이 있습니다.",
                             code="PR_EXTERNAL_REFERENCE_EXISTS", details=details)
         if not c.execute("SELECT 1 FROM code_detail WHERE menu_cd='PRT' AND base_cd=?", (doc_type,)).fetchone():
@@ -199,8 +199,8 @@ def etag(offer, awarded=False):
 
 
 def quote_head(order, offer, awarded):
-    return {"SupplierQuotation": number(order["id"], 10), "SupplierQuotationExternalID": offer["external_number"],
-            "RequestForQuotation": number(order["id"], 10), "Supplier": order["partner_id"],
+    return {"SupplierQuotation": doc_no("QTN", order["id"]), "SupplierQuotationExternalID": offer["external_number"],
+            "RequestForQuotation": doc_no("RFQ", order["id"]), "Supplier": order["partner_id"],
             "QTNLifecycleStatus": "Awarded" if awarded else "Cancelled" if order["state"] == "cancel" else "Submitted",
             "DocumentCurrency": offer["currency"], "QuotationSubmissionDate": odata_date(offer["received_at"]),
             "BindingPeriodValidityEndDate": odata_date(offer["valid_till"])}
@@ -216,9 +216,9 @@ def quote_items(c, order, offer, awarded=None):
                              (offer["company_id"], offer["id"]))):
         no = ln["order_line"]
         origin = source[no]
-        yield {"SupplierQuotation": number(order["id"], 10), "SupplierQuotationItem": number(no, 5),
-               "RequestForQuotation": number(order["id"], 10), "RequestForQuotationItem": number(no, 5),
-               "PurchaseRequisition": number(origin["request_id"], 10),
+        yield {"SupplierQuotation": doc_no("QTN", order["id"]), "SupplierQuotationItem": number(no, 5),
+               "RequestForQuotation": doc_no("RFQ", order["id"]), "RequestForQuotationItem": number(no, 5),
+               "PurchaseRequisition": doc_no("PR", origin["request_id"]),
                "PurchaseRequisitionItem": number(origin["request_idx"], 5),
                "ScheduleLineOrderQuantity": units(ln["offered_milli"]), "OrderQuantityUnit": origin["uom_code"],
                "NetPriceQuantity": units(ln["basis_qty_milli"] if sap_pricing else 1000),
@@ -234,7 +234,7 @@ def purchase_history(c, order):
     for receipt in rows(c.execute("SELECT * FROM goods_receipt WHERE order_id=? ORDER BY posting_date, reference_document", (order["id"],))):
         by_item.setdefault(receipt["line_no"], []).append(receipt)
     for ln in rows(c.execute("SELECT * FROM purchase_order_line WHERE order_id=? AND qty_milli>0 ORDER BY line_no", (order["id"],))):
-        yield {"PurchaseOrder": number(order["id"], 10), "PurchaseOrderItem": number(ln["line_no"], 5),
+        yield {"PurchaseOrder": doc_no("PO", order["id"]), "PurchaseOrderItem": number(ln["line_no"], 5),
                "Supplier": order["partner_id"], "Material": ln["product_code"],
                "OrderDate": odata_date(order["confirmed_at"]), "OrderQuantity": units(ln["qty_milli"]),
                "OrderQuantityUnit": ln["uom_code"], "NetPriceAmount": units(ln["unit_minor"], money_scale(order["currency"])),
@@ -276,7 +276,7 @@ def check_rfq(c, user, data):
     except ValueError:
         raise HttpError(400, "submission_deadline은 ISO 8601 날짜 또는 시각이어야 합니다.") from None
     try:
-        pr = purchase.load_pr(c, user, str(key({"pr": code}, "pr", 10)))
+        pr = purchase.load_pr(c, user, str(doc_id("PR", key({"pr": code}, "pr", 10))))
     except HttpError as exc:
         if exc.status != 404:
             raise
@@ -306,16 +306,16 @@ def prepare_rfq(req):
             if not existing:
                 raise HttpError(404, "RFQ를 찾을 수 없습니다.")
             purchase._sent(c, user, existing["order_id"], "견적요청 메일 발송")
-            return {"request_for_quotation": number(existing["order_id"], 10), "order_id": existing["order_id"]}
+            return {"request_for_quotation": doc_no("RFQ", existing["order_id"]), "order_id": existing["order_id"]}
         if existing:
             if not existing["published_at"]:
                 check_rfq(c, user, data)
-            return {"request_for_quotation": number(existing["order_id"], 10), "order_id": existing["order_id"]}
+            return {"request_for_quotation": doc_no("RFQ", existing["order_id"]), "order_id": existing["order_id"]}
         ref, args = check_rfq(c, user, data)
         made = purchase.make_rfq(c, user, args)
         oid = made["documents"][0]["order_id"]
         c.execute("UPDATE rfq_bidder SET mail_ref=? WHERE order_id=?", (ref, oid))
-        return {"request_for_quotation": number(oid, 10), "order_id": oid}
+        return {"request_for_quotation": doc_no("RFQ", oid), "order_id": oid}
 
 
 def parsed_quote(data):
@@ -378,7 +378,7 @@ def check_match(match, required):
 
 
 def record_quote(c, user, data, match):
-    oid = int(data["RequestForQuotation"])
+    oid = doc_id("RFQ", data["RequestForQuotation"])
     order = next((row for row in scoped_orders(c, user) if row["id"] == oid), None)
     if not order or not order["published_at"]:
         raise HttpError(422, "발행한 RFQ를 찾을 수 없습니다.", code="RFQ_NOT_PUBLISHED")
@@ -389,7 +389,7 @@ def record_quote(c, user, data, match):
     if order["state"] != "sent" or selection(c, order):
         raise HttpError(409, "견적이 마감되었습니다.", code="QUOTE_CLOSED")
     if editing:
-        if data["SupplierQuotation"] != number(oid, 10) or current is None:
+        if data["SupplierQuotation"] != doc_no("QTN", oid) or current is None:
             raise HttpError(404, "수정할 견적을 찾을 수 없습니다.")
         if match != etag(current):
             raise HttpError(409, "다른 견적판이 이미 반영되었습니다.", code="STALE_REVISION")
@@ -404,7 +404,7 @@ def record_quote(c, user, data, match):
     for item in data["Items"]:
         key_no = item["RequestForQuotationItem"]
         origin = asked.get(key_no)
-        if (origin is None or key_no in seen or item["PurchaseRequisition"] != number(origin["request_id"], 10)
+        if (origin is None or key_no in seen or item["PurchaseRequisition"] != doc_no("PR", origin["request_id"])
                 or item["PurchaseRequisitionItem"] != number(origin["request_idx"], 5)):
             raise HttpError(422, "견적 품목과 RFQ·구매요청 품목이 일치하지 않습니다.", code="RFQ_ITEM_MISMATCH")
         seen.add(key_no)
@@ -430,7 +430,7 @@ def record_quote(c, user, data, match):
         raise HttpError(422, exc.message, code="QUOTE_INVALID") from exc
     c.execute("UPDATE vendor_offer SET received_at=? WHERE id=?", (data["QuotationSubmissionDate"], offer_id))
     offer = current_offer(c, order)
-    snap = {**data, "SupplierQuotation": number(oid, 10), "Revision": offer["revision"], "SnapshotKey": number(offer_id, 10),
+    snap = {**data, "SupplierQuotation": doc_no("QTN", oid), "Revision": offer["revision"], "SnapshotKey": number(offer_id, 10),
             "Items": snapshot_items}
     c.execute("INSERT INTO quotation_snapshot VALUES (?,?,?)",
               (offer_id, data["ExternalReference"], json.dumps(snap, ensure_ascii=False)))
@@ -460,7 +460,7 @@ def parsed_award(data):
 
 
 def record_award(c, user, data, match):
-    oid = int(data["SupplierQuotation"])
+    oid = doc_id("QTN", data["SupplierQuotation"])
     order = next((row for row in scoped_orders(c, user) if row["id"] == oid), None)
     offer = current_offer(c, order) if order else None
     if not offer:
@@ -486,7 +486,7 @@ def record_award(c, user, data, match):
                 or amount > Decimal(prior["ScheduleLineOrderQuantity"]) * 1000):
             raise HttpError(422, "선정 품목과 수량이 견적 범위를 벗어났습니다.", code="AWARD_INVALID")
         seen.add(no)
-        pr = purchase.load_pr(c, user, item["PurchaseRequisition"])
+        pr = purchase.load_pr(c, user, str(doc_id("PR", item["PurchaseRequisition"])))
         line = next(ln for ln in purchase.pr_lines(c, user.company, pr["id"]) if ln["line_no"] == int(item["PurchaseRequisitionItem"]))
         if pr["pa_001"] != "30" or amount > purchase.available_to_award(c, user.company, pr["id"], line, oid):
             raise HttpError(422, "선정 수량이 구매요청의 승인 범위를 벗어났습니다.", code="AWARD_INVALID")
@@ -570,7 +570,7 @@ def history(c, user, query):
         raise HttpError(400, "Revision 필터는 양의 정수 문자열이어야 합니다.")
     result = []
     for order in scoped_orders(c, user):
-        if "SupplierQuotation" in query and query["SupplierQuotation"] != number(order["id"], 10):
+        if "SupplierQuotation" in query and query["SupplierQuotation"] != doc_no("QTN", order["id"]):
             continue
         for offer in rows(c.execute("SELECT * FROM vendor_offer WHERE order_id=? ORDER BY revision", (order["id"],))):
             if "Revision" in query and query["Revision"] != str(offer["revision"]):
@@ -592,7 +592,7 @@ def history(c, user, query):
 
 def view_orders(c, user, entity):
     for order in scoped_orders(c, user):
-        rfq = {"RequestForQuotation": number(order["id"], 10)}
+        rfq = {"RequestForQuotation": doc_no("RFQ", order["id"])}
         if entity == "A_RequestForQuotation":
             lifecycle = "Cancelled" if order["state"] == "cancel" else "Published" if order["published_at"] else "InPreparation"
             yield {**rfq, "RFQLifecycleStatus": lifecycle, "RFQPublishingDate": odata_date(order["published_at"]),
@@ -602,7 +602,7 @@ def view_orders(c, user, entity):
         elif entity == "A_RequestForQuotationItem":
             for line in rfq_items(c, order):
                 yield {**rfq, "RequestForQuotationItem": number(line["line_no"], 5),
-                       "PurchaseRequisition": number(line["request_id"], 10),
+                       "PurchaseRequisition": doc_no("PR", line["request_id"]),
                        "PurchaseRequisitionItem": number(line["request_idx"], 5), "Material": line["item_code"]}
         elif entity == "A_PurchaseOrderHistory":
             yield from purchase_history(c, order)
@@ -683,7 +683,7 @@ def save_new_receipt(c, user, data, match, save):
 def get_rfq_for_mail(req):
     user = resolve_user(req)
     require_role(user, "buyer")
-    oid = key(req.params, "number", 10)
+    oid = doc_id("RFQ", key(req.params, "number", 10))
     with store.read() as c:
         order = purchase.load_order(c, user, oid)
         found = one(c.execute("SELECT published_at FROM rfq_bidder WHERE order_id=?", (oid,)))
@@ -691,7 +691,7 @@ def get_rfq_for_mail(req):
             raise HttpError(422, "발행 중인 RFQ를 찾을 수 없습니다.", code="RFQ_INPUT_INVALID")
         if not supplier_contact(user, order["partner_id"], order["contact_code"], req.query.get("recipient")):
             raise HttpError(422, "RFQ 수신자를 확인해 주세요.", code="RFQ_INPUT_INVALID")
-        return {"request_for_quotation": number(oid, 10), "order_id": oid}
+        return {"request_for_quotation": doc_no("RFQ", oid), "order_id": oid}
 
 
 def list_receipts(req):
@@ -720,7 +720,7 @@ def quotation_history(req):
     require_role(user, "buyer")
     with store.read() as c:
         order = purchase.load_order(c, user, req.params["order_id"])
-        return history(c, user, {"SupplierQuotation": number(order["id"], 10)})
+        return history(c, user, {"SupplierQuotation": doc_no("QTN", order["id"])})
 
 
 def mount(app):

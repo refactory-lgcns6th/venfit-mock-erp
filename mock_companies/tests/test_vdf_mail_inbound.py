@@ -40,6 +40,7 @@ class VdfMailInboundTest(unittest.TestCase):
         return self.mail("POST", f"/internal/inbox/C01/{plant}", {"sender": "sales@v19.example", "subject": "RE: 견적 요청", **body})
 
     def test_1_reply_links_rfq_and_supplier(self):
+        from vdf.common import doc_no  # 서비스 주소를 읽는 모듈이라 start() 뒤에 가져온다
         doc = self.park("GET", f"/mail/documents/{self.rfq['id']}")[1]
         self.assertRegex(doc["message_id"], r"^<\d+\.C01@mail\.vdf\.example>$", "보낸 메일의 Message-ID")
         order = self.park("GET", f"/purchase/purchase-orders/{doc['order_id']}")[1]
@@ -65,12 +66,13 @@ class VdfMailInboundTest(unittest.TestCase):
         self.assertIsNotNone(m["received_at"], "도착 시각이 없으면 받은 시각")
 
         # Ven:Fit 외부 조회: SAP RFQ 번호(10자리)로 거르고(구매 서비스 rfq 키로는 안 걸린다), 상세에는 첨부 내용까지
-        rfq = f"{doc['order_id']:010d}"
+        rfq = doc_no("RFQ", doc["order_id"])
         st, listed = self.vf_park("GET", f"/mail/inbox?request_for_quotation={rfq}")
         self.assertEqual(st, 200, listed)
         self.assertTrue({m["id"], ref["id"]} <= {x["id"] for x in listed})
         self.assertTrue(all(x["request_for_quotation"] == rfq for x in listed))
-        self.assertNotIn(m["id"], self.ids(f"/mail/inbox?request_for_quotation={order['rfq_id']:010d}"))
+        self.assertNotIn(m["id"], self.ids(f"/mail/inbox?request_for_quotation={doc_no('RFQ', order['rfq_id'])}"))
+        self.assertEqual(self.ids(f"/mail/inbox?request_for_quotation={doc['order_id']:010d}"), set(), "범위 밖 번호는 없음")
         self.assertEqual(self.ids(f"/mail/inbox?request_for_quotation={rfq}&link_state=linked"), {x["id"] for x in listed})
         self.assertEqual(self.ids(f"/mail/inbox?request_for_quotation={rfq}&link_state=unlinked"), set())
         self.assertEqual(self.vf_park("GET", "/mail/inbox?request_for_quotation=1")[0], 400, "SAP RFQ 번호는 10자리")
@@ -98,6 +100,7 @@ class VdfMailInboundTest(unittest.TestCase):
         self.assertNotIn(mid, [x["message_id"] for x in self.vf("C01/PT/lee", "GET", "/mail/inbox")[1]])
 
     def test_3_unlinked_and_po_reply(self):
+        from vdf.common import doc_no
         st, m = self.receive(message_id=new_id(), subject="신제품 소개")
         self.assertEqual(st, 201, m)
         self.assertEqual((m["link_state"], m["reply_to"], m["order_id"], m["request_for_quotation"], m["supplier"], m["attachments"]),
@@ -128,7 +131,7 @@ class VdfMailInboundTest(unittest.TestCase):
                          (201, "linked", "PO", self.po["order_id"], None), "발주서 회신은 견적요청 번호가 없다")
         inbox = {x["id"]: x for x in self.vf_park("GET", "/mail/inbox")[1]}
         self.assertEqual((inbox[m["id"]]["link_state"], inbox[po["id"]]["reply_to_template"]), ("unlinked", "PO"), "Ven:Fit도 같은 권한 범위를 본다")
-        self.assertNotIn(po["id"], self.ids(f"/mail/inbox?request_for_quotation={self.po['order_id']:010d}"), "같은 발송 건이라도 발주서 회신은 빠진다")
+        self.assertNotIn(po["id"], self.ids(f"/mail/inbox?request_for_quotation={doc_no('RFQ', self.po['order_id'])}"), "같은 발송 건이라도 발주서 회신은 빠진다")
 
         # link_state 필터
         unlinked, linked = self.ids("/mail/inbox?link_state=unlinked"), self.ids("/mail/inbox?link_state=linked")

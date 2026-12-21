@@ -60,11 +60,12 @@ class SapPurchaseTest(unittest.TestCase):
             return response.status, json.load(response), response.headers["ETag"]
 
     def create_pr(self, ref):
+        from vdf.common import doc_id  # 서비스 주소를 읽는 모듈이라 start() 뒤에 가져온다
         status, body = vdf_client(self.url, "kim")("POST", PR_HEADER, pr_body(ref))
         self.assertEqual(status, 201, body)
         pr = body["d"]["PurchaseRequisition"]
         for step, user in (("review", "jung"), ("approve", "choi")):
-            status, response = self.staff[user]("POST", f"/purchase/purchase-requests/PR-{int(pr)}/{step}", {})
+            status, response = self.staff[user]("POST", f"/purchase/purchase-requests/PR-{doc_id('PR', pr)}/{step}", {})
             self.assertEqual(status, 200, response)
         return pr
 
@@ -104,6 +105,7 @@ class SapPurchaseTest(unittest.TestCase):
         return result["d"]["results"][0]
 
     def test_quote_revision_replay_history_and_award_without_po(self):
+        from vdf.common import doc_id, doc_no
         pr = self.create_pr("sap-quote-pr")
         rfq = self.sent_rfq(pr, "sap-quote-mail")
         first = self.quote(pr, rfq, "sap-quote-r1")
@@ -144,13 +146,19 @@ class SapPurchaseTest(unittest.TestCase):
         self.assertEqual((st, [ln["AwardedQuantity"] for ln in items["d"]["results"]]), (200, ["6", "0"]))
         self.assertEqual(self.api("GET", MOCK + "/A_PurchaseOrderHistory")[1], initial_pos)
         with sqlite3.connect(self.db_path) as db:
-            self.assertEqual(db.execute("SELECT note FROM quotation_selection WHERE order_id=?", (int(qtn),)).fetchone(), ("납기 충족",))
-        st, po = self.staff["park"]("POST", f"/purchase/purchase-orders/{int(rfq)}/award",
+            self.assertEqual(db.execute("SELECT note FROM quotation_selection WHERE order_id=?", (doc_id("QTN", qtn),)).fetchone(), ("납기 충족",))
+        st, po = self.staff["park"]("POST", f"/purchase/purchase-orders/{doc_id('RFQ', rfq)}/award",
                             {"offer_id": int(revised["SnapshotKey"])})
         self.assertEqual((st, po["total"]["net_minor"]), (200, 330000))
-        st, history = self.api("GET", filtered(MOCK + "/A_PurchaseOrderHistory", PurchaseOrder=rfq))
+        po_no = doc_no("PO", doc_id("RFQ", rfq))
+        st, history = self.api("GET", filtered(MOCK + "/A_PurchaseOrderHistory", PurchaseOrder=po_no))
         self.assertEqual((st, [(item["OrderQuantity"], item["PriceBasisQuantity"]) for item in history["d"]["results"]]),
                          (200, [("6", "2")]))
+        self.assertEqual(len({pr, rfq, qtn, po_no}), 4, "같은 발송 건이라도 PR·RFQ·견적·PO 번호 범위가 다르다")
+        self.assertEqual((pr[:3], rfq[0], qtn[0], po_no[:2]), ("001", "7", "8", "45"))
+        old = f"{doc_id('RFQ', rfq):010d}"
+        for path in (RFQ + f"/A_RequestForQuotation('{old}')", QTN + f"/A_SupplierQuotation('{rfq}')"):
+            self.assertEqual(self.api("GET", path)[0], 404, f"범위 밖 번호는 없음: {path}")
 
     def test_absent_rfq_and_atomic_rejection(self):
         pr = self.create_pr("sap-reject-pr")
@@ -180,6 +188,7 @@ class SapPurchaseTest(unittest.TestCase):
         self.assertEqual(responses[0][1], responses[1][1])
 
     def test_staff_award_cannot_exceed_other_suppliers_open_selection(self):
+        from vdf.common import doc_id
         for external_qty, staff_qty, expected in ((10, 10, 409), (6, 4, 200)):
             with self.subTest(external_qty=external_qty, staff_qty=staff_qty):
                 pr = self.create_pr(f"sap-split-pr-{external_qty}")
@@ -192,7 +201,7 @@ class SapPurchaseTest(unittest.TestCase):
                                     "PurchaseRequisitionItem": "00001", "AwardedQuantity": str(external_qty)}]}
                 self.assertEqual(self.api("POST", AWARD, award, If_Match='"rev-1"')[0], 200)
                 staff = self.staff["park"]
-                status, made = staff("POST", f"/purchase/purchase-requests/PR-{int(pr)}/rfqs",
+                status, made = staff("POST", f"/purchase/purchase-requests/PR-{doc_id('PR', pr)}/rfqs",
                                      {"suppliers": [{"supplier": "V02"}], "line_nos": [1]})
                 self.assertEqual(status, 201, made)
                 order = made["documents"][0]["order_id"]
@@ -206,7 +215,7 @@ class SapPurchaseTest(unittest.TestCase):
                 self.assertEqual(status, expected, result)
                 if expected == 200:
                     self.assertEqual(result["lines"][0]["qty_milli"], 4000)
-                    own_order = f"/purchase/purchase-orders/{int(rfq)}/award"
+                    own_order = f"/purchase/purchase-orders/{doc_id('RFQ', rfq)}/award"
                     self.assertEqual(staff("POST", own_order, {"offer_id": int(quote["SnapshotKey"])})[0], 200)
                 else:
                     self.assertEqual(result["error"]["remaining"], 0)
@@ -228,9 +237,10 @@ class SapPurchaseTest(unittest.TestCase):
         self.assertEqual((normalized_decimal("12.340", "x", 2), normalized_decimal("120000.00", "x", 0)), ("12.34", "120000"), "끝자리 0은 자릿수가 아니다")
 
     def test_staff_mail_cannot_be_approved_through_external_api(self):
+        from vdf.common import doc_id
         pr = self.create_pr("sap-staff-mail-pr")
         staff = self.staff["park"]
-        st, made = staff("POST", f"/purchase/purchase-requests/PR-{int(pr)}/rfqs", {"suppliers": [{"supplier": "V01"}]})
+        st, made = staff("POST", f"/purchase/purchase-requests/PR-{doc_id('PR', pr)}/rfqs", {"suppliers": [{"supplier": "V01"}]})
         self.assertEqual(st, 201, made)
         st, doc = staff("POST", "/mail/documents", {"order_id": made["documents"][0]["order_id"]})
         self.assertEqual(st, 201, doc)
@@ -281,6 +291,7 @@ class SapPurchaseTest(unittest.TestCase):
         self.assertEqual(self.api("GET", path)[1]["attempt_count"], 1)
 
     def test_mail_only_publishes_after_confirmed_delivery(self):
+        from vdf.common import doc_id
         pr = self.create_pr("sap-mail-pr")
         draft = self.draft(pr, "sap-mail-ref", attachments=[{"filename": "spec.txt", "mime_type": "text/plain", "content_base64": "MTIz"}])
         status, mail = self.api("POST", "/api/mail/documents", draft)
@@ -316,6 +327,8 @@ class SapPurchaseTest(unittest.TestCase):
                     "recipient": draft["recipient"], "request_for_quotation": rfq}
         status, followup = self.api("POST", "/api/mail/documents", reminder)
         self.assertEqual((status, followup["request_for_quotation"]), (201, rfq))
+        old = {**reminder, "external_ref": "sap-reminder-old", "request_for_quotation": f"{doc_id('RFQ', rfq):010d}"}
+        self.assertEqual(self.api("POST", "/api/mail/documents", old)[0], 404, "범위 밖 RFQ 번호는 없음")
 
     def test_pr_keys_filters_scope_and_bad_input(self):
         body = pr_body("sap-pr-test")
@@ -371,3 +384,10 @@ class SapPurchaseTest(unittest.TestCase):
                              ("POST", "/api/purchase/quote-handoffs"), ("POST", RFQ + "/A_RequestForQuotation"),
                              ("PATCH", QTN + "/A_SupplierQuotation('0000000001')"), ("GET", products + "/$metadata")):
             self.assertEqual(self.api(method, path)[0], 404, path)
+
+    def test_document_number_ranges_round_trip_and_out_of_range(self):
+        from vdf.common import doc_id, doc_no
+        numbers = {kind: doc_no(kind, 75) for kind in ("PR", "RFQ", "QTN", "PO")}
+        self.assertEqual(numbers, {"PR": "0010000075", "RFQ": "7000000075", "QTN": "8000000075", "PO": "4500000075"})
+        self.assertEqual({doc_id(kind, no) for kind, no in numbers.items()}, {75}, "만들기·풀기 왕복")
+        self.assertEqual((doc_id("RFQ", "0000000075"), doc_id("PR", "0010000000")), (0, 0), "범위 밖은 없는 id")

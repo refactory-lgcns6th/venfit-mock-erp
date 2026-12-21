@@ -9,7 +9,7 @@ from urllib.parse import urlencode
 
 from kit.quote_receipts import reference
 from kit.web import HttpError, call, fingerprint, objs, one, rows, scalars
-from vdf.common import URLS, require_role, resolve_user
+from vdf.common import URLS, doc_no, require_role, resolve_user
 from vdf.mail import app as mail
 
 store = mail.store
@@ -62,7 +62,7 @@ def view(c, doc, meta):
             "external_ref": meta["external_ref"] if meta else None, "kind": meta["kind"] if meta else "RFQ",
             "attachments": [{"filename": f["filename"], "mime_type": f["mime_type"], "bytes": len(f["content"])} for f in files],
             "approval_key": delivery["approval_key"] if delivery else None,
-            "request_for_quotation": meta["request_for_quotation"] if meta else f"{doc['res_id']:010d}",
+            "request_for_quotation": meta["request_for_quotation"] if meta else doc_no("RFQ", doc["res_id"]),
             "delivery_status": status, "message_id": message_id(doc) if count else None,
             "attempt_count": count, "last_error": meta["last_error"] if meta else None}
 
