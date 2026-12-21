@@ -7,7 +7,7 @@ from pathlib import Path
 
 SRC = Path(__file__).resolve().parent
 OUT = SRC.parent
-MANUALS = {"mock-erp": "mock-erp-manual.pdf", "erp-first": "erp-first-manual.pdf", "narugyeol": "narugyeol-manual.pdf"}
+MANUALS = {"mock-erp": "mock-erp-manual.pdf"}
 CHROME = os.environ.get("CHROME", r"C:\Program Files\Google\Chrome\Application\chrome.exe")
 
 for name in sys.argv[1:] or MANUALS:

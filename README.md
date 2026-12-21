@@ -11,7 +11,7 @@
 ![Kubernetes](https://img.shields.io/badge/kind-Kubernetes-326CE5?logo=kubernetes&logoColor=white)
 ![Argo CD](https://img.shields.io/badge/Argo%20CD-GitOps-EF7B4D?logo=argo&logoColor=white)
 
-**Re:Factory 5조 최종 프로젝트 벤핏(Ven:Fit)이 고객사 ERP와 어떻게 이어지는지, ERP 네 곳을 직접 띄워 시연하고 검증하는 저장소입니다.**
+**Re:Factory 5조 최종 프로젝트 벤핏(Ven:Fit)이 고객사 ERP와 어떻게 이어지는지, 고객사 ERP 두 곳을 직접 띄워 시연하고 검증하는 저장소입니다.**
 
 [한눈에 보기](#한눈에-보기) · [화면](#화면-둘러보기) · [구조](#어떻게-이어지나) · [빠른 시작](#빠른-시작) · [매뉴얼](#사용-매뉴얼) · [문서](#문서) · [협업](#협업-규칙)
 
@@ -37,22 +37,6 @@
 <b>mock 고객사 ERP · K-ERP형 구매·입고</b><br>
 청구품의 → 결재 → 견적요청·비교 → 발주 → 입고·검사·재고 반영. 사번 × 사업장 × 메뉴 × 행위 권한.<br>
 <sub>직원 화면 <code>:8200</code> · Ven:Fit API <code>:8201/erp</code> · <a href="mock_companies/README.md#도담푸드-k-erp형">mock_companies</a></sub>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-<a href="docs/images/erp-first/work-compare.png"><img src="docs/images/erp-first/work-compare.png" alt="ERP_first 벤핏 Work 견적 비교"></a>
-<h3>ERP_first</h3>
-<b>기존 시연 · ERP + 벤핏 Chat·Work 한 서버</b><br>
-자연어 요청 접수, 견적요청·비교·ERP 전달, 시연 메일함, 법령 검토, 현장 입고·검수.<br>
-<sub>화면 <code>:8765</code> · <a href="ERP_first/README.md">ERP_first</a></sub>
-</td>
-<td width="50%" valign="top">
-<a href="docs/images/narugyeol/compare.png"><img src="docs/images/narugyeol/compare.png" alt="나루결 ERP 공급사 견적 비교"></a>
-<h3>나루결 ERP</h3>
-<b>A안 · 문서 분리형 구매 ERP</b><br>
-구매요청·견적요청·공급사 견적·발주를 각각의 전표로. RFQ 메일 로컬 큐, Ven:Fit 조회 API.<br>
-<sub>화면 <code>:8768</code> · <a href="ERP_second/README.md">ERP_second</a></sub>
 </td>
 </tr>
 </table>
@@ -93,33 +77,6 @@
 
 </details>
 
-<details>
-<summary><b>ERP_first</b> · 벤핏 Chat·Work와 ERP를 한 서버로</summary>
-<br>
-
-| | |
-| :---: | :---: |
-| <img src="docs/images/erp-first/login.png" alt="ERP_first 시연 계정 로그인"> | <img src="docs/images/erp-first/dashboard.png" alt="ERP_first 구매 운영 대시보드"> |
-| 시연 계정 5개로 로그인 | 구매 운영 대시보드 |
-| <img src="docs/images/erp-first/work-requests.png" alt="ERP_first 벤핏 Work"> | <img src="docs/images/erp-first/receipt.png" alt="ERP_first 현장 입고·검수"> |
-| 벤핏 Work와 시나리오 안내 | 현장 입고·검수 |
-
-<sub>API 키 없이 찍은 화면입니다. 자연어 접수와 법령 답변은 <code>ANTHROPIC_API_KEY</code>가 있어야 합니다.</sub>
-
-</details>
-
-<details>
-<summary><b>나루결 ERP</b> · 전표를 나누고 링크로 잇는 A안</summary>
-<br>
-
-| | |
-| :---: | :---: |
-| <img src="docs/images/narugyeol/list.png" alt="나루결 구매요청 조회"> | <img src="docs/images/narugyeol/rfq.png" alt="나루결 견적요청 상세"> |
-| 구매요청 조회 | 견적요청과 공급사 메일 |
-| <img src="docs/images/narugyeol/po.png" alt="나루결 발주서"> | <img src="docs/images/narugyeol/request-remaining.png" alt="나루결 원본 요청 잔량"> |
-| 출처 견적이 남는 발주서 | 원본 요청의 발주 수량과 잔량 |
-
-</details>
 
 ## 어떻게 이어지나
 
@@ -141,7 +98,6 @@ flowchart LR
 ```
 
 - VDF와 도담은 **서로 모르는 두 회사**입니다. 각자 외부 API 하나로만 Ven:Fit과 이어집니다.
-- ERP_first와 나루결은 한 서버에 화면·API·SQLite를 담은 시연용 ERP입니다. 나루결은 Ven:Fit 백엔드용 읽기 전용 조회 API를 엽니다.
 - 주소, 헤더, 허용 경로, 오류 형식, 워크북과 다른 점은 [Ven:Fit 연결 대응표](mock_companies/docs/venfit-integration.md)에 있습니다.
 
 ## 빠른 시작
@@ -151,12 +107,10 @@ Python 3.11 이상만 있으면 됩니다. 저장소 루트에서 실행합니�
 | ERP | 실행 | 열기 |
 | --- | --- | --- |
 | VDF + 도담 | `python -B mock_companies\run.py --reset --demo` | http://127.0.0.1:8100 · http://127.0.0.1:8200 |
-| ERP_first | `python -B ERP_first\server.py --setup` 후 `python -B ERP_first\server.py` | http://127.0.0.1:8765 |
-| 나루결 ERP | `python -B ERP_second\server.py --setup` 후 `python -B ERP_second\server.py` | http://127.0.0.1:8768 |
 
 - 로그인 대신 화면에서 계정이나 사번을 고릅니다.
 - mock ERP는 `--demo`를 빼면 회사와 관리자 계정만 있는 **빈 ERP**로 시작합니다. Docker(`docker compose up --build`)나 kind + Argo CD(`mock_companies\deploy\local-up.ps1`)로도 같은 주소에 뜹니다.
-- 포트가 겹치지 않아 네 ERP를 함께 띄울 수 있습니다.
+- 두 회사의 포트가 겹치지 않아 함께 띄울 수 있습니다.
 
 ## 사용 매뉴얼
 
@@ -165,8 +119,6 @@ Python 3.11 이상만 있으면 됩니다. 저장소 루트에서 실행합니�
 | 매뉴얼 | 내용 |
 | --- | --- |
 | [mock ERP 실행·사용 설명서](docs/manuals/mock-erp-manual.pdf) | VDF·도담 실행(run.py, Docker, kind), 계정, 화면별 업무, Ven:Fit 연결 |
-| [ERP_first 실행·사용 매뉴얼](docs/manuals/erp-first-manual.pdf) | 실행과 API 키, 계정, Chat·Work 견적 처리, 입고·검수, 시연 시나리오 |
-| [나루결 ERP 실행·사용 매뉴얼](docs/manuals/narugyeol-manual.pdf) | 실행, 계정, 구매요청부터 부분 발주까지, Ven:Fit 조회 API |
 
 ## 문서
 
@@ -174,8 +126,6 @@ Python 3.11 이상만 있으면 됩니다. 저장소 루트에서 실행합니�
 | --- | --- |
 | [mock_companies/README.md](mock_companies/README.md) | mock ERP 전체 설명: 기준정보, 직원 화면, 구조, Kafka 이벤트, 회사별 API |
 | [mock_companies/docs/venfit-integration.md](mock_companies/docs/venfit-integration.md) | Ven:Fit 연결 대응표 |
-| [ERP_first/README.md](ERP_first/README.md) · [SYSTEM_FLOW.md](ERP_first/SYSTEM_FLOW.md) | 기존 시연 ERP의 실행, 데이터 구조, 화면·버튼별 API |
-| [ERP_second/README.md](ERP_second/README.md) · [MANUAL.md](ERP_second/MANUAL.md) | 나루결 ERP 실행과 인수인계 |
 | [docs/README.md](docs/README.md) | docs 폴더 안내 (매뉴얼, 이미지, 법령 원문) |
 
 ## 저장소 구조
@@ -188,33 +138,26 @@ venfit-mock-erp/
 │   ├── deploy/            k8s 매니페스트, Argo CD Application, kind 스크립트
 │   ├── docs/              Ven:Fit 연결 대응표
 │   └── tests/
-├── ERP_first/             기존 시연: ERP + 벤핏 Chat·Work·메일함·법령 (한 서버)
-├── ERP_second/            나루결 ERP: 문서 분리형 A안 (한 서버)
 └── docs/
     ├── manuals/           ERP별 사용 매뉴얼 PDF + 원본(src/)
     ├── images/            README·매뉴얼 화면 캡처와 로고(brand/)
-    └── law_file/          법령 공식 원문 보관본 (ERP_first 법령 검토가 읽음)
+    └── law_file/          법령 공식 원문 보관본
 ```
 
 ## 준비물과 포트
 
-- **Python 3.11 이상**, SQLite 3.37 이상(Python에 포함). 세 폴더 모두 표준 라이브러리만 씁니다. mock_companies의 Docker 이미지만 Kafka 연결에 `kafka-python`을 설치합니다.
+- **Python 3.11 이상**, SQLite 3.37 이상(Python에 포함). 표준 라이브러리만 씁니다. mock_companies의 Docker 이미지만 Kafka 연결에 `kafka-python`을 설치합니다.
 - mock_companies를 Docker나 kind로 띄울 때만 Docker Desktop, kind, kubectl, PowerShell 7이 필요합니다.
-- ERP_first의 자연어 접수·법령 기능만 `ANTHROPIC_API_KEY`가 필요합니다(`ERP_first/.env.example` → `.env.local`). 키와 `.env.local`은 커밋하지 않습니다.
 
 | 사용처 | 포트 |
 | --- | --- |
 | VDF디스플레이 | 8100 화면 · 8101 Ven:Fit API · 8111–8113 내부 서비스 |
 | 도담푸드 | 8200 화면 · 8201 Ven:Fit API · 8211–8213 내부 서비스 |
-| ERP_first | 8765–8767 |
-| 나루결 ERP | 8768 |
 
 ## 테스트
 
 ```bat
 cd mock_companies && python -B -m unittest discover -s tests -t . -v && cd ..
-python -B -m unittest discover -s ERP_first/tests -v
-python -B -m unittest discover -s ERP_second/tests -v
 ```
 
 ## 협업 규칙
@@ -222,8 +165,6 @@ python -B -m unittest discover -s ERP_second/tests -v
 | 폴더 | 담당 |
 | --- | --- |
 | `mock_companies/` | 반정욱 |
-| `ERP_first/` | yhi9839 |
-| `ERP_second/` | kmg8187 |
 
 - `feature/*` → `develop` → `main` 순서로 PR로만 합칩니다. 이슈·PR은 [org `.github` 레포](https://github.com/refactory-lgcns6th/.github)의 템플릿을 따릅니다.
 - 다른 사람 폴더를 고쳐야 하면 먼저 담당자에게 알립니다.
