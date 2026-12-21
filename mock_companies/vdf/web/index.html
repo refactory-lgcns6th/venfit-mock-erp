@@ -8,11 +8,11 @@
 <!-- 배치: SAP Fiori 업무 화면(흰 셸 바, Launchpad 타일 홈, List Report 필터 바·표 툴바, Object Page 머리·진행 단계·탭 섹션·오른쪽 기록)을 따른다.
      업무 구조(구매요청 → 견적요청 메일 발송·RFQ 발행 → 공급사 견적 → 낙찰 → 발주, 인터페이스 처리 결과)는 SAP S/4HANA 2025 구매를 참고한다.
      구매요청서·견적요청서의 항목과 순서는 가상 고객사(VDF) PR 양식과 RFQ 작성 정책(purchase/policy.py)을 따른다.
-     색은 SAP Horizon 테마 공개 값(SAP/theming-base-content sap_horizon), 서체는 "72"가 설치돼 있으면 쓰고 없으면 Arial(웹폰트는 내려받지 않음).
+     색은 강조색만 VDF 로고 진홍 #B0124F, 나머지는 SAP Horizon 테마 공개 값(SAP/theming-base-content sap_horizon), 서체는 "72"가 설치돼 있으면 쓰고 없으면 Arial(웹폰트는 내려받지 않음).
      SAP 로고·상표 이미지는 쓰지 않는다. 왼쪽 위 표시는 회사(VDF) 로고다. -->
 <style>
-  /* 색 변수(Horizon): --p 강조, --link 링크, --line 표·카드 선, --line-2 버튼 테두리, --field 입력 테두리, --muted 라벨, --bg 페이지, --ok 성공, --warn 경고, --bad 오류, --neutral 중립 */
-  :root { --shell: #fff; --p: #0070f2; --p-h: #0064d9; --p-l: #ebf8ff; --link: #0064d9; --info: #0070f2;
+  /* 색 변수: 강조(--p·--link·--info)는 VDF 로고 진홍 #B0124F, 나머지는 Horizon. --p 강조, --link 링크, --line 표·카드 선, --line-2 버튼 테두리, --field 입력 테두리, --muted 라벨, --bg 페이지, --ok 성공, --warn 경고, --bad 오류, --neutral 중립 */
+  :root { --shell: #fff; --p: #b0124f; --p-h: #950f43; --p-l: #fbeaf0; --link: #b0124f; --info: #b0124f;
     --ink: #131e29; --line: #e5e5e5; --line-2: #bcc3ca; --field: #556b81; --hover: #eaecee; --muted: #556b81; --bg: #f5f6f7; --ok: #256f3a; --warn: #e76500; --bad: #aa0808; --neutral: #788fa6; }
   * { box-sizing: border-box; }
   body { margin: 0; font: 14px/1.5 "72", "72full", Arial, Helvetica, "Malgun Gothic", sans-serif; color: var(--ink); background: var(--bg); word-break: keep-all; }
@@ -176,6 +176,7 @@
   fieldset { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px 16px; margin: 8px 0; border: 1px solid var(--line); border-radius: 4px; }
   fieldset legend { font-weight: 600; } fieldset label { display: grid; gap: 2px; align-content: start; }
   table.cmp th, table.cmp td { border: 1px solid var(--line); }
+  #pr-lines select, #pr-lines input:not([type=number]):not([type=date]) { width: 100%; min-width: 0; }  /* 품목 표가 시트 밖으로 나가지 않게 칸에 맞춰 줄인다 */
   #pr-lines { counter-reset: ln; } #pr-lines tr { counter-increment: ln; } #pr-lines td[data-no]::before { content: counter(ln) "0"; }
   .empty { padding: 40px; border: 1px solid var(--line); border-radius: 12px; background: #fff; text-align: center; color: var(--muted); }
   .cfg { display: grid; grid-template-columns: 190px 1fr; gap: 16px; align-items: start; }
