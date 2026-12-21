@@ -2,7 +2,7 @@
 
 Ven:Fit ERP 어댑터가 두 mock 고객사 ERP에 붙을 때 지키는 계약이다. 연동 계약은 이 문서에만 적는다. 실행·계정·직원 화면은 [mock_companies/README.md](../README.md)에 있다.
 
-- 기준: `feature/erp-realism`(58bc875) 코드와 `mock_companies/tests/`.
+- 기준: `feature/erp-realism`(f1fc71f) 코드와 `mock_companies/tests/`.
 - 예시 값(`kim`, `E2001`, `0010001042`, `QP20261201001`)은 시연 데이터다. `python -B run.py --reset --demo`로 넣는다. 시연 데이터 없이 띄우면 회사와 관리자 계정만 있다.
 
 ## 1. 접속
@@ -39,14 +39,17 @@ Ven:Fit ERP 어댑터가 두 mock 고객사 ERP에 붙을 때 지키는 계약�
 - 토큰 오류는 `{"error": "<코드>"}`다. `invalid_request`·`unsupported_response_type`·`invalid_grant`(코드 만료·재사용, redirect 불일치, 철회된 동의)·`invalid_scope`·`unsupported_grant_type`(예: `client_credentials`)은 400, `invalid_client`는 401 + `WWW-Authenticate: Basic realm="VDF OAuth"`다.
 - 동의 화면 로그인 실패는 401, 통신 사용자는 403이다.
 - 직원은 직원 화면 사용자 메뉴 [OAuth 동의 관리]에서 동의를 철회한다. 철회 뒤 access 토큰은 401, refresh는 `invalid_grant`다.
+- 직원 계정을 잠그면 그 직원의 토큰은 401이다. 비밀번호 초기화는 토큰과 동의를 끊지 않는다.
 - 근거 테스트: `test_integration_auth` `test_oauth_code_redirect_scope_and_csrf`, `test_oauth_refresh_and_revocation`.
 
 ### 2.2 VDF 통신 사용자
 
 - `Authorization: Basic` `VENFIT_COMM:Comm!2026`(시연 비밀번호).
 - GET만 된다. POST는 403이다.
-- 3절 표에서 역할이 "모두"인 엔티티만 읽는다. RFQ·견적·발주 이력·접수 조회·메일은 역할 제한으로 403이다. 납기 실적(`A_PurchaseOrderHistory`)은 buyer·approver·admin 직원 토큰으로만 읽는다.
+- 3절 표에서 역할에 reader가 있는 엔티티와 메일 조회를 읽는다.
+- 소속 사업장(`IC`)과 관계없이 회사 전체 사업장을 읽는다. 다른 회사 문서는 404다.
 - 직원 화면에는 로그인할 수 없다.
+- 근거 테스트: `test_integration_auth` `test_comm_reader_reads_every_plant_but_cannot_write`.
 
 ### 2.3 VDF CSRF
 
@@ -67,7 +70,7 @@ Ven:Fit ERP 어댑터가 두 mock 고객사 ERP에 붙을 때 지키는 계약�
 
 - 로그인 실패는 HTTP 500 `{"Status": "500", "Data": {"name", "message"}}`다. `name`은 `INVALID_LOGIN`·`INVALID_CREDENTIALS`·`UNAVAILABLE`이다.
 - 세션은 업무 호출이 없으면 30분 뒤 끝난다(`DODAM_SESSION_IDLE_MIN`). 업무 호출마다 연장된다.
-- 세션 만료, 사원 잠금, 키 재발급 뒤 업무 호출은 401이다. 재발급 전 키로 로그인하면 500 `INVALID_CREDENTIALS`다.
+- 세션 만료, 사원 잠금, 비밀번호 초기화, 키 재발급 뒤 업무 호출은 401이다. 재발급 전 키로 로그인하면 500 `INVALID_CREDENTIALS`다.
 - 사원은 직원 화면 사용자 표시 → [API 인증키 발급·재발급]에서 키를 받는다. 평문은 발급 화면에서 한 번만 보인다.
 - `E0900`은 시연 키 `E0900-DEMO-KEY`를 쓴다. 모든 사업장·메뉴에 `read`만 있다.
 - `Authorization`, `X-Emp-No` 헤더는 무시한다. 사번은 세션에서만 정한다.
@@ -79,7 +82,7 @@ Ven:Fit ERP 어댑터가 두 mock 고객사 ERP에 붙을 때 지키는 계약�
 |---|---|---|
 | 자격 없음·만료·철회 | 401 + `WWW-Authenticate: Bearer` | 401 |
 | 역할·권한 밖 호출 | 403 `FORBIDDEN` | 403 `권한이 없습니다: <사업장> / <메뉴> / <행위>` |
-| 다른 사업장·회사 문서 | 404(존재를 숨김) | 그 사업장 권한이 없으면 403, 문서가 없으면 404 |
+| 다른 사업장·회사 문서 | 404(존재를 숨김). 통신 사용자는 다른 회사만 404 | 그 사업장 권한이 없으면 403, 문서가 없으면 404 |
 
 - 옛 인증(`X-Api-Key`, `X-Erp-User`, 도담 `Bearer` + `X-Emp-No`)은 401이다(`test_old_headers_rejected_and_staff_routes_closed`).
 - gateway는 거절을 다른 계정으로 바꿔 재시도하지 않는다. 받은 사용자 자격으로만 검사한다(`test_service_identity_and_reader_permissions`).
@@ -109,26 +112,26 @@ Ven:Fit ERP 어댑터가 두 mock 고객사 ERP에 붙을 때 지키는 계약�
 | `API_INFORECORD_PROCESS_SRV` | `A_PurchasingInfoRecord` | GET | Supplier, Material | — | 모두 |
 | | `A_PurgInfoRecdOrgPlantData` | GET | PurchasingInfoRecord, PurchasingOrganization, Plant | — | 모두 |
 | | `A_PurgInfoRecdPrcgCndnValidity` | GET | ConditionRecord | — | 모두 |
-| `API_RFQ_PROCESS_SRV` | `A_RequestForQuotation` | GET(키만) | — | RequestForQuotation | buyer·approver·admin |
-| | `A_RequestForQuotationItem` | GET | RequestForQuotation, PurchaseRequisition | — | buyer·approver·admin |
-| | `A_RequestForQuotationBidder` | GET | RequestForQuotation, Supplier | — | buyer·approver·admin |
-| `API_QTN_PROCESS_SRV` | `A_SupplierQuotation` | GET | SupplierQuotationExternalID, RequestForQuotation, Supplier | SupplierQuotation(응답 `ETag`) | buyer·approver·admin |
-| | `A_SupplierQuotationItem` | GET | SupplierQuotation, PurchaseRequisition | — | buyer·approver·admin |
+| `API_RFQ_PROCESS_SRV` | `A_RequestForQuotation` | GET(키만) | — | RequestForQuotation | buyer·approver·admin·reader |
+| | `A_RequestForQuotationItem` | GET | RequestForQuotation, PurchaseRequisition | — | buyer·approver·admin·reader |
+| | `A_RequestForQuotationBidder` | GET | RequestForQuotation, Supplier | — | buyer·approver·admin·reader |
+| `API_QTN_PROCESS_SRV` | `A_SupplierQuotation` | GET | SupplierQuotationExternalID, RequestForQuotation, Supplier | SupplierQuotation(응답 `ETag`) | buyer·approver·admin·reader |
+| | `A_SupplierQuotationItem` | GET | SupplierQuotation, PurchaseRequisition | — | buyer·approver·admin·reader |
 | `ZMOCK_PROCUREMENT_SRV` | `A_ProductSpecification` | GET | Product | — | 모두 |
 | | `A_SupplierContact` | GET | Supplier(필수) | — | 모두 |
 | | `A_PurchasingPriceCondition` | GET | PurchasingInfoRecord | — | 모두 |
-| | `A_PurchaseOrderHistory` | GET | Supplier, Material, PurchaseOrder | — | buyer·approver·admin |
-| | `A_IntegrationDocument` | GET | ExternalReference(필수) | — | buyer |
-| | `A_SupplierQuotationHistory` | GET | ExternalReference, SupplierQuotation, Revision(앞 둘 중 하나 필수) | — | buyer |
+| | `A_PurchaseOrderHistory` | GET | Supplier, Material, PurchaseOrder | — | buyer·approver·admin·reader |
+| | `A_IntegrationDocument` | GET | ExternalReference(필수) | — | buyer·reader |
+| | `A_SupplierQuotationHistory` | GET | ExternalReference, SupplierQuotation, Revision(앞 둘 중 하나 필수) | — | buyer·reader |
 | | `SupplierQuotationS4Request_In` | POST | — | — | buyer |
 | | `RecordAward` | POST | — | — | buyer |
 
-- "모두"는 잠기지 않은 사용자 전부다. 통신 사용자(reader)도 포함한다.
+- "모두"는 잠기지 않은 사용자 전부다. reader는 통신 사용자다(2.2절).
 - 연결 확인은 `GET .../API_PRODUCT_SRV/A_Product?$top=1`로 한다. 현재 사용자 엔티티는 없다.
 - `A_PurchaseOrderHistory` 행마다 약속 납기 `AgreedDeliveryDate`와 입고 이력 `GoodsReceipts[]`(`PostingDate`, `Quantity`, `GoodsMovementType` 101·102, `IsReversal`)가 있다. 확정된 구매 오더만 나온다.
 - `A_SupplierQuotationItem.AwardedQuantity`는 낙찰 수량이다. 낙찰 전에는 `"0"`이다.
 
-메일(scope `ZMOCK_MAIL_SRV`, 역할 buyer)
+메일(scope `ZMOCK_MAIL_SRV`, 쓰기 buyer, GET buyer·reader)
 
 | 메서드 | 경로 | 용도 |
 |---|---|---|
@@ -152,7 +155,7 @@ Ven:Fit ERP 어댑터가 두 mock 고객사 ERP에 붙을 때 지키는 계약�
 - dispatch 응답은 200(`delivery_status` `accepted`·`failed`) 또는 202(`pending`·`unknown`)다. 202면 같은 키로 dispatch를 다시 부른다. ERP가 Mailpit(`VDF_MAILPIT_URL`)에서 발송을 확인한다. SMTP는 `VDF_SMTP_HOST`·`VDF_SMTP_PORT`(기본 127.0.0.1:1025)다.
 - 초안 수정(`PUT`), 읽음 표시, 발주서(`PO`) 메일은 직원 화면만 한다. 연동에서 `kind`나 `template`이 `PO`면 403이다. 직원 화면에서 만든 메일은 연동 approve가 409다.
 - 낙찰이나 발주가 생기면 그 RFQ에 걸린 보내지 않은 메일은 닫힌다(409 `MAIL_CLOSED`).
-- 받은 메일은 사용자 사업장 것을 모두 준다. RFQ 회신을 고르는 일은 Ven:Fit Mail 어댑터가 한다. `request_for_quotation`은 회신이 이어진 RFQ 번호이고, 발주서 회신이나 미연결이면 `null`이다.
+- 받은 메일은 사용자 사업장 것을 모두 준다(통신 사용자는 회사 전체). RFQ 회신을 고르는 일은 Ven:Fit Mail 어댑터가 한다. `request_for_quotation`은 회신이 이어진 RFQ 번호이고, 발주서 회신이나 미연결이면 `null`이다.
 - 근거 테스트: `test_vdf_sap` `test_mail_only_publishes_after_confirmed_delivery`, `test_staff_mail_cannot_be_approved_through_external_api`, `test_vdf_mail_inbound`.
 
 ## 4. 도담 허용 경로
@@ -430,7 +433,7 @@ VDF OData:
 |---|---|---|
 | VDF refresh 토큰 수명 | 30일 | 기본값과 설정 필드 |
 | VDF scope ID | OData 서비스 이름, 메일은 `ZMOCK_MAIL_SRV` | scope ID 이름 규칙 |
-| VDF 통신 사용자 | Basic, 조회만 | 기술 사용자에 권하는 인증 방식 |
+| VDF 통신 사용자 | Basic, 조회만, 회사 전체 사업장 | 기술 사용자에 권하는 인증 방식, 조회 범위 |
 | VDF CSRF | Bearer에도 요구, 쿠키 없이 자격·서비스에 묶은 서명값, 실패 헤더 `Required` | Bearer일 때 생략 여부, 실패 헤더. SAP는 `sap-XSRF_*` 쿠키와 대조 |
 | VDF 번호 시작값 | 5절 표 | 시작값 |
 | VDF 서명 키·인가 코드 | 키를 정하지 않으면 기동마다 새로 만듦, 코드는 프로세스 메모리 | — |

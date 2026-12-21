@@ -138,7 +138,7 @@ kind delete cluster --name mock-erp  <span class="c"># 지우기 (DB도 같이 �
 
 <section>
   <h2><span class="no">3</span>로그인과 계정</h2>
-  <p>직원 화면은 ERP 자체 ID·비밀번호로 로그인합니다. VDF는 사용자 ID, 도담은 회사코드 <code>D01</code>과 사번을 넣습니다. 30분 동안 요청이 없으면 세션이 끝나 다시 로그인합니다. <code>--demo</code> 계정의 비밀번호는 모두 <b><code>Demo!2026</code></b>입니다.</p>
+  <p>직원 화면은 ERP 자체 ID·비밀번호로 로그인합니다. VDF는 사용자 ID, 도담은 회사코드 <code>D01</code>과 사번을 넣습니다. 30분 동안 요청이 없으면 세션이 끝나 다시 로그인합니다. <code>--demo</code> 계정과 빈 ERP의 본사 관리자(VDF <code>admin</code>, 도담 <code>E0001</code>) 비밀번호는 모두 <b><code>Demo!2026</code></b>입니다.</p>
   <div class="two">
     <figure><div class="crop" style="aspect-ratio:1440/900"><img src="../../images/vdf/v01-logon.png" alt="VDF 로그온 화면"></div><figcaption><b>그림 3-1</b> VDF 로그온. 사용자 ID와 비밀번호.</figcaption></figure>
     <figure><div class="crop" style="aspect-ratio:1440/900"><img src="../../images/dodam/d01-login.png" alt="도담 로그인 화면"></div><figcaption><b>그림 3-2</b> 도담 로그인. 회사코드·사번·비밀번호.</figcaption></figure>
@@ -148,7 +148,7 @@ kind delete cluster --name mock-erp  <span class="c"># 지우기 (DB도 같이 �
     <tr><td>VDF</td><td>C01 HQ</td><td>관리자 <code>admin</code></td></tr>
     <tr><td>VDF</td><td>C01 IC</td><td>요청자 <code>kim</code> · 구매 <code>park</code> · 1차 승인(설비팀장) <code>jung</code> · 2차 승인(구매팀) <code>choi</code> · 관리자 <code>admin_ic</code></td></tr>
     <tr><td>VDF</td><td>C01 AS</td><td>요청자 <code>M12345</code> · 구매 <code>P10031</code> · 승인 <code>M10021</code>, <code>P10007</code></td></tr>
-    <tr><td>VDF</td><td>C01 IC</td><td>연동 조회 <code>VENFIT_COMM</code> (Basic 비밀번호 <code>Comm!2026</code>, 직원 화면 로그인 불가)</td></tr>
+    <tr><td>VDF</td><td>C01 IC</td><td>연동 조회 <code>VENFIT_COMM</code> (Basic 비밀번호 <code>Comm!2026</code>, 회사 전체 사업장 조회만, 직원 화면 로그인 불가)</td></tr>
     <tr><td>도담</td><td>D01 HQ</td><td>관리자 <code>E0001</code></td></tr>
     <tr><td>도담</td><td>D01 IC</td><td>요청자 <code>E1001</code> · 구매 <code>E2001</code> · 승인 <code>E2002</code> · 자재 <code>E3001</code> · 품질 <code>E3002</code></td></tr>
     <tr><td>도담</td><td>D01 전체</td><td>연동 조회 <code>E0900</code> (시연 API 인증키 <code>E0900-DEMO-KEY</code>, 직원 비밀번호 없음)</td></tr>
@@ -196,8 +196,8 @@ kind delete cluster --name mock-erp  <span class="c"># 지우기 (DB도 같이 �
     <tr><th style="width:20%"></th><th>VDF디스플레이</th><th>도담푸드</th></tr>
     <tr><th>직원 자격</th><td>OAuth 2.0 인가 코드. 직원이 동의 화면에서 ERP 계정으로 허용 → Ven:Fit이 토큰 발급(<code>/sap/bc/sec/oauth2/token</code>) → <code>Authorization: Bearer</code></td><td>직원이 화면 사용자 표시 › <b>API 인증키 발급·재발급</b>으로 키를 받음 → Zone → OAPILogin → <code>?SESSION_ID=</code></td></tr>
     <tr><th>쓰기 보호</th><td>POST 전에 서비스 루트에 <code>X-CSRF-Token: Fetch</code></td><td>—</td></tr>
-    <tr><th>무인 조회</th><td>통신 사용자 <code>VENFIT_COMM</code> Basic, GET만</td><td>연동 조회 사번 <code>E0900</code>, read 권한만</td></tr>
-    <tr><th>자격 끊기</th><td>직원 화면 사용자 메뉴 › <b>OAuth 동의 관리</b>에서 철회 → 401</td><td>키 재발급, 사원 잠금, 30분 무활동 → 401</td></tr>
+    <tr><th>무인 조회</th><td>통신 사용자 <code>VENFIT_COMM</code> Basic, GET만, 회사 전체 사업장</td><td>연동 조회 사번 <code>E0900</code>, read 권한만</td></tr>
+    <tr><th>자격 끊기</th><td>직원 화면 사용자 메뉴 › <b>OAuth 동의 관리</b>에서 철회, 사용자 잠금 → 401</td><td>키 재발급, 사원 잠금, 비밀번호 초기화, 30분 무활동 → 401</td></tr>
   </table>
 <pre><span class="c">:: 확인 예 (cmd)</span>
 curl -s -u VENFIT_COMM:Comm!2026 "http://127.0.0.1:8101/sap/opu/odata/sap/API_PRODUCT_SRV/A_Product?$top=1"
@@ -214,10 +214,10 @@ curl -s "http://127.0.0.1:8201/erp/purchase/sites/IC/approval-requests/QP2026120
   <table>
     <tr><th style="width:34%">증상</th><th>해결</th></tr>
     <tr><td>run.py가 포트가 이미 사용 중이라며 안 뜬다</td><td>kind 클러스터 <code>mock-erp</code>나 Docker가 8100·8101·8200·8201을 쓰고 있습니다. 그쪽을 내리거나 <code>--host 127.0.0.2</code>로 띄웁니다.</td></tr>
-    <tr><td>로그인이 안 된다</td><td>빈 ERP와 업그레이드한 DB의 계정에는 비밀번호가 없습니다. <code>mock_companies/README.md</code> "빈 ERP의 관리자 비밀번호"의 명령으로 정합니다. 시연 계정은 <code>Demo!2026</code>입니다.</td></tr>
+    <tr><td>로그인이 안 된다</td><td>시연 계정과 빈 ERP의 본사 관리자는 <code>Demo!2026</code>입니다. 업그레이드한 기존 DB의 계정에는 비밀번호가 없습니다. <code>mock_companies/README.md</code> "빈 ERP의 관리자 비밀번호"의 명령으로 정합니다.</td></tr>
     <tr><td>견적요청 메일 발송이 <code>failed</code></td><td>SMTP(1025)와 Mailpit(8025)이 떠 있지 않습니다.</td></tr>
     <tr><td>도담 메뉴가 안 보인다 / 버튼이 없다</td><td>그 사번이 그 사업장에서 권한이 없습니다. 사업장을 확인하거나 관리자가 권한설정에서 부여합니다.</td></tr>
-    <tr><td>연동 호출이 401</td><td>VDF: 토큰 만료(1시간)나 동의 철회. refresh 토큰으로 갱신하거나 다시 동의합니다. 도담: 세션 만료·키 재발급·잠금. 다시 OAPILogin 합니다.</td></tr>
+    <tr><td>연동 호출이 401</td><td>VDF: 토큰 만료(1시간)나 동의 철회. refresh 토큰으로 갱신하거나 다시 동의합니다. 도담: 세션 만료·키 재발급·잠금·비밀번호 초기화. 다시 OAPILogin 합니다.</td></tr>
     <tr><td>VDF POST가 403 <code>CSRF Token required</code></td><td>CSRF 토큰을 받지 않았거나 다른 서비스·토큰의 값입니다. 그 서비스 루트에서 다시 받습니다.</td></tr>
     <tr><td>kind에서 새 화면이 안 보인다</td><td>이미지는 로컬에서 빌드합니다. <code>.\deploy\local-up.ps1 -ImagesOnly</code>로 다시 넣습니다.</td></tr>
   </table>
