@@ -99,7 +99,11 @@ def admin_save(req):
     fields = ", ".join((*pk, *cols)) if table == "member" else "*"
     with store.write() as c:
         save(c, table, pk, values)
-        return one(c.execute(f"SELECT {fields} FROM {table} WHERE {' AND '.join(f'{k}=?' for k in pk)}", list(pk.values())))
+        saved = one(c.execute(f"SELECT {fields} FROM {table} WHERE {' AND '.join(f'{k}=?' for k in pk)}", list(pk.values())))
+        if table == "member" and ("password_hash" in values or ("locked" in values and saved["locked"])):
+            c.execute("UPDATE oauth_grant SET revoked_at=CURRENT_TIMESTAMP WHERE company=? AND plant=? AND login=? AND revoked_at IS NULL",
+                      (company, pk["plant_code"], pk["login"]))
+        return saved
 
 
 @app.route("GET", "/accounts")
@@ -128,18 +132,20 @@ def authenticate(req):
     return member
 
 
-GRANT_FIELDS = "grant_id, company, plant, login, client_id, scope, revoked_at IS NOT NULL AS revoked"
+# mock 가정: 동의 만료는 최초 동의 시각부터 30일이다.
+GRANT_FIELDS = ("grant_id, company, plant, login, client_id, scope, revoked_at IS NOT NULL AS revoked, "
+                "datetime(created_at, '+30 days') AS expires_at")
 
 
 @app.route("POST", "/internal/oauth/grants")
 def create_grant(req):
-    login, client_id, scope = need(req.json, "login", "client_id", "scope")
-    scalars(req.json, "login", "client_id", "scope")
+    login, client_id, scope, password_tag = need(req.json, "login", "client_id", "scope", "password_tag")
+    scalars(req.json, "login", "client_id", "scope", "password_tag")
     grant_id = uuid4().hex
     with store.write() as c:
-        member = one(c.execute("SELECT company_id, plant_code, locked FROM member WHERE login=?", (login,)))
-        if not member or member["locked"]:
-            raise HttpError(401, "사용자가 없거나 잠겼습니다.")
+        member = one(c.execute("SELECT company_id, plant_code, locked, password_hash FROM member WHERE login=?", (login,)))
+        if not member or member["locked"] or password_tag != secret_tag(member["password_hash"]):
+            raise HttpError(401, "유효한 직원 인증이 필요합니다.")
         c.execute("INSERT INTO oauth_grant(grant_id, company, plant, login, client_id, scope) VALUES (?,?,?,?,?,?)",
                   (grant_id, member["company_id"], member["plant_code"], login, client_id, scope))
     return 201, {"grant_id": grant_id}
@@ -148,7 +154,10 @@ def create_grant(req):
 @app.route("GET", "/internal/oauth/grants/{grant_id}")
 def get_grant(req):
     with store.read() as c:
-        grant = one(c.execute(f"SELECT {GRANT_FIELDS} FROM oauth_grant WHERE grant_id=?", (req.params["grant_id"],)))
+        grant = one(c.execute(
+            f"SELECT {GRANT_FIELDS} FROM oauth_grant WHERE grant_id=? AND EXISTS ("
+            "SELECT 1 FROM member WHERE company_id=oauth_grant.company AND plant_code=oauth_grant.plant "
+            "AND login=oauth_grant.login AND locked=0)", (req.params["grant_id"],)))
     if not grant:
         raise HttpError(404, "OAuth 동의 없음")
     return {**grant, "revoked": bool(grant["revoked"])}
@@ -157,10 +166,9 @@ def get_grant(req):
 @app.route("GET", "/internal/oauth/grants")
 def list_grants(req):
     login, = need(req.query, "login")
-    # shortcut: 만료 = 동의 시각 + refresh 토큰 30일(vdf/gateway/oauth.py REFRESH_TTL). refresh 로 새 토큰을 받으면 실제 만료는 늦어진다, 정확히 보이려면 마지막 토큰 발급 시각을 저장한다
     with store.read() as c:
         return [{**grant, "revoked": bool(grant["revoked"])} for grant in rows(c.execute(
-            f"SELECT {GRANT_FIELDS}, created_at, datetime(created_at, '+30 days') AS expires_at FROM oauth_grant "
+            f"SELECT {GRANT_FIELDS}, created_at FROM oauth_grant "
             "WHERE login=? ORDER BY created_at, grant_id", (login,)))]
 
 

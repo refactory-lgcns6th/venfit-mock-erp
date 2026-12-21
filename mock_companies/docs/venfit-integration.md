@@ -32,14 +32,14 @@ Ven:Fit ERP 어댑터가 두 mock 고객사 ERP에 붙을 때 지키는 계약�
 | 토큰 발급 | `POST /sap/bc/sec/oauth2/token`, Basic `VENFIT:<secret>`, 폼 `grant_type=authorization_code`, `code`, `redirect_uri` | 200 `{access_token, token_type: "Bearer", expires_in: 3600, scope, refresh_token}` |
 | 갱신 | 같은 경로, 폼 `grant_type=refresh_token`, `refresh_token`, 선택 `scope`(좁히기만) | 200, 새 access·refresh 토큰 |
 
-- 인가 코드는 60초, 한 번만 쓴다. access 토큰 3600초, refresh 토큰 30일이다.
+- 인가 코드는 60초, 한 번만 쓴다. access 토큰은 최대 3600초다. 동의는 최초 동의부터 30일 뒤 만료되고, 갱신해도 늘지 않는다. 남은 기간이 1시간보다 짧으면 `expires_in`도 짧다.
 - 등록값: `VDF_OAUTH_CLIENT_ID`(기본 `VENFIT`), `VDF_OAUTH_CLIENT_SECRET`(기본 `venfit-demo-secret`), `VDF_OAUTH_REDIRECT_URI`(기본 `http://127.0.0.1:3000/erp/vdf/callback`), `VDF_OAUTH_SIGNING_KEY`.
 - `redirect_uri`가 등록값과 다르면 authorize는 리다이렉트 없이 400이다. `state`는 받은 값을 그대로 돌려준다. 검증은 Ven:Fit 몫이다.
 - scope는 3절의 서비스 ID와 `ZMOCK_MAIL_SRV`다. 토큰 scope에 없는 서비스를 부르면 403이다.
 - 토큰 오류는 `{"error": "<코드>"}`다. `invalid_request`·`unsupported_response_type`·`invalid_grant`(코드 만료·재사용, redirect 불일치, 철회된 동의)·`invalid_scope`·`unsupported_grant_type`(예: `client_credentials`)은 400, `invalid_client`는 401 + `WWW-Authenticate: Basic realm="VDF OAuth"`다.
 - 동의 화면 로그인 실패는 401, 통신 사용자는 403이다.
 - 직원은 직원 화면 사용자 메뉴 [OAuth 동의 관리]에서 동의를 철회한다. 철회 뒤 access 토큰은 401, refresh는 `invalid_grant`다.
-- 직원 계정을 잠그면 그 직원의 토큰은 401이다. 비밀번호 초기화는 토큰과 동의를 끊지 않는다.
+- 관리자가 직원 계정을 잠그거나 비밀번호를 초기화하면 그 직원의 동의가 모두 철회된다. access 토큰은 401, refresh는 `invalid_grant`이고, 직원이 다시 동의해야 한다.
 - 근거 테스트: `test_integration_auth` `test_oauth_code_redirect_scope_and_csrf`, `test_oauth_refresh_and_revocation`.
 
 ### 2.2 VDF 통신 사용자
@@ -431,7 +431,7 @@ VDF OData:
 
 | 항목 | 값 | 실제 ERP에서 확인 못 한 점 |
 |---|---|---|
-| VDF refresh 토큰 수명 | 30일 | 기본값과 설정 필드 |
+| VDF 동의·refresh 수명 | 최초 동의부터 30일, 갱신해도 늘지 않음 | 기본값과 설정 필드 |
 | VDF scope ID | OData 서비스 이름, 메일은 `ZMOCK_MAIL_SRV` | scope ID 이름 규칙 |
 | VDF 통신 사용자 | Basic, 조회만, 회사 전체 사업장 | 기술 사용자에 권하는 인증 방식, 조회 범위 |
 | VDF CSRF | Bearer에도 요구, 쿠키 없이 자격·서비스에 묶은 서명값, 실패 헤더 `Required` | Bearer일 때 생략 여부, 실패 헤더. SAP는 `sap-XSRF_*` 쿠키와 대조 |
