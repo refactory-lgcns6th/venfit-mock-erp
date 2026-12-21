@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tests.support import ROOT, Client, StaffClients, staff_client, start
+from tests.support import Client, ROOT, StaffClients, dodam_client, staff_client, start, vdf_client
 from kit.web import Store
 
 
@@ -54,7 +54,7 @@ class VdfMasterTest(unittest.TestCase):
     def setUpClass(cls):
         env = start()
         cls.web = StaffClients(env["vdf_web"])
-        cls.api = Client(env["vdf"], {"X-Api-Key": "vdf-demo-key"})
+        cls.api = vdf_client(env["vdf"], "park")
 
     def admin(self, entity, body):
         return self.web["admin"]("PUT", f"/master/admin/{entity}", body)
@@ -64,8 +64,8 @@ class VdfMasterTest(unittest.TestCase):
             ("plants", {"code": "GS", "name": "군산", "ship_to": "군산 공장 자재창고"}),
             ("departments", {"plant_code": "GS", "code": "MNT", "name": "보전팀"}),
             ("departments", {"plant_code": "GS", "code": "PUR", "name": "구매팀"}),
-            ("members", {"plant_code": "GS", "login": "gs_jung", "dept_code": "MNT", "role": "requester", "name": "정보전"}),
-            ("members", {"plant_code": "GS", "login": "yoon", "dept_code": "PUR", "role": "buyer", "name": "윤구매"}),
+            ("members", {"plant_code": "GS", "login": "gs_jung", "dept_code": "MNT", "role": "requester", "name": "정보전", "password": "Demo!2026"}),
+            ("members", {"plant_code": "GS", "login": "yoon", "dept_code": "PUR", "role": "buyer", "name": "윤구매", "password": "Demo!2026"}),
             ("members", {"plant_code": "GS", "login": "gs_oh", "dept_code": "PUR", "role": "approver", "name": "오승인", "password": "Demo!2026"}),
             ("members", {"plant_code": "GS", "login": "ko", "dept_code": "MNT", "role": "approver", "name": "고보전", "password": "Demo!2026"}),
             ("units", {"code": "SET", "label_ko": "세트"}),
@@ -89,26 +89,25 @@ class VdfMasterTest(unittest.TestCase):
         self.assertEqual(self.web["park"]("PUT", "/master/admin/items", {"code": "X"})[0], 403, "관리자만")
         self.assertIn("gs_jung", [a["login"] for a in self.web["admin"]("GET", "/master/accounts")[1]])
         for m, p in (("PUT", "/master/admin/items"), ("GET", "/master/admin/items"), ("GET", "/master/accounts")):
-            self.assertEqual(self.api(m, p, {} if m == "PUT" else None, X_Erp_User="C01/HQ/admin")[0], 404, f"게이트웨이 밖: {m} {p}")
+            self.assertEqual(self.api(m, p, {} if m == "PUT" else None)[0], 404, f"게이트웨이 밖: {m} {p}")
 
         # 외부 SAP형 등록에서 새 사람·품목을 사용한다.
         from tests.test_vdf_sap import ODATA, PR_HEADER, pr_body, filtered
         from vdf.common import doc_id
 
-        status, response = Client(self.api.base.removesuffix("/api"), self.api.headers)(
-            "POST", PR_HEADER, pr_body("gs-pump", materials=(("PUMP-50", "SET"),)), X_Erp_User="C01/GS/gs_jung")
+        gateway = self.api.base.removesuffix("/api")
+        requester = vdf_client(gateway, "gs_jung")
+        status, response = requester("POST", PR_HEADER, pr_body("gs-pump", materials=(("PUMP-50", "SET"),)))
         self.assertEqual(status, 201, response)
         key = f"PR-{doc_id('PR', response['d']['PurchaseRequisition'])}"
         self.assertEqual(self.web["ko"]("POST", f"/purchase/purchase-requests/{key}/review", {})[0], 200)
         st, pr = self.web["gs_oh"]("POST", f"/purchase/purchase-requests/{key}/approve", {})
         self.assertEqual((st, pr["status"]["code"], pr["lines"][0]["uom_label"]), (200, "30", "세트"))
-        api = Client(self.api.base.removesuffix("/api"), self.api.headers)
-        st, prices = api("GET", filtered(ODATA + "/API_INFORECORD_PROCESS_SRV/A_PurchasingInfoRecord", Material="PUMP-50"),
-                         X_Erp_User="C01/GS/yoon")
+        api = vdf_client(gateway, "yoon")
+        st, prices = api("GET", filtered(ODATA + "/API_INFORECORD_PROCESS_SRV/A_PurchasingInfoRecord", Material="PUMP-50"))
         self.assertEqual((st, [p["Supplier"] for p in prices["d"]["results"]]), (200, ["V09"]))
         info = prices["d"]["results"][0]["PurchasingInfoRecord"]
-        st, conditions = api("GET", filtered(ODATA + "/ZMOCK_PROCUREMENT_SRV/A_PurchasingPriceCondition", PurchasingInfoRecord=info),
-                             X_Erp_User="C01/GS/yoon")
+        st, conditions = api("GET", filtered(ODATA + "/ZMOCK_PROCUREMENT_SRV/A_PurchasingPriceCondition", PurchasingInfoRecord=info))
         self.assertEqual((st, {row["Currency"]: row["UnitPrice"] for row in conditions["d"]["results"]}),
                          (200, {"KRW": "450000", "USD": "123.45"}))
 
@@ -118,7 +117,7 @@ class DodamMasterTest(unittest.TestCase):
     def setUpClass(cls):
         env = start()
         cls.web = StaffClients(env["dodam_web"])
-        cls.api = Client(env["dodam"], {"Authorization": "Bearer dodam-demo-token"})
+        cls.gateway = env["dodam"]
 
     def admin(self, m, entity, body=None, q=""):
         return self.web["E0001"](m, f"/master/sites/HQ/admin/{entity}{q}", body)
@@ -145,11 +144,10 @@ class DodamMasterTest(unittest.TestCase):
         self.assertEqual(self.web["E2001"]("GET", "/master/sites/IC/admin/items")[0], 403, "MST/manage 권한이 있어야 한다")
         self.assertIn("GH", next(e for e in self.web["E0001"]("GET", "/master/accounts")[1]["employees"] if e["employee_id"] == "E5001")["sites"])
         for m, p in (("PUT", "/master/sites/HQ/admin/items"), ("GET", "/master/accounts")):
-            self.assertEqual(self.api(m, p, {} if m == "PUT" else None, X_Emp_No="E0001")[0], 404, f"게이트웨이 밖: {m} {p}")
+            self.assertEqual(dodam_client(self.gateway, "E0001")(m, p, {} if m == "PUT" else None)[0], 404, f"게이트웨이 밖: {m} {p}")
 
         # 새 사업장·사번·품목·단가로 청구품의 → 승인 → 발주
-        st, r = self.api("POST", "/purchase/sites/GH/approval-requests", {"reason": "포장재", "need_by": "2026-12-28", "lines": [{"item_code": "PK-10", "qty": 30}], "submit": True},
-                         X_Emp_No="E5001")
+        st, r = dodam_client(self.gateway, "E5001")("POST", "/purchase/sites/GH/approval-requests", {"reason": "포장재", "need_by": "2026-12-28", "lines": [{"item_code": "PK-10", "qty": 30}], "submit": True})
         self.assertEqual(st, 201, r)
         no = r["request_no"]
         self.assertEqual(self.web["E5002"]("POST", f"/purchase/sites/GH/approval-requests/{no}/approve", {})[0], 200)
@@ -165,7 +163,7 @@ class DodamMasterTest(unittest.TestCase):
 
         # 권한 회수
         self.assertEqual(self.admin("DELETE", "permissions", q="?site_code=GH&employee_id=E5001&menu_code=PUR_REQ&action_code=create")[0], 200)
-        self.assertEqual(self.api("POST", "/purchase/sites/GH/approval-requests", {"reason": "x", "lines": [{"item_code": "PK-10", "qty": 1}]}, X_Emp_No="E5001")[0], 403)
+        self.assertEqual(dodam_client(self.gateway, "E5001")("POST", "/purchase/sites/GH/approval-requests", {"reason": "x", "lines": [{"item_code": "PK-10", "qty": 1}]})[0], 403)
 
 
 if __name__ == "__main__":

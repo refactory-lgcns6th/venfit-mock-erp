@@ -104,7 +104,7 @@ def pr_items(c, pr):
 
 
 def create_pr(req, user):
-    require_role(user, "requester", "buyer")
+    require_role(user, "requester")
     data = req.json
     fields(data, "PurchaseRequisitionType", "PurReqnDescription", "to_PurchaseReqnItem")
     doc_type = text(data, "PurchaseRequisitionType")

@@ -5,7 +5,7 @@ from contextlib import closing
 from datetime import date
 from unittest.mock import patch
 
-from tests.support import Client, StaffClients, later, start
+from tests.support import StaffClients, later, start, vdf_client
 from tests.test_vdf_sap import AWARD, MOCK, PR_HEADER, QUOTE, filtered, pr_body
 
 RECEIPTS = "/purchase/integration-documents"
@@ -15,14 +15,14 @@ class StaffViewTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         env = start()
-        cls.api = Client(env["vdf"].removesuffix("/api"), {"X-Api-Key": "vdf-demo-key", "X-Erp-User": "C01/IC/park"})
+        cls.api = vdf_client(env["vdf"].removesuffix("/api"), "park")
         cls.staff = StaffClients(env["vdf_web"])
         cls.park, cls.lee, cls.kim = (cls.staff[user] for user in ("park", "lee", "kim"))
         cls.db_path = env["data"] / "vdf.purchase.sqlite3"
 
     def create_pr(self, ref):
         from vdf.common import doc_id  # 서비스 주소를 읽는 모듈이라 start() 뒤에 가져온다
-        status, body = self.api("POST", PR_HEADER, pr_body(ref), X_Erp_User="C01/IC/kim")
+        status, body = vdf_client(self.api.base, "kim")("POST", PR_HEADER, pr_body(ref))
         self.assertEqual(status, 201, body)
         pr = body["d"]["PurchaseRequisition"]
         for step, user in (("review", "jung"), ("approve", "choi")):

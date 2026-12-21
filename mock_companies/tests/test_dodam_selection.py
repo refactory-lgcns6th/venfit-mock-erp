@@ -5,7 +5,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 
-from tests.support import StaffClients, Client, later, start
+from tests.support import StaffClients, dodam_client, later, start
 
 RESULTS = "/purchase/sites/IC/integration-documents/selection/"
 
@@ -15,13 +15,13 @@ class DodamSelectionTest(unittest.TestCase):
     def setUpClass(cls):
         env = start()
         cls.data = env["data"]
-        cls.api = Client(env["dodam"], {"Authorization": "Bearer dodam-demo-token", "X-Emp-No": "E2001"})
+        cls.api = dodam_client(env["dodam"], "E2001")
         cls.staff = StaffClients(env["dodam_web"])
 
     def request(self, tag: str, quotes: bool = True) -> str:
         """승인된 청구품의(1 CL-50 10개, 2 FG-50 20개)와 외부 견적 V100(두 행)·V200(1행만). 반환: 품의 경로."""
-        st, r = self.api("POST", "/purchase/sites/IC/approval-requests", {"reason": "단가확정 시험", "submit": True, "lines": [
-            {"item_code": "CL-50", "qty": 10}, {"item_code": "FG-50", "qty": 20}]}, X_Emp_No="E1001")
+        st, r = dodam_client(self.api.base, "E1001")("POST", "/purchase/sites/IC/approval-requests", {"reason": "단가확정 시험", "submit": True, "lines": [
+            {"item_code": "CL-50", "qty": 10}, {"item_code": "FG-50", "qty": 20}]})
         self.assertEqual(st, 201, r)
         path = f"/purchase/sites/IC/approval-requests/{r['request_no']}"
         self.assertEqual(self.staff["E2002"]("POST", path + "/approve", {})[0], 200)
@@ -113,8 +113,8 @@ class DodamSelectionTest(unittest.TestCase):
             st, err = self.api("POST", path + "/selections", {"external_ref": "t3-bad", "vendor_code": "V100", **bad})
             self.assertEqual(st, 400, (bad, err))
         self.assertEqual(self.api("GET", RESULTS + "t3-bad")[0], 404, "형식 오류는 접수 기록을 남기지 않는다")
-        self.assertEqual(self.api("POST", path + "/selections", {}, X_Emp_No="E1001")[0], 403, "단가확정 권한 없음")
-        self.assertEqual(self.api("GET", RESULTS + "t3-s1", X_Emp_No="E9001")[0], 403, "다른 사업장 사번")
+        self.assertEqual(dodam_client(self.api.base, "E1001")("POST", path + "/selections", {})[0], 403, "단가확정 권한 없음")
+        self.assertEqual(dodam_client(self.api.base, "E9001")("GET", RESULTS + "t3-s1")[0], 403, "다른 사업장 사번")
         self.assertEqual(self.staff["E2002"]("POST", path + "/close", {"reason": "시험 종결"})[0], 200)
         st, closed = self.select(path, "t3-s3", "V100", "t3-q-V100", 1)
         self.assertEqual((st, closed["error"]["code"]), (422, "REQUEST_CLOSED"))
@@ -212,7 +212,7 @@ class DodamSelectionTest(unittest.TestCase):
         self.assertEqual((st, [(x["request_line"], x["selection_no"]) for x in buyer["selections"]]), (200, [(1, sel), (2, sel)]))
         self.assertEqual(self.current(path), [(1, sel, "V100"), (2, sel, "V100")], "외부 게이트웨이도 권한이 있으면 보인다")
         expected = (200, {k: v for k, v in buyer.items() if k != "selections"})
-        self.assertEqual(self.api("GET", path, X_Emp_No="E1001"), expected)
+        self.assertEqual(dodam_client(self.api.base, "E1001")("GET", path), expected)
         self.assertEqual(self.staff["E2002"]("GET", path), expected)
 
         pick = buyer["selections"][1]  # 발주등록 [단가확정 불러오기]: 상세의 확정 건으로 발주 행을 채운다

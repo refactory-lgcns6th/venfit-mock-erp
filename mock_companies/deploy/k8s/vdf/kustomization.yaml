@@ -14,4 +14,4 @@ configMapGenerator:
 secretGenerator:
   - name: erp-secret
     literals:
-      - VDF_API_KEY=vdf-demo-key  # 시연용 값(코드 기본값과 같음). 운영이면 Sealed Secrets 등으로 바꾼다
+      - VDF_OAUTH_CLIENT_SECRET=venfit-demo-secret  # mock 가정: 코드 기본값과 같은 시연용 값

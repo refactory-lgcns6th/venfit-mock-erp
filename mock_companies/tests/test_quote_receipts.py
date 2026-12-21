@@ -5,7 +5,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 
-from tests.support import StaffClients, Client, later, start
+from tests.support import StaffClients, dodam_client, later, start
 
 
 class QuoteReceiptsTest(unittest.TestCase):
@@ -13,13 +13,12 @@ class QuoteReceiptsTest(unittest.TestCase):
     def setUpClass(cls):
         env = start()
         cls.data = env["data"]
-        cls.dodam_headers = {"Authorization": "Bearer dodam-demo-token", "X-Emp-No": "E2001"}
-        cls.dodam = Client(env["dodam"], cls.dodam_headers)
+        cls.dodam = dodam_client(env["dodam"], "E2001")
         cls.dodam_staff = StaffClients(env["dodam_web"])
 
-        status, req = cls.dodam("POST", "/purchase/sites/IC/approval-requests",
+        status, req = dodam_client(cls.dodam.base, "E1001")("POST", "/purchase/sites/IC/approval-requests",
                                 {"reason": "견적 접수 시험", "submit": True, "lines": [
-                                    {"item_code": "SV-50", "qty": 10}, {"item_code": "FG-50", "qty": 20}]}, X_Emp_No="E1001")
+                                    {"item_code": "SV-50", "qty": 10}, {"item_code": "FG-50", "qty": 20}]})
         if status != 201:
             raise AssertionError(req)
         cls.dodam_req = f"/purchase/sites/IC/approval-requests/{req['request_no']}"
@@ -119,9 +118,9 @@ class QuoteReceiptsTest(unittest.TestCase):
                 self.assertEqual(self.counts(company), (initial[0] + 1, initial[1] + 1, initial[2]))
 
     def test_request_state_is_checked_and_rejection_is_queryable(self):
-        status, req = self.dodam("POST", "/purchase/sites/IC/approval-requests", {
+        status, req = dodam_client(self.dodam.base, "E1001")("POST", "/purchase/sites/IC/approval-requests", {
             "reason": "종결 접수 시험", "submit": True, "lines": [{"item_code": "SV-50", "qty": 10}]
-        }, X_Emp_No="E1001")
+        })
         self.assertEqual(status, 201, req)
         request = f"/purchase/sites/IC/approval-requests/{req['request_no']}"
         self.assertEqual(self.dodam_staff["E2002"]("POST", request + "/approve", {})[0], 200)
@@ -134,5 +133,5 @@ class QuoteReceiptsTest(unittest.TestCase):
         for company, api, request, results, vendor, _ in self.companies():
             with self.subTest(company=company):
                 self.assertEqual(api("POST", request + "/quotes", self.body("test-scope", vendor))[0], 201)
-                self.assertEqual(api("GET", results + "/test-scope", X_Emp_No="E9001")[0], 403)
-                self.assertEqual(api("GET", results.replace("/IC/", "/AS/") + "/test-scope", X_Emp_No="E9001")[0], 404)
+                self.assertEqual(dodam_client(api.base, "E9001")("GET", results + "/test-scope")[0], 403)
+                self.assertEqual(dodam_client(api.base, "E9001")("GET", results.replace("/IC/", "/AS/") + "/test-scope")[0], 404)

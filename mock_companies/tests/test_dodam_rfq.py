@@ -7,7 +7,7 @@ import base64
 import unittest
 
 from dodam.purchase import policy
-from tests.support import StaffClients, Client, later, start
+from tests.support import StaffClients, dodam_client, later, start
 
 POLICY = "/purchase/sites/HQ/admin/rfq-policy"  # 기준정보 관리자 E0001 은 본사(HQ)에서 관리 권한이 있다
 
@@ -26,7 +26,7 @@ class DodamRfqTest(unittest.TestCase):
     def setUpClass(cls):
         env = start()
         cls.web = StaffClients(env["dodam_web"])
-        cls.api = Client(env["dodam"], {"Authorization": "Bearer dodam-demo-token"})
+        cls.api = dodam_client(env["dodam"], "E2001")
 
     def as_(self, emp, m, p, b=None):
         return self.web[emp](m, p, b)
@@ -119,7 +119,7 @@ class DodamRfqTest(unittest.TestCase):
         no = r["request_no"]
         self.assertEqual(self.as_("E1001", "POST", "/purchase/sites/IC/rfqs", {"rfq_type": "STANDARD", "title": "x", "due_at": later(3), "lines": []})[0], 403,
                          "생산팀은 견적요청 권한 없음")
-        self.assertEqual(self.api("POST", "/purchase/sites/IC/rfqs", {}, X_Emp_No="E2001")[0], 404, "Ven:Fit 외부 API 에는 견적요청 경로가 없다")
+        self.assertEqual(self.api("POST", "/purchase/sites/IC/rfqs", {})[0], 404, "Ven:Fit 외부 API 에는 견적요청 경로가 없다")
         st, err = self.as_("E2001", "POST", "/purchase/sites/IC/rfqs", {"rfq_type": "STANDARD", "title": "x", "due_at": later(3),
                                                                        "lines": [{"source_request": no, "source_line": 1, "qty": 5}]})
         self.assertEqual(st, 409, "잔량(4)보다 많이 견적요청할 수 없다")
@@ -171,7 +171,7 @@ class DodamRfqTest(unittest.TestCase):
         self.assertEqual((st, order["lines"][0]["item_code"], order["lines"][0]["unit_price_minor"]), (201, "PG-10", 51000), order)
         st, r = self.as_("E2001", "GET", f"/purchase/sites/IC/approved-requests/{no}")
         self.assertEqual(([x["remaining"] for x in r["lines"]], r["lines"][1]["item_code"], r["history"][-1]["label"]), ([0, 0], "PG-10", "자재지정"))
-        hist = self.api("GET", "/purchase/sites/IC/purchase-history?item=PG-10", X_Emp_No="E2001")[1]
+        hist = self.api("GET", "/purchase/sites/IC/purchase-history?item=PG-10")[1]
         self.assertEqual((hist[0]["price_basis"], hist[0]["unit_price_minor"]), ("quote", 51000), "Ven:Fit 이 보는 이력에도 견적 단가가 남는다")
 
     def test_capex_rules(self):

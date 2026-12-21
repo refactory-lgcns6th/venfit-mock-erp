@@ -10,7 +10,7 @@ import uuid
 from unittest import mock
 
 from kit.web import HttpError
-from tests.support import StaffClients, Client, start
+from tests.support import Client, StaffClients, start, vdf_client
 
 
 PDF = base64.b64encode(b"PDF").decode()
@@ -24,14 +24,14 @@ class VdfMailInboundTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         env = start()
-        cls.raw = Client(env["vdf"], {"X-Api-Key": "vdf-demo-key"})
+        cls.gateway = env["vdf"]
         cls.web = StaffClients(env["vdf_web"])
         cls.mail = Client(os.environ["VDF_MAIL_URL"], {})  # 메일 서버 자리: 서비스 내부 주소로 직접 넣는다
         docs = cls.web["park"]("GET", "/mail/documents")[1]
         cls.rfq = next(d for d in docs if d["template"] == "RFQ")
         cls.po = next(d for d in docs if d["template"] == "PO")
 
-    def vf(self, who, m, p, b=None): return self.raw(m, p, b, X_Erp_User=who)
+    def vf(self, who, m, p, b=None): return vdf_client(self.gateway, who.rsplit("/", 1)[-1])(m, p, b)
     def vf_park(self, *a): return self.vf("C01/IC/park", *a)
     def park(self, m, p, b=None): return self.web["park"](m, p, b)
     def ids(self, path): return {x["id"] for x in self.vf_park("GET", path)[1]}

@@ -6,14 +6,13 @@
 import base64
 import unittest
 
-from tests.support import StaffClients, Client, later, start
+from tests.support import StaffClients, later, start
 
 
 class VdfRfqTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         env = start()
-        cls.api = Client(env["vdf"], {"X-Api-Key": "vdf-demo-key"})  # Ven:Fit 외부 API
         cls.web = StaffClients(env["vdf_web"])
 
     def as_(self, login, m, p, b=None): return self.web[login](m, p, b)

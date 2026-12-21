@@ -8,7 +8,6 @@ URLS = {
     "purchase": os.environ.get("VDF_PURCHASE_URL", "http://127.0.0.1:8112"),
     "mail": os.environ.get("VDF_MAIL_URL", "http://127.0.0.1:8113"),
 }
-API_KEY = os.environ.get("VDF_API_KEY", "vdf-demo-key")
 SEED_ENV = "VDF_SEED"
 
 
