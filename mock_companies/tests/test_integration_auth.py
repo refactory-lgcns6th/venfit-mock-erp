@@ -1,6 +1,7 @@
 import json
 import os
 import unittest
+from datetime import datetime, timezone
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlencode, urlsplit
 
@@ -145,6 +146,60 @@ class IntegrationAuthTest(unittest.TestCase):
         self.assertEqual(staff("DELETE", f"{grants}/{grant['grant_id']}")[0], 204)
         self.assertEqual(api("GET", PRODUCT)[0], 401)
         self.assertEqual(exchange_vdf(self.vdf, refresh), (400, {"error": "invalid_grant"}))
+
+    def test_oauth_grants_revoked_on_password_reset_and_lock(self):
+        staff_url = self.vdf_web + "/api"
+        admin = staff_client(staff_url, "admin")
+        master = Client(os.environ["VDF_MASTER_URL"], {})
+        member = {"plant_code": "IC", "login": "ryu"}
+        path = "/master/admin/members"
+        grants = "/internal/oauth/grants?login=" + member["login"]
+        scope = "API_PRODUCT_SRV"
+        try:
+            for change in ({"password": "Reset!2026"}, {"locked": 1}):
+                with self.subTest(change=tuple(change)):
+                    tokens = vdf_tokens(self.vdf, member["login"], scope)
+                    api = Client(self.vdf, {"Authorization": "Bearer " + tokens["access_token"]})
+                    status, _, headers = authorize_vdf(self.vdf, member["login"], scope)
+                    self.assertEqual(status, 302)
+                    code = parse_qs(urlsplit(headers["Location"]).query)["code"][0]
+                    active_ids = {g["grant_id"] for g in master("GET", grants)[1] if not g["revoked"]}
+                    self.assertGreaterEqual(len(active_ids), 2)
+
+                    self.assertEqual(admin("PUT", path, {**member, **change})[0], 200)
+                    if "locked" in change:
+                        self.assertEqual(master("GET", f"/internal/oauth/grants/{next(iter(active_ids))}")[0], 404)
+                    self.assertEqual(api("GET", PRODUCT)[0], 401)
+                    self.assertEqual(exchange_vdf(self.vdf, {"grant_type": "refresh_token", "refresh_token": tokens["refresh_token"]}),
+                                     (400, {"error": "invalid_grant"}))
+                    self.assertEqual(exchange_vdf(self.vdf, {"grant_type": "authorization_code", "code": code, "redirect_uri": REDIRECT}),
+                                     (400, {"error": "invalid_grant"}))
+                    revoked_ids = {g["grant_id"] for g in master("GET", grants)[1] if g["revoked"]}
+                    self.assertLessEqual(active_ids, revoked_ids)
+                    self.assertEqual(admin("PUT", path, {**member, "locked": 0, "password": "Demo!2026"})[0], 200)
+        finally:
+            admin("PUT", path, {**member, "locked": 0, "password": "Demo!2026"})
+
+    def test_oauth_refresh_keeps_consent_expiry(self):
+        from vdf.gateway import oauth
+
+        tokens = vdf_tokens(self.vdf, "park", "API_PRODUCT_SRV")
+        staff = staff_client(self.vdf_web + "/api", "park")
+        original = oauth.claims_for(tokens["refresh_token"], "refresh")
+        grants = staff("GET", "/session/grants")[1]
+        expiry = next(g["expires_at"] for g in grants if g["grant_id"] == original["grant_id"])
+        end = int(datetime.fromisoformat(expiry).replace(tzinfo=timezone.utc).timestamp())
+        self.assertEqual(original["exp"], end)
+
+        with patch.object(oauth, "time", wraps=oauth.time) as clock:
+            clock.time.return_value = end - 10
+            status, fresh = exchange_vdf(self.vdf, {"grant_type": "refresh_token", "refresh_token": tokens["refresh_token"]})
+            self.assertEqual((status, fresh["expires_in"]), (200, 10))
+            for key, kind in (("access_token", "access"), ("refresh_token", "refresh")):
+                self.assertEqual(oauth.claims_for(fresh[key], kind)["exp"], end)
+            clock.time.return_value = end
+            self.assertEqual(exchange_vdf(self.vdf, {"grant_type": "refresh_token", "refresh_token": fresh["refresh_token"]}),
+                             (400, {"error": "invalid_grant"}))
 
     def test_zone_session_expiry_and_reissued_key(self):
         api = Client(self.dodam_root, {})

@@ -1,8 +1,11 @@
 """VDF 직원 화면용 읽기 경로: 인터페이스 처리 결과 목록, 견적판 이력, 연계 메일 표시와 승인 차단."""
+import shutil
 import sqlite3
+import subprocess
 import unittest
 from contextlib import closing
 from datetime import date
+from pathlib import Path
 from unittest.mock import patch
 
 from tests.support import StaffClients, later, start, vdf_client
@@ -19,6 +22,35 @@ class StaffViewTest(unittest.TestCase):
         cls.staff = StaffClients(env["vdf_web"])
         cls.park, cls.lee, cls.kim = (cls.staff[user] for user in ("park", "lee", "kim"))
         cls.db_path = env["data"] / "vdf.purchase.sqlite3"
+
+    @unittest.skipUnless(shutil.which("node"), "화면 스크립트를 실행할 Node.js 필요")
+    def test_integration_documents_use_server_numbers_in_search_and_display(self):
+        screen = (Path(__file__).resolve().parents[1] / "vdf/web/index.html").read_text(encoding="utf-8")
+        numbers = next(line for line in screen.splitlines() if line.startswith("const NO = "))
+        msg_list = screen[screen.index("const OPS = "):screen.index("async function orderList(")]
+        run = r"""
+const assert = require("node:assert/strict");
+const view = {};
+const $ = () => view;
+const esc = String;
+const today = () => "2026-12-21";
+const api = async () => [{
+  ExternalReference: "Q", SupplierQuotation: "8000000042", Revision: 1,
+  Items: [{PurchaseRequisition: "0010001042", PurchaseRequisitionItem: "00010"}],
+  ReceivedAt: "2026-12-21T12:00:00", Operation: "QUOTE", Status: "accepted", LogMessage: []
+}];
+const match = (q, ...values) => values.some(value => value?.includes(q));
+const searchBox = () => {};
+const tbar = () => "";
+const table = (columns, rows) => rows.map(row => columns.map(([, cell]) => cell(row)).join("")).join("");
+const empty = () => "";
+msgList({q: "0010001042"}).then(() => {
+  assert.match(view.innerHTML, /0010001042\/10/);
+  assert.match(view.innerHTML, /data-order="42" data-open="1">8000000042</);
+});
+"""
+        subprocess.run(["node", "-"], input="\n".join((numbers, msg_list, run)), text=True,
+                       encoding="utf-8", check=True)
 
     def create_pr(self, ref):
         from vdf.common import doc_id  # 서비스 주소를 읽는 모듈이라 start() 뒤에 가져온다

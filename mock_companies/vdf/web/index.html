@@ -234,8 +234,6 @@ const GROUPS = [["구매", ["pr", "rfq", "qt", "po"]], ["메일·연동", ["inbo
 const NO = { pr: 10000000, rfq: 7000000000, qt: 8000000000, po: 4500000000 };
 const sapNo = (kind, id) => String(NO[kind] + parseInt(id, 10));
 const prText = s => String(s ?? "").replace(/PR-(\d+)/g, (_, n) => sapNo("pr", n));  // 서버의 PR-42, PR-42/10 을 10000042, 10000042/10 으로
-// shortcut: 서버 OData 가 0 채운 내부 id 와 SAP 형식 번호 어느 쪽을 줘도 내부 id 로 읽는다, 서버 번호 바꿈이 합쳐지면 SAP 형식만 남긴다
-const odataId = (kind, n) => +n >= NO[kind] ? +n - NO[kind] : +n;
 // 상태 배지 = SAP 앱의 공식 영문 상태명(R1 5·6절). 왼쪽이 이 ERP 의 상태값
 const ST = {
   pr: { "10": "Awaiting Approval", "20": "Awaiting Approval", "30": "Approved", done: "Follow on Document Created" },  // 20(1차 승인 뒤): 다단계 승인 중이라 SAP 헤더 상태는 아직 Awaiting Approval
@@ -664,14 +662,14 @@ const utcTime = s => s.slice(0, 16).replace("T", " ");  // 다른 화면처럼 �
 async function msgList(v) {
   v.from ??= new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10); v.to ??= today();
   const qs = new URLSearchParams(Object.entries({ from: v.from, to: v.to, operation: v.op, status: v.st }).filter(([, x]) => x));
-  const rows = (await api("GET", `/purchase/integration-documents?${qs}`)).filter(r => match(v.q, r.ExternalReference, r.SupplierQuotation && sapNo("qt", odataId("qt", r.SupplierQuotation)), ...r.Items.map(i => sapNo("pr", odataId("pr", i.PurchaseRequisition)))));
+  const rows = (await api("GET", `/purchase/integration-documents?${qs}`)).filter(r => match(v.q, r.ExternalReference, r.SupplierQuotation, ...r.Items.map(i => i.PurchaseRequisition)));
   const sel = (k, map) => `<select data-f="${k}"><option value="">전체</option>${Object.entries(map).map(([c, l]) => `<option value="${c}" ${v[k] === c ? "selected" : ""}>${l}</option>`).join("")}</select>`;
   searchBox(v, "외부 참조, ERP 번호, 구매요청", `<label>기간(접수일, UTC) <span><input type="date" data-f="from" value="${esc(v.from)}" aria-label="시작일"> ~ <input type="date" data-f="to" value="${esc(v.to)}" aria-label="종료일"></span></label>
     <label>문서 유형 ${sel("op", OPS)}</label><label>상태 ${sel("st", RES)}</label>`);
   $("#main").innerHTML = tbar("인터페이스 처리 결과", rows.length) + (rows.length ? table([["처리 시각", r => `<span title="${esc(r.ReceivedAt)}">${utcTime(r.ReceivedAt)}</span>`, "nw"],
     ["문서 유형", r => OPS[r.Operation], "nw"], ["외부 참조", r => `<b>${esc(r.ExternalReference)}</b>`], ["상태", r => `<span class="badge ${r.Status}">${RES[r.Status]}</span>`, "nw"],
-    ["ERP 번호", r => r.SupplierQuotation ? `<button type="button" class="link" data-order="${odataId("qt", r.SupplierQuotation)}" data-open="1">${sapNo("qt", odataId("qt", r.SupplierQuotation))}</button><br><small>견적판 ${r.Revision}</small>` : "-", "nw"],
-    ["구매요청 품목", r => r.Items.map(i => `${sapNo("pr", odataId("pr", i.PurchaseRequisition))}/${+i.PurchaseRequisitionItem}${i.AwardedQuantity ? ` 낙찰 ${esc(i.AwardedQuantity)}` : ""}`).join("<br>") || "-", "nw"],
+    ["ERP 번호", r => r.SupplierQuotation ? `<button type="button" class="link" data-order="${Number(r.SupplierQuotation) - NO.qt}" data-open="1">${esc(r.SupplierQuotation)}</button><br><small>견적판 ${r.Revision}</small>` : "-", "nw"],
+    ["구매요청 품목", r => r.Items.map(i => `${esc(i.PurchaseRequisition)}/${+i.PurchaseRequisitionItem}${i.AwardedQuantity ? ` 낙찰 ${esc(i.AwardedQuantity)}` : ""}`).join("<br>") || "-", "nw"],
     ["메시지 · 오류", r => r.LogMessage.map(m => `<span class="${m.LogMessageSeverityCode === "E" ? "req" : "muted"}">${esc(m.LogMessageCode)}</span> ${esc(m.LogMessageText)}`).join("<br>")]], rows)
     : empty("이 조건의 처리 결과가 없습니다. 기간을 넓혀 보세요."));
 }

@@ -57,8 +57,8 @@ class StaffAuthTest(unittest.TestCase):
         vdf_admin = staff_client(self.vdf, "admin")
         dodam_admin = staff_client(self.dodam, "E0001")
         cases = (
-            (self.vdf, "kim", vdf_admin, "/master/admin/members", {"plant_code": "IC", "login": "kim"}, self.vdf_master,
-             "/internal/members/C01/IC/kim", "/purchase/purchase-requests"),
+            (self.vdf, "jang", vdf_admin, "/master/admin/members", {"plant_code": "IC", "login": "jang"}, self.vdf_master,
+             "/internal/members/C01/IC/jang", "/purchase/purchase-requests"),
             (self.dodam, "E1001", dodam_admin, "/master/sites/HQ/admin/employees", {"employee_id": "E1001"}, self.dodam_master,
              "/internal/employees/E1001", "/purchase/sites/IC/approval-requests"),
         )
@@ -75,7 +75,7 @@ class StaffAuthTest(unittest.TestCase):
                     if base == self.dodam:
                         self.assertEqual(master("GET", "/internal/permissions/IC/E1001/PUR_REQ/create")[0], 403)
                     else:
-                        purchase = Client(os.environ["VDF_PURCHASE_URL"], {"X-Erp-User": "C01/IC/kim"})
+                        purchase = Client(os.environ["VDF_PURCHASE_URL"], {"X-Erp-User": "C01/IC/jang"})
                         self.assertEqual(purchase("GET", "/purchase-requests")[0], 401)
                     status, changed = admin("PUT", path, {**identity, "locked": 0, "password": "Reset!2026"})
                     self.assertEqual(status, 200, changed)
@@ -101,8 +101,27 @@ class StaffAuthTest(unittest.TestCase):
         self.assertEqual(site_admin("PUT", path, {"employee_id": "E0003", "password": "Taken!2026"})[0], 403, "다른 사업장 관리자 비밀번호")
         self.assertEqual(site_admin("PUT", path, {"employee_id": "E0001", "locked": 1})[0], 403, "본사 관리자 잠금")
         self.assertEqual(site_admin("PUT", path, {"employee_id": "E1001", "dept": "생산팀", "locked": 0})[0], 200,
-                         "화면은 잠금 값을 늘 보내므로 바뀌지 않으면 저장된다")
+                         "기존 호출이 같은 잠금 값을 보내도 저장된다")
         self.assertEqual(head("PUT", "/master/sites/HQ/admin/employees", {"employee_id": "E0003", "password": "Demo!2026"})[0], 200)
+
+    def test_dodam_employee_lock_is_checked_inside_write_transaction(self):
+        from dodam.master import app as master
+
+        site_admin = staff_client(self.dodam, "E0002")
+        head = staff_client(self.dodam, "E0001")
+        path = "/master/sites/IC"
+        self.assertFalse(site_admin("GET", path + "/me")[1]["can_manage_employee_login"])
+        self.assertTrue(head("GET", "/master/sites/HQ/me")[1]["can_manage_employee_login"])
+        changes_login = master._changes_login
+
+        def checked(c, emp, data):
+            self.assertTrue(c.in_transaction)
+            return changes_login(c, emp, data)
+
+        with patch.object(master, "_changes_login", side_effect=checked) as guard:
+            status, _ = site_admin("PUT", path + "/admin/employees", {"employee_id": "E1001", "locked": 0})
+            self.assertEqual(status, 200)
+            guard.assert_called_once()
 
     def test_staff_writes_need_json(self):
         for base, user, path in ((self.vdf, "kim", "/purchase/purchase-requests"), (self.dodam, "E1001", "/purchase/sites/IC/approval-requests")):
@@ -169,17 +188,20 @@ class StaffAuthTest(unittest.TestCase):
 
         path = "/internal/oauth/grants"
         form = {"login": "park", "client_id": "auth-test", "scope": "read"}
-        self.assertEqual(master("POST", path, {**form, "login": "missing"})[0], 401)
-        st, created = master("POST", path, form)
+        password_tag = master("POST", login, {"login": "park", "password": "Demo!2026"})[1]["password_tag"]
+        st, created = master("POST", path, {**form, "password_tag": password_tag})
         self.assertEqual(st, 201, created)
+        self.assertEqual(master("POST", path, {**form, "login": "missing", "password_tag": password_tag})[0], 401)
         key = created["grant_id"]
         own = {**form, "grant_id": key, "company": "C01", "plant": "IC", "revoked": False}
-        self.assertEqual(master("GET", f"{path}/{key}"), (200, own))
         self.assertEqual(master("GET", f"{path}/missing")[0], 404)
         self.assertEqual(master("GET", path)[0], 400)
         listed = next(g for g in master("GET", path + "?login=park")[1] if g["grant_id"] == key)
-        created, expires = listed.pop("created_at"), listed.pop("expires_at")
+        created = listed.pop("created_at")
+        expires = listed["expires_at"]
+        own["expires_at"] = expires
         self.assertEqual(listed, own)
+        self.assertEqual(master("GET", f"{path}/{key}"), (200, own))
         self.assertEqual(date.fromisoformat(expires[:10]) - date.fromisoformat(created[:10]), timedelta(days=30), "refresh 토큰 30일")
         other = staff_client(self.vdf, "kim")
         self.assertNotIn(key, [g["grant_id"] for g in other("GET", "/session/grants?login=park")[1]])

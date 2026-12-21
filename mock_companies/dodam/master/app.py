@@ -65,13 +65,15 @@ def _site_scope(req, target):
             raise HttpError(403, f"권한이 없습니다: {target} / {MST} / manage")
 
 
-def _changes_login(emp, d) -> bool:
-    """비밀번호 초기화나 잠금 변경인지. 화면은 사원을 저장할 때마다 locked 를 보내므로 값이 바뀔 때만 본다."""
+def _changes_login(c, emp, d) -> bool:
     if "password" in d:
         return True
-    with store.read() as c:
-        old = one(c.execute("SELECT locked FROM employee WHERE company_code=? AND employee_id=?", (COMPANY, emp)))
-    return "locked" in d and bool(d["locked"]) != bool(old and old["locked"])
+    if "locked" not in d:
+        return False
+    if d["locked"] not in (0, 1):
+        raise HttpError(400, "잠금 값은 0 또는 1이어야 합니다.")
+    old = one(c.execute("SELECT locked FROM employee WHERE company_code=? AND employee_id=?", (COMPANY, emp)))
+    return bool(d["locked"]) != bool(old and old["locked"])
 
 
 @app.route("GET", "/sites/{site}/admin/{entity}")
@@ -89,13 +91,14 @@ def admin_save(req):
     d = req.json
     _site_scope(req, d.get("site_code"))
     pk = {"company_code": COMPANY, **dict(zip(keys, need(d, *keys)))}
-    if table == "employee" and _changes_login(pk["employee_id"], d):
-        _site_scope(req, HEAD_OFFICE)  # 사원 행에는 사업장이 없어, 사업장 관리자가 다른 사업장·본사 계정을 가져가지 못하게 본사 관리자만
     values = {k: d[k] for k in cols if k in d}
-    if table == "employee" and "password" in d:
-        values["password_hash"] = hash_secret(d["password"])
     fields = ", ".join((*pk, *cols, "api_key_version")) if table == "employee" else "*"
     with store.write() as c:
+        if table == "employee" and _changes_login(c, pk["employee_id"], d):
+            if not _allowed(c, HEAD_OFFICE, emp_no(req), MST, "manage"):
+                raise HttpError(403, f"권한이 없습니다: {HEAD_OFFICE} / {MST} / manage")
+            if "password" in d:
+                values["password_hash"] = hash_secret(d["password"])
         save(c, table, pk, values, insert_only=req.params["entity"] in INSERT_ONLY)
         return one(c.execute(f"SELECT {fields} FROM {table} WHERE {' AND '.join(f'{k}=?' for k in pk)}", list(pk.values())))
 
@@ -246,6 +249,7 @@ def me(req):
             raise HttpError(401, "등록되지 않은 사번입니다.")
         e["permissions"] = rows(c.execute("SELECT menu_code AS menu, action_code AS action FROM site_permission "
                                           "WHERE company_code=? AND site_code=? AND employee_id=? ORDER BY 1,2", (COMPANY, site, emp)))
+        e["can_manage_employee_login"] = _allowed(c, HEAD_OFFICE, emp, MST, "manage")
     return e
 
 

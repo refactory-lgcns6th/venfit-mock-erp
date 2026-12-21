@@ -5,6 +5,7 @@ import json
 import os
 import secrets
 import time
+from datetime import datetime, timezone
 from html import escape
 from pathlib import Path
 from threading import Lock
@@ -22,7 +23,6 @@ OAUTH = "/sap/bc/sec/oauth2"
 NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}
 BEARER = {"WWW-Authenticate": "Bearer"}
 ACCESS_TTL = 3600
-REFRESH_TTL = 30 * 86400  # mock 가정
 CONSENT = Path(__file__).with_name("consent.html").read_text(encoding="utf-8")
 
 # shortcut: 인가 코드는 단일 프로세스 메모리에 저장, 복제본을 늘리면 공유 저장소의 원자적 소비로 바꾼다.
@@ -92,7 +92,10 @@ def consent(req, scopes):
     if not user or user["role"] == "reader":
         return oauth_error("access_denied", 401 if not user else 403)
     status, grant = call(URLS["master"], "POST", "/internal/oauth/grants",
-                         body={"login": user["login"], "client_id": CLIENT_ID, "scope": scope})
+                         body={"login": user["login"], "client_id": CLIENT_ID, "scope": scope,
+                               "password_tag": user["password_tag"]})
+    if status == 401:
+        return oauth_error("access_denied", 401)
     if status != 201:
         raise HttpError(502, "기준정보 서비스 응답 오류")
     code = secrets.token_urlsafe(32)
@@ -108,8 +111,8 @@ def signature(value):
     return hmac.digest(SIGNING_KEY, value.encode(), "sha256").hex()
 
 
-def signed_token(kind, grant_id, scope, ttl):
-    claims = {"kind": kind, "grant_id": grant_id, "scope": scope, "exp": int(time.time()) + ttl}
+def signed_token(kind, grant_id, scope, expiry):
+    claims = {"kind": kind, "grant_id": grant_id, "scope": scope, "exp": expiry}
     payload = base64.urlsafe_b64encode(json.dumps(claims, separators=(",", ":")).encode()).decode().rstrip("=")
     return payload + "." + signature(payload)
 
@@ -126,11 +129,14 @@ def claims_for(value, kind):
 def active_grant(grant_id):
     status, grant = call(URLS["master"], "GET", f"/internal/oauth/grants/{grant_id}")
     if status in (401, 404):
-        return None
+        return None, 0
     if status != 200:
         raise HttpError(502, "기준정보 서비스 응답 오류")
     if not grant["revoked"] and grant["client_id"] == CLIENT_ID:
-        return grant
+        expiry = int(datetime.fromisoformat(grant["expires_at"]).replace(tzinfo=timezone.utc).timestamp())
+        if expiry > time.time():
+            return grant, expiry
+    return None, 0
 
 
 def token(req):
@@ -149,11 +155,11 @@ def token(req):
             code = codes.pop(form.get("code"), None)
         if not code or code[1] <= time.monotonic():
             return oauth_error("invalid_grant")
-        grant = active_grant(code[0])
+        grant, expiry = active_grant(code[0])
         scope = grant["scope"] if grant else ""
     elif kind == "refresh_token":
         claims = claims_for(form.get("refresh_token", ""), "refresh")
-        grant = active_grant(claims["grant_id"]) if claims else None
+        grant, expiry = active_grant(claims["grant_id"]) if claims else (None, 0)
         scope = claims["scope"] if claims else ""
     else:
         return oauth_error("unsupported_grant_type")
@@ -163,9 +169,13 @@ def token(req):
     if not requested or set(requested) - set(scope.split()) or set(requested) - set(grant["scope"].split()):
         return oauth_error("invalid_scope")
     access_scope = " ".join(dict.fromkeys(requested))
-    return 200, {"access_token": signed_token("access", grant["grant_id"], access_scope, ACCESS_TTL),
-                 "token_type": "Bearer", "expires_in": ACCESS_TTL, "scope": access_scope,
-                 "refresh_token": signed_token("refresh", grant["grant_id"], scope, REFRESH_TTL)}, NO_STORE
+    now = int(time.time())
+    access_expiry = min(now + ACCESS_TTL, expiry)
+    if access_expiry <= now:
+        return oauth_error("invalid_grant")
+    return 200, {"access_token": signed_token("access", grant["grant_id"], access_scope, access_expiry),
+                 "token_type": "Bearer", "expires_in": access_expiry - now, "scope": access_scope,
+                 "refresh_token": signed_token("refresh", grant["grant_id"], scope, expiry)}, NO_STORE
 
 
 def identity(req, service):
@@ -178,7 +188,7 @@ def identity(req, service):
             return user, "basic:" + user["login"]
     scheme, _, value = (req.header("Authorization") or "").partition(" ")
     claims = claims_for(value, "access") if scheme.lower() == "bearer" else None
-    grant = active_grant(claims["grant_id"]) if claims else None
+    grant, _ = active_grant(claims["grant_id"]) if claims else (None, 0)
     if not grant:
         raise HttpError(401, "유효한 ERP 자격이 필요합니다.")
     if service not in claims["scope"].split() or service not in grant["scope"].split():

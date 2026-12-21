@@ -657,6 +657,7 @@ async function scrMaster(ent) {
   const rows = cache[ent], sel = !mode && s.sel ? rows.find(r => rowKey(ent, r) === s.sel) : null;
   const input = f => {
     const [col, name, o = {}] = f, lock = sel && o.key ? "disabled" : "";
+    if (!me.can_manage_employee_login && (col === "locked" || col === "password")) return "";
     if (o.bool) return `<label><span><input type="checkbox" name="${col}" ${(sel ? sel[col] : o.def) ? "checked" : ""}> ${name}</span></label>`;
     if (o.ref || o.options) {
       const opts = o.ref ? cache[o.ref].map(r => [r[REFKEY[o.ref]], `${r[REFKEY[o.ref]]} ${r.name}`]) : Object.entries(o.options).map(([k, v]) => [k, `${k} ${v}`]);
@@ -845,7 +846,7 @@ document.addEventListener("submit", e => {
     for (const [col, , o = {}] of flds) {
       if (o.key && sel) { body[col] = sel[col]; continue; }
       const el = f.elements[col];
-      if (o.type === "password" && !el.value) continue;
+      if (!el || (o.type === "password" && !el.value)) continue;
       body[col] = o.bool ? el.checked : o.milli ? (el.value === "" ? null : Math.round(+el.value * 1000)) : o.type === "number" ? (el.value === "" ? null : +el.value) : el.value || null;
     }
     if (ent === "policies" && body.policy_version == null)
