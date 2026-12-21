@@ -20,7 +20,7 @@ python -B mock_companies\run.py --reset
 python -B mock_companies\run.py --reset --demo
 ```
 
-- 첫 줄은 빈 ERP(회사 + 관리자 계정), 둘째 줄은 시연 데이터를 넣어 시작합니다.
+- 첫 줄은 빈 ERP(회사 + 본사 관리자 계정), 둘째 줄은 시연 데이터를 넣어 시작합니다.
 - `--reset`은 DB를 지우고 다시 만듭니다. `--demo`는 DB를 새로 만들 때만 시연 데이터를 넣습니다. 이어서 실행할 때는 `--reset`을 뺍니다. 기존 DB는 기동할 때 새 스키마로 갱신됩니다.
 - 한 회사만 띄우려면 `run.py vdf` 또는 `run.py dodam`, 서비스 하나만 띄우려면 `run.py vdf.purchase`를 씁니다(환경변수 `MOCK_ERP_SERVICE`로도 지정).
 - DB는 `mock_companies\data\`에 서비스마다 하나씩 생깁니다.
@@ -77,7 +77,7 @@ kind delete cluster --name mock-erp
 | VDF | C01 | PT | 요청자 `kwon`, `lim` · 구매 `lee` · 승인 `moon`, `noh`, `seo` · 관리자 `admin_pt` |
 | VDF | C01 | AS | 요청자 `M12345`, `M12377` · 구매 `P10031` · 승인 `M10021`, `P10007` · 관리자 `admin_as` |
 | VDF | C02 | IC | 요청자 `c02_request` · 구매 `han` · 승인 `c02_approve` · 관리자 `c02_admin` |
-| VDF | C01 | IC | 연동 조회 `VENFIT_COMM` (Basic 비밀번호 `Comm!2026`, 직원 화면 로그인 불가) |
+| VDF | C01 | IC | 연동 조회 `VENFIT_COMM` (Basic 비밀번호 `Comm!2026`, 회사 전체 사업장 조회만, 직원 화면 로그인 불가) |
 | 도담 | D01 | HQ | 관리자 `E0001` |
 | 도담 | D01 | IC | 요청자 `E1001` · 구매 `E2001` · 승인 `E2002` · 자재 `E3001` · 품질 `E3002` · 관리자 `E0002` |
 | 도담 | D01 | AS | 요청자 `E9002` · 구매 `E9001` · 승인 `E9003` · 자재 `E9004` · 관리자 `E0003` |
@@ -85,22 +85,25 @@ kind delete cluster --name mock-erp
 
 - VDF 권한은 역할(requester·buyer·approver·admin·reader) 하나로 정합니다. 요청자는 자기 구매요청만 봅니다. 1차 승인은 요청 부서 승인자, 2차 승인은 사업장 구매팀(`purchasing_dept`, 기본 `PUR`) 승인자만 합니다.
 - 도담 권한은 사번 × 사업장 × 메뉴 × 행위로 줍니다. 관리자는 [권한설정] 화면에서 바꿉니다.
+- 관리자가 비밀번호를 초기화하거나 계정을 잠그면 그 사용자의 직원 세션과 도담 OAPI 세션은 다음 요청에서 끊깁니다. 도담 사원의 비밀번호 초기화·잠금은 본사(`HQ`) 관리자만 합니다. 사원 행에 사업장이 없기 때문입니다.
 - 연동 인증(VDF OAuth 동의, 도담 API 인증키)은 [연동 계약 2절](docs/venfit-integration.md#2-인증)에 있습니다.
 
 ### 빈 ERP의 관리자 비밀번호
 
-새 DB에는 `bootstrap.sql`의 행만 들어갑니다.
+새 DB에는 `bootstrap.sql`의 행만 들어갑니다. 본사 관리자(VDF `admin`, 도담 `E0001`)의 비밀번호는 `Demo!2026`입니다. 로그인한 뒤 바꿉니다.
 
 | | VDF디스플레이 | 도담푸드 |
 | --- | --- | --- |
 | 처음 있는 것 | 회사 `C01`, 본사 `HQ`, 관리팀, 관리자 `admin`(역할 `admin`), 단위 `EA`, 메일 템플릿 `RFQ`·`PO` | 본사 사업장 `HQ`, 관리자 사번 `E0001`(`HQ`에서 `MST/manage`) |
 
-시연 데이터 없이 만든 DB와 업그레이드한 기존 DB의 계정에는 비밀번호가 없습니다. `mock_companies`에서 아래 명령으로 본사 관리자 비밀번호를 먼저 정합니다. 관리자로 로그인한 뒤 다른 직원의 비밀번호를 정합니다.
+업그레이드한 기존 DB의 계정에는 비밀번호가 없습니다. `mock_companies`에서 아래 명령으로 본사 관리자 비밀번호를 먼저 정합니다. 관리자로 로그인한 뒤 다른 직원의 비밀번호를 정합니다.
 
 ```powershell
 python -B -c "import sqlite3; from getpass import getpass; from kit.auth import hash_secret; db=sqlite3.connect('data/vdf-master.sqlite3'); db.execute('UPDATE member SET password_hash=? WHERE login=?', (hash_secret(getpass()), 'admin')); db.commit()"
 python -B -c "import sqlite3; from getpass import getpass; from kit.auth import hash_secret; db=sqlite3.connect('data/dodam-master.sqlite3'); db.execute('UPDATE employee SET password_hash=? WHERE company_code=? AND employee_id=?', (hash_secret(getpass()), 'D01', 'E0001')); db.commit()"
 ```
+
+옛 VDF DB에 사업장만 다른 같은 로그인이 있으면 기준정보 서비스가 DB를 갱신하기 전에 멈추고 그 로그인을 알려 줍니다. 한쪽 로그인을 바꾸거나(구매·메일 DB의 요청자·작성자도 함께) `--reset`으로 DB를 새로 만듭니다.
 
 ## 직원 화면
 
@@ -112,11 +115,13 @@ python -B -c "import sqlite3; from getpass import getpass; from kit.auth import 
 | 배치 | 셸 바, Launchpad 타일 홈, 목록(필터 바·표 툴바), 객체 페이지(머리·진행 단계·탭·오른쪽 기록) | 왼쪽 트리 메뉴, 열린 화면 탭 + 툴바, 조회조건, 왼쪽 목록 + 오른쪽 상세 |
 | 구매 메뉴 | 구매 요청 관리(F2229), 견적 요청 관리(F2049), 공급사 견적 관리(F1991), 구매 오더 관리(F0842A), 메일함, 연동 메시지 | 청구품의등록, 청구품의승인, 견적요청등록, 견적접수비교(단가확정 포함), 발주등록(확정 건 불러오기), 입고처리 |
 | 기준정보 | 사업장, 부서, 사용자(역할), 단위, 품목, 거래처, 거래처 담당자, 단가, 재고 참고 | 사업장등록, 구매단계설정, 사원등록, 권한설정, 품목등록, 거래처등록, 단가등록, 견적요청정책 |
-| 사용자 메뉴 | [OAuth 동의 관리](Ven:Fit 동의 철회), 로그아웃 | [API 인증키 발급·재발급], 로그아웃 |
+| 사용자 메뉴 | [OAuth 동의 관리](동의·만료 시각 확인, 철회), 로그아웃 | [API 인증키 발급·재발급], 로그아웃 |
 
 - 업무 흐름(VDF): 구매요청 등록 → 1차 승인 → 2차 승인 → 견적요청 메일 승인·발송(RFQ 발행) → 공급사 견적 기록 → 낙찰 → 구매 오더 작성. 견적 없이 단가표로 구매 오더를 확정할 수도 있습니다.
 - 업무 흐름(도담): 청구품의등록·상신 → 청구품의승인 → 견적요청등록 → 견적접수비교에서 응답 등록·단가확정 → 발주등록에서 확정 건 불러오기 → 발주서 출력·종결 → 입고처리(입고의뢰·입고 → 검사 → 재고 반영).
 - 기준정보는 지우지 않습니다. 지난 거래가 참조하기 때문입니다. 거래처는 사용 중지로 막고, 도담 구매단계설정과 견적요청정책은 새 버전을 만듭니다.
+- VDF 메일 템플릿의 제목·본문에는 SAP 문서번호(RFQ `70…`, 구매 오더 `45…`)가 들어갑니다.
+- 직원 화면 주소의 `POST`·`PUT`·`DELETE`는 `Content-Type: application/json`이어야 합니다. 아니면 415입니다.
 - 오류는 서버가 준 원인과 다음 할 일을 그대로 보여 줍니다.
 
 ### 시연 데이터

@@ -10,7 +10,7 @@ import re
 from datetime import date, datetime
 from pathlib import Path
 
-from dodam.common import COMPANY, MST, PRC_FIX, PUR_ORD, PUR_REQ, RCV, RFQ, SEED_ENV, URLS, authorize, db_env, emp_no, master
+from dodam.common import COMPANY, MST, PRC_FIX, PUR_ORD, PUR_REQ, RCV, RFQ, SEED_ENV, URLS, authorize, db_env, master
 from dodam.purchase import policy
 from kit.events import consume
 from kit.quote_receipts import get_receipt, quote_input, receive_quote, reference
@@ -230,29 +230,10 @@ def create_request(req):
 @app.route("GET", "/sites/{site}/approval-requests")
 def list_requests(req):
     authorize(req, PUR_REQ, "read")
-    return _list_requests(req)
-
-
-@app.route("GET", "/sites/{site}/approved-requests")
-def list_approved_requests(req):
-    _purchase_reader(req)
-    return _list_requests(req, approved_only=True)
-
-
-def _purchase_reader(req):
-    # 구매 담당은 승인된 품의만 견적요청·발주에 불러온다.
-    if permitted(req.params["site"], emp_no(req), RFQ, "read"):
-        return emp_no(req)
-    return authorize(req, PUR_ORD, "read")
-
-
-def _list_requests(req, approved_only=False):
     site = req.params["site"]
     sql = "SELECT * FROM approval_request WHERE company_code=? AND site_code=?"
     args: list = [COMPANY, site]
-    if approved_only:
-        sql += " AND approval_state='approved'"
-    elif req.query.get("state"):
+    if req.query.get("state"):
         sql += " AND approval_state=?"; args.append(req.query["state"])
     if req.query.get("open") == "1":
         sql += " AND closed_at IS NULL"
@@ -266,22 +247,10 @@ def _list_requests(req, approved_only=False):
 def get_request(req):
     """상세. 단가확정 건(selections)은 이 사업장의 단가확정 조회 권한(PRC_FIX/read)이 있을 때만 넣는다."""
     emp = authorize(req, PUR_REQ, "read")
-    return _get_request(req, emp)
-
-
-@app.route("GET", "/sites/{site}/approved-requests/{no}")
-def get_approved_request(req):
-    return _get_request(req, _purchase_reader(req), approved_only=True)
-
-
-def _get_request(req, emp, approved_only=False):
     site = req.params["site"]
     show = permitted(site, emp, PRC_FIX, "read")
     with store.read() as c:
-        request = load_request(c, site, req.params["no"])
-        if approved_only and request["approval_state"] != "approved":
-            raise HttpError(404, "승인된 청구품의 없음")
-        return request_view(c, request, detail=True, selections=show)
+        return request_view(c, load_request(c, site, req.params["no"]), detail=True, selections=show)
 
 
 def _move(req, action, frm, to, extra=""):

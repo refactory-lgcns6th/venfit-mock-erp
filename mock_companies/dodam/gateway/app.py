@@ -43,10 +43,10 @@ def authorize(req):
     session_id = req.query.pop("SESSION_ID", None)
     with sessions_lock:
         session = sessions.get(session_id)
-        if not session or session[2] <= time.monotonic():
+        if not session or session[-1] <= time.monotonic():
             sessions.pop(session_id, None)
             raise HttpError(401, "OAPI 세션이 없거나 만료되었습니다.")
-    emp, version, _ = session
+    emp, version, tag, _ = session
     status, user = master(f"/internal/employees/{emp}")
     if status not in (200, 401, 404):
         raise HttpError(502, "기준정보 서비스 응답 오류")
@@ -54,10 +54,10 @@ def authorize(req):
         now = time.monotonic()
         current = sessions.get(session_id)
         if (status != 200 or user["locked"] or user["api_key_version"] != version
-                or not current or current[2] <= now):
+                or user["password_tag"] != tag or not current or current[-1] <= now):  # 잠금·키 재발급·비밀번호 초기화면 끊는다
             sessions.pop(session_id, None)
             raise HttpError(401, "OAPI 세션이 없거나 만료되었습니다.")
-        sessions[session_id] = (emp, version, now + IDLE_SECONDS)
+        sessions[session_id] = (emp, version, tag, now + IDLE_SECONDS)
     return {"X-Emp-No": emp}
 
 
@@ -98,7 +98,7 @@ def login(req):
     session_id = secrets.token_urlsafe(32)
     with sessions_lock:
         now = time.monotonic()
-        for expired in [key for key, (_, _, end) in sessions.items() if end <= now]:
+        for expired in [key for key, (*_, end) in sessions.items() if end <= now]:
             del sessions[expired]
-        sessions[session_id] = (user["emp_no"], user["version"], now + IDLE_SECONDS)
+        sessions[session_id] = (user["emp_no"], user["version"], user["password_tag"], now + IDLE_SECONDS)
     return 200, {"Status": "200", "Data": {"Datas": {"SESSION_ID": session_id}}}, {"Cache-Control": "no-store"}

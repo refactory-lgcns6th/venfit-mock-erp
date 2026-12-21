@@ -17,8 +17,9 @@ def current(req):
     if user:
         path = "/".join(quote(user[k], safe="") for k in ("company", "plant", "login"))
         status, member = call(URLS["master"], "GET", "/internal/members/" + path)
-        if status == 200 and not member["locked"] and member["role"] != "reader":
-            return {**user, "role": member["role"], "name": member["name"]}
+        # 비밀번호를 초기화하면 지문이 바뀌어 기존 세션을 끊는다
+        if status == 200 and not member["locked"] and member["role"] != "reader" and member["password_tag"] == user["password_tag"]:
+            return {**{k: user[k] for k in ("company", "plant", "login")}, "role": member["role"], "name": member["name"]}
         if status not in (200, 404):
             raise HttpError(502, "기준정보 서비스 응답 오류")
         sessions.end(req)
@@ -32,7 +33,7 @@ def authorize(req):
     return {"X-Erp-User": "{company}/{plant}/{login}".format(**user)}
 
 
-app = make_gateway("vdf-web", URLS, authorize)
+app = make_gateway("vdf-web", URLS, authorize, json_only=True)
 
 
 @app.route("GET", "/")

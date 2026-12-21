@@ -312,7 +312,7 @@ let me = {}, accounts = [], trail = [], cache = {};
 const pol = async () => cache.pol ||= await api("GET", "/purchase/rfq-policy");  // RFQ 유형·항목 표, PR 문서유형
 
 async function api(method, path, body) {  // 로그온 세션은 쿠키(같은 출처 fetch 기본)로 간다
-  const r = await fetch("/api" + path, { method, body: body && JSON.stringify(body), headers: body ? { "Content-Type": "application/json" } : {} });
+  const r = await fetch("/api" + path, { method, body: body && JSON.stringify(body), headers: method === "GET" ? {} : { "Content-Type": "application/json" } });
   if (r.status === 401) location.reload();  // 세션이 없거나 끝났으면 / 를 다시 불러 서버가 로그온 화면을 주게 한다
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.error?.message || `요청 실패 (${r.status})`);

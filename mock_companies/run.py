@@ -4,7 +4,7 @@
   python -B run.py vdf                 VDF디스플레이만 (Ven:Fit API 8101, 직원용 8100)
   python -B run.py dodam                 도담푸드만 (Ven:Fit API 8201, 직원용 8200)
   python -B run.py vdf.purchase        서비스 하나만 (컨테이너에서 쓰는 방식, 환경변수 MOCK_ERP_SERVICE 로도 지정)
-  python -B run.py --reset               DB를 지우고 빈 ERP(회사 + 관리자 계정)부터 다시
+  python -B run.py --reset               DB를 지우고 빈 ERP(회사 + 관리자 계정 admin·E0001, 비밀번호 Demo!2026)부터 다시
   python -B run.py --reset --demo        DB를 지우고 시연 데이터(PR-1042 등, Ven:Fit E2E용)를 넣어 시작
 
 옵션: --host 127.0.0.1  --data <DB 폴더, 기본 ./data>  --port <서비스 하나만 띄울 때>

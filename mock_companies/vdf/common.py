@@ -23,6 +23,11 @@ class User:
     def header(self) -> str:
         return f"{self.company}/{self.plant}/{self.login}"
 
+    @property
+    def view_plant(self) -> str | None:
+        """조회 SQL 의 사업장 값(plant_code=COALESCE(?, plant_code)). 연동 조회 계정(reader)은 회사 전체를 읽어 None."""
+        return None if self.role == "reader" else self.plant
+
 
 def parse_user(value: str | None) -> tuple[str, str, str]:
     parts = (value or "").split("/")

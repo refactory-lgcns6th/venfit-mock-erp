@@ -78,8 +78,8 @@ class Client:
     def open(self, method, path, body=None, **headers):
         data = json.dumps(body).encode() if body is not None else None
         h = {**self.headers, **{k.replace("_", "-"): v for k, v in headers.items()}}
-        if data is not None:
-            h["Content-Type"] = "application/json"
+        if data is not None or method != "GET":  # 직원 web 은 본문 없는 POST·DELETE 도 JSON 만 받는다(같은 사이트 CSRF 방지)
+            h.setdefault("Content-Type", "application/json")
         req = urllib.request.Request(self.base + path, data=data, method=method, headers=h)
         return self.opener.open(req, timeout=10)
 

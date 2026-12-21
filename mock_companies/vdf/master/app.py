@@ -6,12 +6,30 @@ from decimal import Decimal
 from uuid import uuid4
 
 from vdf.common import SEED_ENV, db_env, parse_user
-from kit.auth import hash_secret, verify_secret
+from kit.auth import DUMMY_HASH, hash_secret, secret_tag, verify_secret
 from kit.quote_receipts import money_scale
 from kit.web import App, HttpError, Store, need, one, rows, save, scalars
 
 store = Store(db_env("master"), Path(__file__).parent, "vdf-master.sqlite3", SEED_ENV)
 app = App("vdf-master")
+
+
+def check_duplicate_logins(db: Store):
+    """002-accounts 는 login 을 회사 전체에서 하나로 만든다. 옛 DB 에 사업장만 다른 같은 login 이 있으면
+    구매·메일 DB 의 요청자·작성자 참조가 끊기므로 자동으로 바꾸지 않고, 고칠 행을 알리고 멈춘다."""
+    if not Path(db.path).exists():
+        return
+    with db.read() as c:
+        if c.execute("PRAGMA user_version").fetchone()[0] >= 2 or not c.execute("SELECT 1 FROM sqlite_master WHERE name='member'").fetchone():
+            return
+        found = c.execute("SELECT login, group_concat(company_id || '/' || plant_code, ', ') FROM member GROUP BY login HAVING count(*) > 1").fetchall()
+    if found:
+        raise SystemExit("VDF 기준정보 DB 갱신(002-accounts)을 멈췄습니다. 로그인은 회사 전체에서 하나여야 하는데 사업장만 다른 같은 로그인이 있습니다: "
+                         + "; ".join(f"{login} ({plants})" for login, plants in found)
+                         + ". 한쪽 로그인을 바꾸거나(구매·메일 DB 의 요청자·작성자도 함께) run.py --reset 으로 DB 를 새로 만드세요.")
+
+
+app.on_startup(lambda: check_duplicate_logins(store))
 app.on_startup(store.init)
 
 
@@ -102,9 +120,11 @@ def authenticate(req):
     with store.read() as c:
         member = one(c.execute("SELECT company_id AS company, plant_code AS plant, login, role, name, locked, password_hash "
                                "FROM member WHERE login=?", (d.get("login"),)))
-    if not member or member["locked"] or not verify_secret(d.get("password"), member["password_hash"]):
+    # 없는 계정·비밀번호 없는 계정도 같은 시간을 써서 계정 유무가 응답 시간으로 드러나지 않게 한다
+    if not verify_secret(d.get("password"), member and member["password_hash"] or DUMMY_HASH) or member["locked"]:
         raise HttpError(401, "로그인 정보가 올바르지 않습니다.")
-    del member["locked"], member["password_hash"]
+    member["password_tag"] = secret_tag(member.pop("password_hash"))
+    del member["locked"]
     return member
 
 
@@ -137,9 +157,11 @@ def get_grant(req):
 @app.route("GET", "/internal/oauth/grants")
 def list_grants(req):
     login, = need(req.query, "login")
+    # shortcut: 만료 = 동의 시각 + refresh 토큰 30일(vdf/gateway/oauth.py REFRESH_TTL). refresh 로 새 토큰을 받으면 실제 만료는 늦어진다, 정확히 보이려면 마지막 토큰 발급 시각을 저장한다
     with store.read() as c:
         return [{**grant, "revoked": bool(grant["revoked"])} for grant in rows(c.execute(
-            f"SELECT {GRANT_FIELDS} FROM oauth_grant WHERE login=? ORDER BY created_at, grant_id", (login,)))]
+            f"SELECT {GRANT_FIELDS}, created_at, datetime(created_at, '+30 days') AS expires_at FROM oauth_grant "
+            "WHERE login=? ORDER BY created_at, grant_id", (login,)))]
 
 
 @app.route("DELETE", "/internal/oauth/grants/{grant_id}")
@@ -158,7 +180,9 @@ def internal_member(req):
     m = _member(**req.params)
     if not m:
         raise HttpError(404, "사용자 없음")
-    return m
+    with store.read() as c:
+        stored = c.execute("SELECT password_hash FROM member WHERE login=?", (m["login"],)).fetchone()[0]
+    return {**m, "password_tag": secret_tag(stored)}
 
 
 @app.route("GET", "/internal/items/{company}/{code}")
@@ -303,15 +327,15 @@ def projection(c, company, plant, entity):
         return
     if entity == "A_SupplierPurchasingOrg":
         for supplier in rows(c.execute(
-            "SELECT s.code, p.purchasing_dept, COALESCE(o.blocked,0) AS blocked FROM supplier s "
+            "SELECT DISTINCT s.code, p.purchasing_dept, COALESCE(o.blocked,0) AS blocked FROM supplier s "
             "JOIN plant p ON p.company_id=s.company_id LEFT JOIN supplier_purchasing_org o "
             "ON o.company_id=s.company_id AND o.vendor=s.code AND o.purchasing_org=p.purchasing_dept "
-            "WHERE s.company_id=? AND p.code=? ORDER BY s.code", (company, plant)
+            "WHERE s.company_id=? AND p.code=COALESCE(?, p.code) ORDER BY s.code, p.purchasing_dept", (company, plant)
         )):
             yield {"Supplier": supplier["code"], "PurchasingOrganization": supplier["purchasing_dept"],
                    "PurchasingIsBlockedForSupplier": bool(supplier["blocked"])}
         return
-    organization = c.execute("SELECT purchasing_dept FROM plant WHERE company_id=? AND code=?", (company, plant)).fetchone()[0]
+    plants = rows(c.execute("SELECT code, purchasing_dept FROM plant WHERE company_id=? AND code=COALESCE(?, code) ORDER BY code", (company, plant)))
     for price in rows(c.execute(
         "SELECT p.rowid AS record_id, MIN(p.rowid) OVER (PARTITION BY vendor,item_code) AS info_id, "
         "p.*, i.uom_code FROM supplier_price p JOIN item i ON i.company_id=p.company_id AND i.code=p.item_code "
@@ -332,13 +356,15 @@ def projection(c, company, plant, entity):
             if entity == "A_PurchasingInfoRecord":
                 yield {"PurchasingInfoRecord": info, "Supplier": price["vendor"], "Material": price["item_code"]}
             else:
-                yield {"PurchasingInfoRecord": info, "PurchasingOrganization": organization, "Plant": plant,
-                       "PurchasingInfoRecordCategory": "0"}
+                for p in plants:
+                    yield {"PurchasingInfoRecord": info, "PurchasingOrganization": p["purchasing_dept"], "Plant": p["code"],
+                           "PurchasingInfoRecordCategory": "0"}
 
 
 @app.route("GET", "/internal/sap/{entity}")
 def sap_master(req):
-    company, plant = _scope(req)
+    member = _staff(req)
+    company, plant = member["company_id"], None if member["role"] == "reader" else member["plant_code"]  # 연동 조회 계정은 회사 전체 사업장
     entity = req.params["entity"]
     filters = {key: value for key, value in req.query.items() if key != "single"}
     if entity == "A_SupplierContact" and not filters.get("Supplier"):
