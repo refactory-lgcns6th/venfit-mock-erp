@@ -198,7 +198,6 @@ def master_sql():
            "INSERT INTO company VALUES ('C02','VDF소재','KRW');",
            insert("plant", ["company_id", "code", "name", "ship_to", "purchasing_dept"], [("C01", *p) for p in PLANTS] + [("C02", "IC", "인천", "VDF소재 인천 창고", "PUR")]),
            insert("department", ["company_id", "plant_code", "code", "name"], [("C01", *d) for d in DEPTS] + [("C02", "IC", "PUR", "구매팀")]),
-           f"UPDATE member SET password_hash={q(demo_hash('admin'))} WHERE login='admin';",
            insert("member", ["company_id", "plant_code", "login", "dept_code", "role", "name", "password_hash"],
                   [(*m, demo_hash(m[2])) for m in members]),
            insert("uom", ["code", "label_ko"], UOMS),

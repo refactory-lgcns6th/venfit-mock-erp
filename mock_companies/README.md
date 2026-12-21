@@ -25,7 +25,7 @@ python -B mock_companies\run.py --reset
 python -B mock_companies\run.py --reset --demo
 ```
 
-첫 줄은 빈 ERP(회사 + 관리자 계정)로, 둘째 줄은 시연 데이터(PR-1042 등)를 넣어 시작합니다. 기존 VDF·도담 구매 DB는 견적 접수 스키마로 자동 갱신됩니다. 데이터 보존이 필요하면 `--reset` 없이 실행하세요. `--reset`은 DB를 지우고 다시 만들고, `--demo`는 DB를 새로 만들 때만 시연 데이터를 넣습니다. 이어서 실행할 때는 `--reset`을 빼면 됩니다. 한 회사만 띄우려면 `run.py vdf` 또는 `run.py dodam`, 서비스 하나만 띄우려면 `run.py vdf.purchase`를 씁니다(환경변수 `MOCK_ERP_SERVICE`로도 지정). DB는 `mock_companies\data\`에 서비스마다 하나씩 생깁니다.
+첫 줄은 빈 ERP(회사 + 관리자 계정, 비밀번호 `Demo!2026`)로, 둘째 줄은 시연 데이터(PR-1042 등)를 넣어 시작합니다. 기존 VDF·도담 구매 DB는 견적 접수 스키마로 자동 갱신됩니다. 데이터 보존이 필요하면 `--reset` 없이 실행하세요. `--reset`은 DB를 지우고 다시 만들고, `--demo`는 DB를 새로 만들 때만 시연 데이터를 넣습니다. 이어서 실행할 때는 `--reset`을 빼면 됩니다. 한 회사만 띄우려면 `run.py vdf` 또는 `run.py dodam`, 서비스 하나만 띄우려면 `run.py vdf.purchase`를 씁니다(환경변수 `MOCK_ERP_SERVICE`로도 지정). DB는 `mock_companies\data\`에 서비스마다 하나씩 생깁니다.
 
 테스트는 서비스 10개를 빈 포트에 띄워 시나리오를 돌립니다. 벤핏이 하는 단계는 Ven:Fit 외부 API로, ERP 담당자가 하는 단계는 직원용 진입점으로 부릅니다.
 
@@ -77,7 +77,7 @@ kind delete cluster --name mock-erp
 
 - `PUT`은 등록과 수정을 같이 합니다. 키가 같은 행이 있으면 보낸 열만 고칩니다.
 - VDF `members`와 도담 `employees`에서 `locked`를 설정하거나 `password`로 비밀번호를 초기화합니다. 비밀번호는 쓰기 전용입니다. 초기화하거나 잠그면 그 사용자의 기존 직원 세션과 도담 연동(OAPI) 세션은 다음 요청에서 끊깁니다. 도담 사원 행에는 사업장이 없어서 비밀번호 초기화와 잠금 변경은 본사(`HQ`) 관리자만 합니다.
-- 시연 없이 만든 DB와 업그레이드한 기존 DB의 계정에는 비밀번호가 없습니다. 아래 명령을 `mock_companies`에서 실행해 사용할 ERP의 본사 관리자 비밀번호를 먼저 설정합니다. 기본 DB 경로를 바꿨다면 해당 파일 경로를 넣습니다. 관리자로 로그인한 뒤 다른 사원의 비밀번호를 설정할 수 있습니다.
+- 시연 없이 새로 만든 DB에도 본사 관리자(VDF `admin`, 도담 `E0001`)는 비밀번호 `Demo!2026`으로 로그인할 수 있습니다. 로그인한 뒤 비밀번호를 바꾸세요. 업그레이드한 기존 DB의 계정에는 비밀번호가 없습니다. 아래 명령을 `mock_companies`에서 실행해 사용할 ERP의 본사 관리자 비밀번호를 먼저 설정합니다. 기본 DB 경로를 바꿨다면 해당 파일 경로를 넣습니다. 관리자로 로그인한 뒤 다른 사원의 비밀번호를 설정할 수 있습니다.
 
   ```powershell
   python -B -c "import sqlite3; from getpass import getpass; from kit.auth import hash_secret; db=sqlite3.connect('data/vdf-master.sqlite3'); db.execute('UPDATE member SET password_hash=? WHERE login=?', (hash_secret(getpass()), 'admin')); db.commit()"

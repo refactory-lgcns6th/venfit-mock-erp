@@ -161,7 +161,7 @@ UPDATE employee SET password_hash=CASE employee_id
  END WHERE company_code='D01';
 
 UPDATE employee SET api_key_version=1,
- api_key_hash='pbkdf2_sha256$600000$257467d2c36d901c6ec2503edf118a08$f78c4c84fba1ea85e397ce25dd8fd1aeefa58afd473a328722d51f3385f92754'
+ api_key_hash='pbkdf2_sha256$1$257467d2c36d901c6ec2503edf118a08$7e09ae9ee17866b7dc072c35eb1df25e099b66d6d99a2b619ec6251addefc795'
 WHERE company_code='D01' AND employee_id='E0900';
 
 -- ===== 아래는 dodam/make_seed.py 생성분이다. 직접 고치지 말고 생성기를 고쳐 다시 만든다 =====
