@@ -12,6 +12,24 @@ from kit.web import App, HttpError, Store, need, one, rows, save, scalars
 
 store = Store(db_env("master"), Path(__file__).parent, "vdf-master.sqlite3", SEED_ENV)
 app = App("vdf-master")
+
+
+def check_duplicate_logins(db: Store):
+    """002-accounts 는 login 을 회사 전체에서 하나로 만든다. 옛 DB 에 사업장만 다른 같은 login 이 있으면
+    구매·메일 DB 의 요청자·작성자 참조가 끊기므로 자동으로 바꾸지 않고, 고칠 행을 알리고 멈춘다."""
+    if not Path(db.path).exists():
+        return
+    with db.read() as c:
+        if c.execute("PRAGMA user_version").fetchone()[0] >= 2 or not c.execute("SELECT 1 FROM sqlite_master WHERE name='member'").fetchone():
+            return
+        found = c.execute("SELECT login, group_concat(company_id || '/' || plant_code, ', ') FROM member GROUP BY login HAVING count(*) > 1").fetchall()
+    if found:
+        raise SystemExit("VDF 기준정보 DB 갱신(002-accounts)을 멈췄습니다. 로그인은 회사 전체에서 하나여야 하는데 사업장만 다른 같은 로그인이 있습니다: "
+                         + "; ".join(f"{login} ({plants})" for login, plants in found)
+                         + ". 한쪽 로그인을 바꾸거나(구매·메일 DB 의 요청자·작성자도 함께) run.py --reset 으로 DB 를 새로 만드세요.")
+
+
+app.on_startup(lambda: check_duplicate_logins(store))
 app.on_startup(store.init)
 
 

@@ -84,6 +84,7 @@ kind delete cluster --name mock-erp
   python -B -c "import sqlite3; from getpass import getpass; from kit.auth import hash_secret; db=sqlite3.connect('data/dodam-master.sqlite3'); db.execute('UPDATE employee SET password_hash=? WHERE company_code=? AND employee_id=?', (hash_secret(getpass()), 'D01', 'E0001')); db.commit()"
   ```
 
+- 옛 VDF DB에 사업장만 다른 같은 로그인이 있으면 기준정보 서비스가 DB를 갱신하기 전에 멈추고 그 로그인을 알려 줍니다. 한쪽 로그인을 바꾸거나(구매·메일 DB의 요청자·작성자도 함께) `--reset`으로 DB를 새로 만듭니다.
 - 기준정보는 지우지 않습니다. 지난 거래가 참조하기 때문입니다.
 - 도담에서 사업장이 정해진 행(사업장, 권한, 구매단계설정)은 그 사업장의 관리자나 본사(`HQ`) 관리자만 고칩니다. 한 사업장 관리자가 다른 사업장의 권한을 줄 수는 없습니다.
   - 거래처는 `active`로 막습니다.
