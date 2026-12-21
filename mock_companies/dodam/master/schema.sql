@@ -1,7 +1,7 @@
 -- 도담푸드(가상) 기준정보 서비스. K-ERP 참고 모델의 기준정보 테이블.
 CREATE TABLE site (company_code TEXT NOT NULL, site_code TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY (company_code, site_code)) STRICT;
 -- 확장: 사번 이름을 보여 주려고 추가 (K-ERP 참고 모델에는 사원 테이블이 없음)
-CREATE TABLE employee (company_code TEXT NOT NULL, employee_id TEXT NOT NULL, name TEXT NOT NULL, dept TEXT NOT NULL, PRIMARY KEY (company_code, employee_id)) STRICT;
+CREATE TABLE employee (company_code TEXT NOT NULL, employee_id TEXT NOT NULL, name TEXT NOT NULL, dept TEXT NOT NULL, password_hash TEXT, locked INTEGER NOT NULL DEFAULT 0 CHECK(locked IN (0,1)), api_key_hash TEXT, api_key_version INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (company_code, employee_id)) STRICT;
 CREATE TABLE site_permission (company_code TEXT NOT NULL, site_code TEXT NOT NULL, employee_id TEXT NOT NULL, menu_code TEXT NOT NULL, action_code TEXT NOT NULL, PRIMARY KEY (company_code, site_code, employee_id, menu_code, action_code), FOREIGN KEY (company_code, site_code) REFERENCES site(company_code, site_code), FOREIGN KEY (company_code, employee_id) REFERENCES employee(company_code, employee_id)) STRICT;
 -- 확장(2026-12-08): 포장 단위와 입수량(1 포장에 든 기본 단위 수, 1/1000), 거래처 사용여부(Y/N). 수행계획서 v1.0 §3.4 품목 포장 정보·거래처 거래 가능 상태.
 CREATE TABLE item (company_code TEXT NOT NULL, item_code TEXT NOT NULL, name TEXT NOT NULL, spec TEXT NOT NULL DEFAULT '', uom_code TEXT NOT NULL, pack_uom_code TEXT, pack_qty_milli INTEGER CHECK (pack_qty_milli > 0), PRIMARY KEY (company_code, item_code), CHECK ((pack_uom_code IS NULL) = (pack_qty_milli IS NULL))) STRICT;

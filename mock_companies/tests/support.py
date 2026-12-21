@@ -11,6 +11,7 @@ import time
 import urllib.error
 import urllib.request
 from datetime import date, timedelta
+from http.cookiejar import CookieJar
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -69,15 +70,49 @@ def eventually(check, timeout: float = 5.0):
 class Client:
     def __init__(self, base: str, headers: dict):
         self.base, self.headers = base, headers
+        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
 
-    def __call__(self, method: str, path: str, body: dict | None = None, **headers) -> tuple[int, dict]:
+    def open(self, method, path, body=None, **headers):
         data = json.dumps(body).encode() if body is not None else None
         h = {**self.headers, **{k.replace("_", "-"): v for k, v in headers.items()}}
         if data is not None:
             h["Content-Type"] = "application/json"
         req = urllib.request.Request(self.base + path, data=data, method=method, headers=h)
+        return self.opener.open(req, timeout=10)
+
+    def __call__(self, method: str, path: str, body: dict | None = None, **headers) -> tuple[int, dict]:
         try:
-            with urllib.request.urlopen(req, timeout=10) as r:
+            with self.open(method, path, body, **headers) as r:
                 return r.status, json.loads(r.read() or b"{}")
         except urllib.error.HTTPError as e:
             return e.code, json.loads(e.read() or b"{}")
+
+
+DEMO_PASSWORD = "Demo!2026"
+
+
+def login_data(base, user, password=DEMO_PASSWORD):
+    if base.endswith("/api"):
+        return {"user": user, "password": password}
+    return {"com_code": "D01", "emp_no": user, "password": password}
+
+
+def staff_client(base, user, password=DEMO_PASSWORD):
+    client = Client(base, {})
+    status, info = client("POST", "/session", login_data(base, user, password))
+    if status != 200:
+        raise AssertionError(f"{user} 로그인 실패: {status} {info}")
+    return client
+
+
+class StaffClients:
+    """같은 직원의 테스트 요청에는 같은 세션을 사용한다."""
+
+    def __init__(self, base):
+        self.base = base
+        self.clients = {}
+
+    def __getitem__(self, user):
+        if user not in self.clients:
+            self.clients[user] = staff_client(self.base, user)
+        return self.clients[user]

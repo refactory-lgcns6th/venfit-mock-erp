@@ -9,7 +9,11 @@ from pathlib import Path
 from tests.support import ROOT
 from kit.web import Store
 
+OLD_SCHEMA = (ROOT / "tests" / "fixtures" / "dodam_master_v0.sql").read_text(encoding="utf-8")
 OLD_ROWS = """
+INSERT INTO site VALUES ('D01','HQ','본사');
+INSERT INTO employee VALUES ('D01','E0001','관리자','전산팀');
+INSERT INTO site_permission VALUES ('D01','HQ','E0001','MST','read'),('D01','HQ','E0001','MST','manage');
 INSERT INTO site VALUES ('D01','IC','인천 1공장'),('D01','AS','안성 2공장');
 INSERT INTO employee VALUES ('D01','E1001','정생산','생산팀'),('D01','E2001','윤구매','구매팀'),('D01','E2002','오승인','구매팀'),('D01','E9001','안구매','안성 구매팀');
 INSERT INTO site_permission VALUES
@@ -28,8 +32,8 @@ class PriceFixPermissionMigrationTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             store = Store("DODAM_MIGRATION_TEST_UNUSED", ROOT / "dodam" / "master", "unused.sqlite3", "DODAM_MIGRATION_TEST_UNUSED")
             store.path = str(Path(tmp) / "master.sqlite3")
-            with closing(sqlite3.connect(store.path)) as db:  # 001 이전 DB: 스키마는 같고 QT_IN 권한이 남아 있다
-                db.executescript(store.schema + store.bootstrap + OLD_ROWS)
+            with closing(sqlite3.connect(store.path)) as db:
+                db.executescript(OLD_SCHEMA + OLD_ROWS)
             for start in (1, 2):  # 두 번째 기동은 이미 적용한 갱신을 건너뛴다
                 store.init()
                 with closing(sqlite3.connect(store.path)) as db:
@@ -37,7 +41,10 @@ class PriceFixPermissionMigrationTest(unittest.TestCase):
                                      "WHERE menu_code IN ('PRC_FIX','RFQ','QT_IN') ORDER BY 1, 2, 3, 4").fetchall()
                     version = db.execute("PRAGMA user_version").fetchone()[0]
                     broken = db.execute("PRAGMA foreign_key_check").fetchall()
+                    employee = db.execute("SELECT name, dept, password_hash, locked, api_key_hash, api_key_version FROM employee "
+                                          "WHERE company_code='D01' AND employee_id='E2001'").fetchone()
                 self.assertEqual((version, broken), (len(store.migrations), []), start)
+                self.assertEqual(employee, ("윤구매", "구매팀", None, 0, None, 0), start)
                 self.assertEqual(got, [
                     ("AS", "E9001", "PRC_FIX", "create"), ("AS", "E9001", "PRC_FIX", "read"), ("AS", "E9001", "RFQ", "create"), ("AS", "E9001", "RFQ", "read"),
                     ("IC", "E2001", "PRC_FIX", "create"), ("IC", "E2001", "PRC_FIX", "read"), ("IC", "E2001", "RFQ", "create"), ("IC", "E2001", "RFQ", "read"),

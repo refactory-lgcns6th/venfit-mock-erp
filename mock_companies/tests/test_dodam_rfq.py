@@ -7,7 +7,7 @@ import base64
 import unittest
 
 from dodam.purchase import policy
-from tests.support import Client, later, start
+from tests.support import StaffClients, Client, later, start
 
 POLICY = "/purchase/sites/HQ/admin/rfq-policy"  # 기준정보 관리자 E0001 은 본사(HQ)에서 관리 권한이 있다
 
@@ -25,11 +25,11 @@ class DodamRfqTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         env = start()
-        cls.web = Client(env["dodam_web"], {})
+        cls.web = StaffClients(env["dodam_web"])
         cls.api = Client(env["dodam"], {"Authorization": "Bearer dodam-demo-token"})
 
     def as_(self, emp, m, p, b=None):
-        return self.web(m, p, b, X_Emp_No=emp)
+        return self.web[emp](m, p, b)
 
     def request(self, **extra) -> dict:
         """생산팀이 올리고 결재권자가 승인한 청구품의: 1 등록 품목(SV-50 4개), 2 미등록 품목(위생 압력계 3개)."""
@@ -104,14 +104,14 @@ class DodamRfqTest(unittest.TestCase):
         self.assertEqual([(h["label"], h["emp"]) for h in r["history"]], [("작성", "E1001"), ("상신", "E1001"), ("승인", "E2002")])
         self.assertEqual(r["history"][-1]["comment"], "계측 보강 필요 확인")
         att = r["attachments"][0]
-        st, f = self.as_("E2001", "GET", f"/purchase/sites/IC/attachments/{att['id']}")
+        st, f = self.as_("E2002", "GET", f"/purchase/sites/IC/attachments/{att['id']}")
         self.assertEqual((st, base64.b64decode(f["content_base64"])), (200, b"0~10 bar"))
         self.assertEqual(self.as_("E9001", "GET", f"/purchase/sites/IC/attachments/{att['id']}")[0], 403, "안성 사번은 인천 첨부를 못 봄")
         for bad, status in (({"doc_type": "ZZZ"}, 400), ({"lines": [{"item_name": "압력계", "qty": 1}]}, 400),
                             ({"attachments": [{"filename": "big.bin", "mime_type": "x", "content_base64": b64(b"0" * (4 * 1024 * 1024 + 1))}]}, 413)):
             st, err = self.as_("E1001", "POST", "/purchase/sites/IC/approval-requests", {"reason": "x", "lines": [{"item_code": "SV-50", "qty": 1}], **bad})
             self.assertEqual(st, status, (bad, err))
-        st, seeded = self.as_("E2001", "GET", "/purchase/sites/IC/approval-requests/QP20261201001")
+        st, seeded = self.as_("E2002", "GET", "/purchase/sites/IC/approval-requests/QP20261201001")
         self.assertEqual([h["label"] for h in seeded["history"]], ["작성", "상신", "승인"], "시드 품의에도 결재 이력이 있다")
 
     def test_rfq_response_and_quote_order(self):
@@ -127,7 +127,7 @@ class DodamRfqTest(unittest.TestCase):
         self.assertRegex(q["rfq_no"], r"^RFQ-\d{8}-\d{3}$")
         self.assertEqual([(ln["line_no"], ln["item_code"], ln["item_name"], ln["ship_to"]) for ln in q["lines"]],
                          [(10, "SV-50", "위생 버터플라이 밸브", "인천 1공장"), (20, None, "위생 압력계", "인천 1공장")])
-        st, after = self.as_("E2001", "GET", f"/purchase/sites/IC/approval-requests/{no}")
+        st, after = self.as_("E2001", "GET", f"/purchase/sites/IC/approved-requests/{no}")
         self.assertEqual([x["rfq_no"] for x in after["rfqs"]], [q["rfq_no"]])
 
         sent = self.as_("E2001", "POST", f"/purchase/sites/IC/rfqs/{q['rfq_no']}/vendors/V100/sent", {})[1]
@@ -169,7 +169,7 @@ class DodamRfqTest(unittest.TestCase):
         self.assertEqual(po("V100", [{**quote20, "item_code": "PG-10"}])[0], 409, "지난 회차 응답으로는 발주하지 않는다")
         st, order = po("V100", [{**quote20, "item_code": "PG-10", "quote_response": v100b["response_id"]}])
         self.assertEqual((st, order["lines"][0]["item_code"], order["lines"][0]["unit_price_minor"]), (201, "PG-10", 51000), order)
-        st, r = self.as_("E2001", "GET", f"/purchase/sites/IC/approval-requests/{no}")
+        st, r = self.as_("E2001", "GET", f"/purchase/sites/IC/approved-requests/{no}")
         self.assertEqual(([x["remaining"] for x in r["lines"]], r["lines"][1]["item_code"], r["history"][-1]["label"]), ([0, 0], "PG-10", "자재지정"))
         hist = self.api("GET", "/purchase/sites/IC/purchase-history?item=PG-10", X_Emp_No="E2001")[1]
         self.assertEqual((hist[0]["price_basis"], hist[0]["unit_price_minor"]), ("quote", 51000), "Ven:Fit 이 보는 이력에도 견적 단가가 남는다")
