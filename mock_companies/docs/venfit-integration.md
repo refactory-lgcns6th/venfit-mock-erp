@@ -235,7 +235,7 @@ VDF(시작값은 mock 가정이다. SAP 기본 번호 범위는 확인하지 못
 201 {"d": {"PurchaseRequisition": "0010001046", "PurchaseRequisitionType": "ZMNT", "PurReqnDescription": "견적 테스트 구매요청",
           "to_PurchaseReqnItem": {"results": [{"PurchaseRequisition": "0010001046", "PurchaseRequisitionItem": "00001",
             "Material": "MAT-100101", "Plant": "IC", "RequestedQuantity": "10", "BaseUnit": "EA",
-            "PurReqnExternalReference": "vf-pr-0001", "ProcurementStatus": "등록"}]}}}
+            "PurReqnExternalReference": "vf-pr-0001", "ProcurementStatus": "Awaiting Approval"}]}}}
 ```
 
 - 유형은 `ZMNT`·`ZCON`·`ZCAP`·`ZDEV`다. `PurReqnDescription`은 40자 이하다.
@@ -453,7 +453,6 @@ VDF OData:
 | RFQ 생성 | SAP Manage RFQs에서 만들고 발행 | 견적요청 메일 첫 발송이 RFQ를 만들고 발행 |
 | 접수 조회 | SAP AIF 등 고객사 설정 | `A_IntegrationDocument` |
 | CSRF | 헤더 + `sap-XSRF_*` 쿠키 | 헤더만 |
-| 구매요청 상태 | SAP 표준 상태명(Approved 등) | `ProcurementStatus`가 한국어 라벨(`등록`, `1차 승인(팀장)`, `2차 승인(구매팀)`) |
 | OData | `$skip`·`$metadata`·서버 페이지 | 없음 |
 | 도담 업무 API | 이카운트 `/OAPI/V2/<API>` POST, `BulkDatas` | REST 경로(`/erp/...`). 인증 흐름만 이카운트형 |
 | 도담 호출 한도 | 시간당 연속 오류 30건, 1회 300건, API별 하루 5,000건 | 한도 없음 |

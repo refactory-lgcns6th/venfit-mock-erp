@@ -86,6 +86,10 @@ def fields(data, *allowed):
         raise HttpError(400, "지원하지 않는 항목입니다. " + ", ".join(unknown))
 
 
+# SAP Manage Purchase Requisitions 상태명. 20(1차 승인 뒤)도 다단계 승인 중이라 Awaiting Approval, 화면 ST.pr 과 같다
+PR_STATUS = {"10": "Awaiting Approval", "20": "Awaiting Approval", "30": "Approved"}
+
+
 def pr_summary(pr):
     return {"PurchaseRequisition": doc_no("PR", pr["id"]), "PurchaseRequisitionType": pr["doc_type"],
             "PurReqnDescription": pr["title"] or pr["reason"]}
@@ -100,7 +104,7 @@ def pr_items(c, pr):
                "DeliveryDate": odata_date(ln["need_by"] or pr["need_by"]),
                "PurReqnExternalReference": pr["external_id"], "PurReqnExternalSystemId": ln["external_system_id"],
                "PurReqnItemExternalReference": ln["item_external_ref"],
-               "ProcurementStatus": purchase.STATUS[pr["pa_001"]]}
+               "ProcurementStatus": PR_STATUS[pr["pa_001"]]}
 
 
 def create_pr(req, user):

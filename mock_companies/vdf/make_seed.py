@@ -599,7 +599,7 @@ def purchase_sql():
     att = ATTACHMENTS
     audit = [r for _, r in sorted(B.events, key=lambda e: e[0])]
     out = ["-- 가상 데이터. vdf/make_seed.py 로 만든 것이다. 직접 고치지 말고 생성기를 고쳐 다시 만든다: 2026년 6~12월 구매요청·견적요청·회신 견적·발주 이력.",
-           "-- 고정값: PR-1042(Ven:Fit E2E 기준 요청, 등록 상태), PR-1043·RFQ-20261207-001(가상 고객사 양식 예시, 발송 건 1~3 draft).",
+           "-- 고정값: 구매요청 id 1042(SAP 번호 10001042, Ven:Fit E2E 기준 요청, 등록 상태), id 1043·RFQ-20261207-001(가상 고객사 양식 예시, 발송 건 1~3 draft).",
            insert("purchase_request", ["id", "company_id", "plant_code", "requested_by", "requested_on", "need_by", "reason", "title", "dept_code", "purchasing_dept", "remark", "pa_001", "doc_type"], B.pr),
            insert("purchase_request_line", ["company_id", "request_id", "line_no", "product_code", "item_name", "specification", "uom_code", "qty_milli", "need_by", "equipment", "note"], B.prl),
            "-- 첨부는 작은 견본 파일이다.", att,

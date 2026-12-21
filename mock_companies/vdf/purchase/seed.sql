@@ -1,5 +1,5 @@
 -- 가상 데이터. vdf/make_seed.py 로 만든 것이다. 직접 고치지 말고 생성기를 고쳐 다시 만든다: 2026년 6~12월 구매요청·견적요청·회신 견적·발주 이력.
--- 고정값: PR-1042(Ven:Fit E2E 기준 요청, 등록 상태), PR-1043·RFQ-20261207-001(가상 고객사 양식 예시, 발송 건 1~3 draft).
+-- 고정값: 구매요청 id 1042(SAP 번호 10001042, Ven:Fit E2E 기준 요청, 등록 상태), id 1043·RFQ-20261207-001(가상 고객사 양식 예시, 발송 건 1~3 draft).
 INSERT INTO purchase_request(id,company_id,plant_code,requested_by,requested_on,need_by,reason,title,dept_code,purchasing_dept,remark,pa_001,doc_type) VALUES
  (980,'C01','IC','kim','2026-06-02','2026-06-23','로드록 밸브 기밀 저하','진공 게이트밸브 시트 구매','FAC','PUR','','30','ZMNT'),
  (981,'C01','AS','M12345','2026-06-06','2026-06-29','스퍼터 타깃 교체에 맞춘 실드 갱신','스퍼터 타깃 실드 구매','MNT','P100','','30','ZMNT'),
