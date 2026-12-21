@@ -6,7 +6,7 @@ from decimal import Decimal
 from uuid import uuid4
 
 from vdf.common import SEED_ENV, db_env, parse_user
-from kit.auth import hash_secret, verify_secret
+from kit.auth import DUMMY_HASH, hash_secret, secret_tag, verify_secret
 from kit.quote_receipts import money_scale
 from kit.web import App, HttpError, Store, need, one, rows, save, scalars
 
@@ -102,9 +102,11 @@ def authenticate(req):
     with store.read() as c:
         member = one(c.execute("SELECT company_id AS company, plant_code AS plant, login, role, name, locked, password_hash "
                                "FROM member WHERE login=?", (d.get("login"),)))
-    if not member or member["locked"] or not verify_secret(d.get("password"), member["password_hash"]):
+    # 없는 계정·비밀번호 없는 계정도 같은 시간을 써서 계정 유무가 응답 시간으로 드러나지 않게 한다
+    if not verify_secret(d.get("password"), member and member["password_hash"] or DUMMY_HASH) or member["locked"]:
         raise HttpError(401, "로그인 정보가 올바르지 않습니다.")
-    del member["locked"], member["password_hash"]
+    member["password_tag"] = secret_tag(member.pop("password_hash"))
+    del member["locked"]
     return member
 
 
@@ -137,9 +139,11 @@ def get_grant(req):
 @app.route("GET", "/internal/oauth/grants")
 def list_grants(req):
     login, = need(req.query, "login")
+    # shortcut: 만료 = 동의 시각 + refresh 토큰 30일(vdf/gateway/oauth.py REFRESH_TTL). refresh 로 새 토큰을 받으면 실제 만료는 늦어진다, 정확히 보이려면 마지막 토큰 발급 시각을 저장한다
     with store.read() as c:
         return [{**grant, "revoked": bool(grant["revoked"])} for grant in rows(c.execute(
-            f"SELECT {GRANT_FIELDS} FROM oauth_grant WHERE login=? ORDER BY created_at, grant_id", (login,)))]
+            f"SELECT {GRANT_FIELDS}, created_at, datetime(created_at, '+30 days') AS expires_at FROM oauth_grant "
+            "WHERE login=? ORDER BY created_at, grant_id", (login,)))]
 
 
 @app.route("DELETE", "/internal/oauth/grants/{grant_id}")
@@ -158,7 +162,9 @@ def internal_member(req):
     m = _member(**req.params)
     if not m:
         raise HttpError(404, "사용자 없음")
-    return m
+    with store.read() as c:
+        stored = c.execute("SELECT password_hash FROM member WHERE login=?", (m["login"],)).fetchone()[0]
+    return {**m, "password_tag": secret_tag(stored)}
 
 
 @app.route("GET", "/internal/items/{company}/{code}")

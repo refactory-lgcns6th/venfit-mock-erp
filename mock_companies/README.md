@@ -76,7 +76,7 @@ kind delete cluster --name mock-erp
 | 조직·사원 목록 | `GET /api/master/accounts` | `GET /erp/master/accounts` |
 
 - `PUT`은 등록과 수정을 같이 합니다. 키가 같은 행이 있으면 보낸 열만 고칩니다.
-- VDF `members`와 도담 `employees`에서 `locked`를 설정하거나 `password`로 비밀번호를 초기화합니다. 비밀번호는 쓰기 전용입니다.
+- VDF `members`와 도담 `employees`에서 `locked`를 설정하거나 `password`로 비밀번호를 초기화합니다. 비밀번호는 쓰기 전용입니다. 초기화하거나 잠그면 그 사용자의 기존 직원 세션과 도담 연동(OAPI) 세션은 다음 요청에서 끊깁니다. 도담 사원 행에는 사업장이 없어서 비밀번호 초기화와 잠금 변경은 본사(`HQ`) 관리자만 합니다.
 - 시연 없이 만든 DB와 업그레이드한 기존 DB의 계정에는 비밀번호가 없습니다. 아래 명령을 `mock_companies`에서 실행해 사용할 ERP의 본사 관리자 비밀번호를 먼저 설정합니다. 기본 DB 경로를 바꿨다면 해당 파일 경로를 넣습니다. 관리자로 로그인한 뒤 다른 사원의 비밀번호를 설정할 수 있습니다.
 
   ```powershell

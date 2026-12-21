@@ -3,7 +3,7 @@ from pathlib import Path
 from secrets import token_urlsafe
 
 from dodam.common import COMPANY, MST, SEED_ENV, db_env, emp_no
-from kit.auth import hash_secret, verify_secret
+from kit.auth import DUMMY_HASH, hash_secret, secret_tag, verify_secret
 from kit.web import App, HttpError, Store, need, one, rows, save, scalars
 
 store = Store(db_env("master"), Path(__file__).parent, "dodam-master.sqlite3", SEED_ENV)
@@ -65,6 +65,15 @@ def _site_scope(req, target):
             raise HttpError(403, f"권한이 없습니다: {target} / {MST} / manage")
 
 
+def _changes_login(emp, d) -> bool:
+    """비밀번호 초기화나 잠금 변경인지. 화면은 사원을 저장할 때마다 locked 를 보내므로 값이 바뀔 때만 본다."""
+    if "password" in d:
+        return True
+    with store.read() as c:
+        old = one(c.execute("SELECT locked FROM employee WHERE company_code=? AND employee_id=?", (COMPANY, emp)))
+    return "locked" in d and bool(d["locked"]) != bool(old and old["locked"])
+
+
 @app.route("GET", "/sites/{site}/admin/{entity}")
 def admin_list(req):
     table, keys, cols = _admin(req)
@@ -80,6 +89,8 @@ def admin_save(req):
     d = req.json
     _site_scope(req, d.get("site_code"))
     pk = {"company_code": COMPANY, **dict(zip(keys, need(d, *keys)))}
+    if table == "employee" and _changes_login(pk["employee_id"], d):
+        _site_scope(req, HEAD_OFFICE)  # 사원 행에는 사업장이 없어, 사업장 관리자가 다른 사업장·본사 계정을 가져가지 못하게 본사 관리자만
     values = {k: d[k] for k in cols if k in d}
     if table == "employee" and "password" in d:
         values["password_hash"] = hash_secret(d["password"])
@@ -121,16 +132,18 @@ def authenticate(req):
     with store.read() as c:
         e = one(c.execute("SELECT employee_id AS emp_no, name, dept, locked, password_hash FROM employee "
                           "WHERE company_code=? AND employee_id=?", (COMPANY, d.get("emp_no"))))
-    if not e or e["locked"] or not verify_secret(d.get("password"), e["password_hash"]):
+    # 없는 사번·비밀번호 없는 사번도 같은 시간을 써서 사번 유무가 응답 시간으로 드러나지 않게 한다
+    if not verify_secret(d.get("password"), e and e["password_hash"] or DUMMY_HASH) or e["locked"]:
         raise HttpError(401, "로그인 정보가 올바르지 않습니다.")
-    del e["locked"], e["password_hash"]
+    e["password_tag"] = secret_tag(e.pop("password_hash"))
+    del e["locked"]
     return e
 
 
 @app.route("POST", "/internal/auth/api-key/{emp_no}")
 def issue_key(req):
     key = token_urlsafe(32)
-    digest = hash_secret(key)
+    digest = hash_secret(key, iterations=1)  # 무작위 256비트 키라 대입 공격이 안 된다. 느린 해시는 연동 로그인마다 약 0.2초만 쓴다
     with store.write() as c:
         e = one(c.execute("UPDATE employee SET api_key_hash=?, api_key_version=api_key_version+1 "
                           "WHERE company_code=? AND employee_id=? AND locked=0 RETURNING api_key_version AS version",
@@ -145,20 +158,21 @@ def authenticate_key(req):
     d = req.json
     scalars(d, "user_id")
     with store.read() as c:
-        e = one(c.execute("SELECT employee_id AS emp_no, api_key_version AS version, locked, api_key_hash FROM employee "
+        e = one(c.execute("SELECT employee_id AS emp_no, api_key_version AS version, locked, api_key_hash, password_hash FROM employee "
                           "WHERE company_code=? AND employee_id=?", (COMPANY, d.get("user_id"))))
     if not e or e["locked"] or not verify_secret(d.get("api_cert_key"), e["api_key_hash"]):
         raise HttpError(401, "API 인증 정보가 올바르지 않습니다.")
-    return {"emp_no": e["emp_no"], "version": e["version"]}
+    return {"emp_no": e["emp_no"], "version": e["version"], "password_tag": secret_tag(e["password_hash"])}
 
 
 @app.route("GET", "/internal/employees/{emp_no}")
 def internal_employee(req):
     with store.read() as c:
-        e = one(c.execute("SELECT employee_id AS emp_no, name, dept, locked, api_key_version FROM employee "
+        e = one(c.execute("SELECT employee_id AS emp_no, name, dept, locked, api_key_version, password_hash FROM employee "
                           "WHERE company_code=? AND employee_id=?", (COMPANY, req.params["emp_no"])))
     if not e:
         raise HttpError(404, "사원 없음")
+    e["password_tag"] = secret_tag(e.pop("password_hash"))
     return e
 
 

@@ -8,15 +8,17 @@ from time import monotonic
 from kit.web import HttpError
 
 ITERATIONS = 600_000
+# 없는 계정·비밀번호 없는 계정도 같은 시간 검증하게 쓰는 값. 어느 비밀번호와도 맞지 않는다.
+DUMMY_HASH = f"pbkdf2_sha256${ITERATIONS}${'00' * 16}${'00' * 32}"
 
 
-def hash_secret(value, salt=None):
+def hash_secret(value, salt=None, iterations=ITERATIONS):
     if not isinstance(value, str) or not value.strip():
         raise HttpError(400, "비밀번호를 입력하세요.")
     if salt is None:
         salt = secrets.token_bytes(16)
-    digest = hashlib.pbkdf2_hmac("sha256", value.encode(), salt, ITERATIONS)
-    return f"pbkdf2_sha256${ITERATIONS}${salt.hex()}${digest.hex()}"
+    digest = hashlib.pbkdf2_hmac("sha256", value.encode(), salt, iterations)
+    return f"pbkdf2_sha256${iterations}${salt.hex()}${digest.hex()}"
 
 
 def verify_secret(value, stored):
@@ -27,6 +29,11 @@ def verify_secret(value, stored):
         return False
     actual = hashlib.pbkdf2_hmac("sha256", value.encode(), bytes.fromhex(salt), int(iterations))
     return hmac.compare_digest(actual, bytes.fromhex(digest))
+
+
+def secret_tag(stored):
+    """저장된 비밀번호 해시의 지문. 초기화하면 바뀌어서 web·연동 세션이 비교해 끊는다. 해시는 내보내지 않는다."""
+    return hashlib.sha256((stored or "").encode()).hexdigest()[:16]
 
 
 class Sessions:
@@ -47,7 +54,7 @@ class Sessions:
             self.entries.pop(req.cookie(self.cookie_name), None)
             self.entries = {k: entry for k, entry in self.entries.items() if entry[0] > now}
             self.entries[sid] = (now + 1800, user)
-        return 200, user, self.response_headers(sid)
+        return 200, {k: v for k, v in user.items() if k != "password_tag"}, self.response_headers(sid)
 
     def current(self, req):
         sid = req.cookie(self.cookie_name)
