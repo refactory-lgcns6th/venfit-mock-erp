@@ -1,6 +1,6 @@
 """VDF디스플레이 메일 서비스: 견적요청 메일 초안, 발송 승인, 로컬 발송 큐(스텁).
 
-실제 SMTP 발송은 하지 않는다. dispatch 의 outcome 으로 성공·실패를 흉내 낸다.
+발송은 SMTP(VDF_SMTP_HOST)로 하고 Mailpit(VDF_MAILPIT_URL)에서 받은 것을 확인한다(sap_outbound).
 첫 발송이 성공하면 MailDispatched 이벤트로 구매 서비스에 알린다(RFQ 문서 draft → sent).
 구매 서비스가 발주 확정·취소를 알려 오면(PurchaseOrderAwarded/Confirmed/Cancelled) 그 문서의 견적요청(RFQ) 메일을 closed 로 닫는다.
 메일 서버가 넘긴 공급사 회신은 사업장 메일함에 넣는다(/internal/inbox). 같은 Message-ID 는 한 번만 저장하고,

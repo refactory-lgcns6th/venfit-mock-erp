@@ -3,6 +3,7 @@
 #   MOCK_ERP_DEMO=1 docker compose up --build     시연 데이터(PR-1042 등)를 넣어 시작 (볼륨이 비어 있을 때만)
 #   VDF디스플레이  Ven:Fit API http://localhost:8101/api   직원용 http://localhost:8100
 #   도담푸드        Ven:Fit API http://localhost:8201/erp   직원용 http://localhost:8200
+#   메일 서버(Mailpit) SMTP localhost:1025, 화면·API http://localhost:8025  VDF 메일과 Ven:Fit 독립 메일이 같이 쓴다
 # 서비스마다 이미지가 따로다(Dockerfile 의 COMPANY, SERVICE). 실행할 서비스는 이미지에 들어 있다.
 # 회사마다 Kafka 가 따로 있다(vdf-kafka, dodam-kafka). 서비스는 브로커가 늦게 떠도 재시도한다.
 name: mock-erp-companies
@@ -22,6 +23,8 @@ x-vdf: &vdf
     VDF_OAUTH_CLIENT_SECRET: ${VDF_OAUTH_CLIENT_SECRET:-venfit-demo-secret}
     VDF_OAUTH_REDIRECT_URI: ${VDF_OAUTH_REDIRECT_URI:-http://127.0.0.1:3000/erp/vdf/callback}
     VDF_OAUTH_SIGNING_KEY: ${VDF_OAUTH_SIGNING_KEY:-}
+    VDF_SMTP_HOST: mailpit
+    VDF_MAILPIT_URL: http://mailpit:8025
     VDF_SEED: ${MOCK_ERP_DEMO:-0}
     KAFKA_BOOTSTRAP_SERVERS: vdf-kafka:9092
 
@@ -36,6 +39,10 @@ x-dodam: &dodam
     KAFKA_BOOTSTRAP_SERVERS: dodam-kafka:9092
 
 services:
+  mailpit:
+    image: axllent/mailpit:v1.29
+    networks: [mail-net]
+    ports: ["1025:1025", "8025:8025"]
   vdf-kafka:
     image: apache/kafka:3.9.1
     networks: [vdf-net]
@@ -71,8 +78,9 @@ services:
     <<: *vdf
     build: { context: ., args: { COMPANY: vdf, SERVICE: mail } }
     image: mock-erp/vdf-mail:dev
+    networks: [vdf-net, mail-net]
     volumes: ["vdf-mail:/data"]
-    depends_on: { vdf-purchase: { condition: service_healthy } }
+    depends_on: { vdf-purchase: { condition: service_healthy }, mailpit: { condition: service_started } }
     healthcheck: { <<: *health, test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8113/health')"] }
   vdf-gateway:
     <<: *vdf
@@ -149,6 +157,7 @@ services:
 networks:
   vdf-net: {}
   dodam-net: {}
+  mail-net: {}
 
 volumes:
   vdf-kafka: {}

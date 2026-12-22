@@ -15,10 +15,12 @@ Ven:Fit ERP 어댑터가 두 mock 고객사 ERP에 붙을 때 지키는 계약�
 | 연동 조회 계정 | 통신 사용자 `VENFIT_COMM`, HTTP Basic, 조회만 | 사원 `E0900`, API 인증키, 조회만 |
 | 권한 단위 | 역할(requester·buyer·approver·admin·reader) × 회사·사업장 | 사번 × 사업장 × 메뉴 × 행위 |
 | 본문 | JSON. 조회는 OData V2 `{"d": ...}` | JSON |
+| 메일 | ERP 메일 기능 `/api/mail/...`(ERP가 SMTP로 보냄) | 없음. Ven:Fit이 SMTP로 직접 보낸다(독립 메일) |
 
 - gateway는 3·4절 표의 경로만 연다. 승인, 발주, 입고 처리, 기준정보 관리, `/internal/...`은 404다.
 - 직원 화면(8100, 8200)과 gateway는 같은 계정·권한·잠금을 쓴다. 직원 화면 경로와 직원 세션은 gateway에서 404다.
 - `run.py`, `docker compose`, kind(`deploy/local-up.ps1`) 어느 쪽으로 띄워도 주소가 같다.
+- 메일 서버는 Mailpit 하나다. SMTP `127.0.0.1:1025`, 조회 API `http://127.0.0.1:8025/api/v1`. `docker compose`는 함께 띄우고, `run.py`·kind는 따로 띄운다(`docker run -p 1025:1025 -p 8025:8025 axllent/mailpit:v1.29`).
 
 ## 2. 인증
 
@@ -368,6 +370,35 @@ dispatch {"approval_key": "vf-appr-0001", "revision": 1} → 200 {"request_for_q
 - 바꾸려면 `.../selections/{selection_no}/corrections`에 같은 본문 형식을 보낸다. 대상이 이미 바뀌었으면 409 `SELECTION_SUPERSEDED`다. 이전 확정은 원래 `external_ref`로 계속 조회된다(`superseded_at`).
 - 견적행에 단가나 유효기한이 없으면 422 `QUOTE_NOT_ORDERABLE`다.
 - 발주는 생기지 않는다. 직원이 [발주등록]에서 확정 건을 불러온다.
+
+### 6.8 응답을 못 받았을 때 재조회
+
+`docker compose`(시연 데이터)에서 실제로 부른 결과다. 같은 키로 다시 보내면 처음 번호를 알려 주고, 키로 조회하면 처음 결과가 나온다.
+
+```text
+VDF 구매요청 같은 키 재전송 → 409 {"error": {"code": "PR_EXTERNAL_REFERENCE_EXISTS", "details": {"PurchaseRequisition": "0010001046"}}}
+GET .../A_PurchaseRequisitionItem?$filter=PurReqnExternalReference eq 'vf-pr-a1'
+  → 200 {"d": {"results": [{"PurchaseRequisition": "0010001046", "PurchaseRequisitionItem": "00001", "ProcurementStatus": "Awaiting Approval", ...}, ...]}}
+
+VDF 메일 같은 승인 키로 dispatch 재호출 → 200, 처음 결과 그대로(attempt_count 1, 다시 보내지 않음)
+GET /api/mail/documents/142 → 200 {"delivery_status": "accepted", "message_id": "<142.C01@mail.vdf.example>", "request_for_quotation": "7000000107", ...}
+
+도담 청구품의 같은 키 재전송 → 409 {"error": {"status": 409, "site": "IC", "request_no": "QP20261222001"}}
+GET /erp/purchase/sites/IC/approval-requests?interface_key=vf-pr-a1 → 200 [{"request_no": "QP20261222001", "approval_state": "submitted", ...}]
+```
+
+메일이 실제로 나갔는지는 Mailpit에서 Message-ID로 찾는다. VDF 메일과 독립 메일 모두 같다.
+
+```text
+GET http://127.0.0.1:8025/api/v1/search?query=message-id:142.C01@mail.vdf.example
+  → 200 {"messages_count": 1, "messages": [{"MessageID": "142.C01@mail.vdf.example", "From": {"Address": "purchasing@vdf.example"},
+         "To": [{"Address": "sales@hangyeol.example"}], "Subject": "견적 요청", "Created": "2026-12-22T00:29:56.831Z", ...}]}
+없는 Message-ID → 200 {"messages_count": 0, "messages": []}
+```
+
+- 독립 메일은 Ven:Fit이 Message-ID를 정해서 보낸다(예: `<vf-mail-a1.D01@venfit.example>`). SMTP 응답을 못 받으면 같은 Message-ID로 먼저 찾고, 없을 때만 다시 보낸다.
+- VDF 메일은 ERP가 Mailpit을 확인한 뒤 `accepted`를 준다. Ven:Fit은 `GET /api/mail/documents/{id}`만 보면 된다.
+- 근거: 12/22 `docker compose`에 직접 붙어 부른 결과.
 
 ## 7. 멱등·재시도
 

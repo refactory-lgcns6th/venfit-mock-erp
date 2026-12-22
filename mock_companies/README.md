@@ -33,7 +33,7 @@ cd mock_companies
 python -B -m unittest discover -s tests -t . -v
 ```
 
-Docker로 띄우려면 `mock_companies` 폴더에서 `docker compose up --build`를 실행합니다. 시연 데이터를 넣으려면 볼륨이 빈 상태에서 `MOCK_ERP_DEMO=1`을 줍니다(cmd: `set MOCK_ERP_DEMO=1`). 이미지는 서비스마다 하나씩(`mock-erp/{회사}-{서비스}:dev`, 10개) 만들고, 각 이미지에는 그 서비스 코드만 들어갑니다. 회사마다 네트워크가 분리되어 있어 바깥에는 연동 gateway(8101, 8201)와 직원 화면(8100, 8200) 포트만 열립니다.
+Docker로 띄우려면 `mock_companies` 폴더에서 `docker compose up --build`를 실행합니다. 시연 데이터를 넣으려면 볼륨이 빈 상태에서 `MOCK_ERP_DEMO=1`을 줍니다(cmd: `set MOCK_ERP_DEMO=1`). 이미지는 서비스마다 하나씩(`mock-erp/{회사}-{서비스}:dev`, 10개) 만들고, 각 이미지에는 그 서비스 코드만 들어갑니다. 회사마다 네트워크가 분리되어 있어 바깥에는 연동 gateway(8101, 8201)와 직원 화면(8100, 8200) 포트만 열립니다. 메일 서버(Mailpit, SMTP 1025·화면 http://localhost:8025)도 함께 뜨고, VDF 메일 서비스만 여기에 붙습니다.
 
 ### k8s(kind) + Argo CD로 띄우기
 
