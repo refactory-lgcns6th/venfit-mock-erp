@@ -12,3 +12,6 @@ export const IconErp = ({ size = 15 }: P) => <svg {...base(size, 1.8)}><rect x="
 export const IconExternal = ({ size = 14 }: P) => <svg {...base(size)}><path d="M14 5h5v5M19 5l-8 8M18 14v4.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10" /></svg>
 export const IconCheck = ({ size = 13 }: P) => <svg {...base(size, 2.8)}><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
 export const IconPanel = ({ size }: P) => <svg {...base(size)}><rect x="3.5" y="4.5" width="17" height="15" rx="2.5" /><path d="M14.5 4.5v15" /></svg>
+
+export const IconSun = ({ size = 18 }: P) => <svg {...base(size, 1.8)}><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" /></svg>
+export const IconMoon = ({ size = 18 }: P) => <svg {...base(size, 1.8)}><path d="M20.9 13.4A9 9 0 1 1 10.6 3.1a7 7 0 0 0 10.3 10.3Z" /></svg>

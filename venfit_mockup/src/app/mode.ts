@@ -20,16 +20,26 @@ export const applyMode = (m: Mode) => {
 }
 
 // 모드 바꾸기: 누른 버튼에서 새 색이 원으로 퍼져 나가며 화면을 덮음(View Transitions). 지원하지 않거나 움직임 줄이기면 바로 바꿈
-export const flowMode = (m: Mode, from: HTMLElement) => {
+export const flowMode = (m: Mode, from: HTMLElement, onApply?: () => void) => {
   const doc = document as Document & { startViewTransition?: (cb: () => void) => { ready: Promise<void> } }
-  if (!doc.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return applyMode(m)
+  const update = () => {
+    applyMode(m)
+    onApply?.()
+  }
+  if (!doc.startViewTransition || !document.documentElement.animate ||
+      !CSS.supports('clip-path', 'circle(0px)') || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    update()
+    return
+  }
+
   const r = from.getBoundingClientRect()
   const x = r.left + r.width / 2, y = r.top + r.height / 2
   const end = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y))
-  doc.startViewTransition(() => applyMode(m)).ready.then(() => {
+  // A skipped transition still runs the update callback.
+  void doc.startViewTransition(update).ready.then(() => {
     document.documentElement.animate(
       { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${end}px at ${x}px ${y}px)`] },
       { duration: 650, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', pseudoElement: '::view-transition-new(root)' },
     )
-  })
+  }, () => {})
 }

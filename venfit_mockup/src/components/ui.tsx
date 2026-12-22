@@ -4,11 +4,11 @@ import { IconCheck } from './Icons'
 
 type Done = { action: string; label: string; by: string; at: string }
 
-export function Card({ title, meta, end, linked, className = '', children }: { title: ReactNode; meta?: ReactNode; end?: ReactNode; linked?: boolean; className?: string; children: ReactNode }) {
+export function Card({ title, meta, end, linked, className = '', heading: Heading = 'h4', children }: { title: ReactNode; heading?: 'h2' | 'h3' | 'h4'; meta?: ReactNode; end?: ReactNode; linked?: boolean; className?: string; children: ReactNode }) {
   return (
     <section className={`card${linked ? ' linked' : ''}${className ? ` ${className}` : ''}`} aria-label={typeof title === 'string' ? title : undefined}>
       <div className="card-head">
-        <h4>{title}</h4>
+        <Heading>{title}</Heading>
         {meta && <span className="meta">{meta}</span>}
         {end && <span className="end">{end}</span>}
       </div>
