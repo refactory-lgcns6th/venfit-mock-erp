@@ -62,10 +62,3 @@ def get_session(req):
 
 
 app.route("DELETE", "/erp/session")(sessions.end)
-
-
-@app.route("POST", "/erp/session/api-key")
-def issue_key(req):
-    emp = quote(current(req)["emp_no"], safe="")
-    status, body = call(URLS["master"], "POST", f"/internal/auth/api-key/{emp}")
-    return status, body, {"Cache-Control": "no-store"}

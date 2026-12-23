@@ -1,6 +1,5 @@
 """도담푸드 기준정보 서비스: 사업장, 사번 권한, 품목, 거래처, 단가 이력, 구매 단계 설정."""
 from pathlib import Path
-from secrets import token_urlsafe
 
 from dodam.common import COMPANY, MST, SEED_ENV, db_env, emp_no
 from kit.auth import DUMMY_HASH, hash_secret, secret_tag, verify_secret
@@ -79,7 +78,7 @@ def _changes_login(c, emp, d) -> bool:
 @app.route("GET", "/sites/{site}/admin/{entity}")
 def admin_list(req):
     table, keys, cols = _admin(req)
-    fields = ", ".join(("company_code", *keys, *cols, "api_key_version")) if table == "employee" else "*"
+    fields = ", ".join(("company_code", *keys, *cols)) if table == "employee" else "*"
     with store.read() as c:
         return rows(c.execute(f"SELECT {fields} FROM {table} WHERE company_code=? ORDER BY {', '.join(keys)}", (COMPANY,)))
 
@@ -92,7 +91,7 @@ def admin_save(req):
     _site_scope(req, d.get("site_code"))
     pk = {"company_code": COMPANY, **dict(zip(keys, need(d, *keys)))}
     values = {k: d[k] for k in cols if k in d}
-    fields = ", ".join((*pk, *cols, "api_key_version")) if table == "employee" else "*"
+    fields = ", ".join((*pk, *cols)) if table == "employee" else "*"
     with store.write() as c:
         if table == "employee" and _changes_login(c, pk["employee_id"], d):
             if not _allowed(c, HEAD_OFFICE, emp_no(req), MST, "manage"):
@@ -143,35 +142,10 @@ def authenticate(req):
     return e
 
 
-@app.route("POST", "/internal/auth/api-key/{emp_no}")
-def issue_key(req):
-    key = token_urlsafe(32)
-    digest = hash_secret(key, iterations=1)  # 무작위 256비트 키라 대입 공격이 안 된다. 느린 해시는 연동 로그인마다 약 0.2초만 쓴다
-    with store.write() as c:
-        e = one(c.execute("UPDATE employee SET api_key_hash=?, api_key_version=api_key_version+1 "
-                          "WHERE company_code=? AND employee_id=? AND locked=0 RETURNING api_key_version AS version",
-                          (digest, COMPANY, req.params["emp_no"])))
-        if not e:
-            raise HttpError(404, "발급할 수 있는 사원 없음")
-    return 200, {"api_cert_key": key, **e}, {"Cache-Control": "no-store"}
-
-
-@app.route("POST", "/internal/auth/api-key")
-def authenticate_key(req):
-    d = req.json
-    scalars(d, "user_id")
-    with store.read() as c:
-        e = one(c.execute("SELECT employee_id AS emp_no, api_key_version AS version, locked, api_key_hash, password_hash FROM employee "
-                          "WHERE company_code=? AND employee_id=?", (COMPANY, d.get("user_id"))))
-    if not e or e["locked"] or not verify_secret(d.get("api_cert_key"), e["api_key_hash"]):
-        raise HttpError(401, "API 인증 정보가 올바르지 않습니다.")
-    return {"emp_no": e["emp_no"], "version": e["version"], "password_tag": secret_tag(e["password_hash"])}
-
-
 @app.route("GET", "/internal/employees/{emp_no}")
 def internal_employee(req):
     with store.read() as c:
-        e = one(c.execute("SELECT employee_id AS emp_no, name, dept, locked, api_key_version, password_hash FROM employee "
+        e = one(c.execute("SELECT employee_id AS emp_no, name, dept, locked, password_hash FROM employee "
                           "WHERE company_code=? AND employee_id=?", (COMPANY, req.params["emp_no"])))
     if not e:
         raise HttpError(404, "사원 없음")
