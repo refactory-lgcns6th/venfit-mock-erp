@@ -1,11 +1,13 @@
 """SAP Communication Arrangement에 해당하는 VDF 외부 허용표."""
 import hmac
+import os
 import re
+import secrets
 from urllib.parse import urlencode
 
-from vdf.common import URLS
-from vdf.gateway import oauth
+from kit.oidc import TokenVerifier
 from kit.web import App, HttpError, call
+from vdf.common import URLS
 
 ODATA = "/sap/opu/odata/sap"
 ARRANGEMENTS = {
@@ -57,12 +59,13 @@ MAIL = {
     "POST": re.compile(r"/api/mail/(documents(?:/[0-9]+/(?:approve|dispatch))?)"),
 }
 MAIL_ROOT = "/api/mail"
-MAIL_SCOPE = "ZMOCK_MAIL_SRV"  # mock 가정
-SCOPES = set(ARRANGEMENTS) | {MAIL_SCOPE}
+MAIL_SERVICE = "ZMOCK_MAIL_SRV"  # mock 가정
+CSRF_KEY = (os.environ.get("VDF_CSRF_KEY") or secrets.token_urlsafe(32)).encode()
 ERROR_CODES = {400: "INVALID_REQUEST", 401: "UNAUTHENTICATED", 403: "FORBIDDEN",
                404: "NOT_FOUND", 409: "CONFLICT", 422: "UNPROCESSABLE_ENTITY"}
 
 app = App("vdf-gateway", extra_methods=True)
+verify = TokenVerifier("erp-vdf")
 
 
 def error_response(status, error):
@@ -101,19 +104,23 @@ def keys(raw, names):
     return dict(zip(names, (value.replace("''", "'") for value in match.groups())))
 
 
-def odata(req, rest, headers):
+def odata_route(method, rest):
     match = re.fullmatch(r"([^/]+)/([A-Za-z0-9_]+)(?:\((.*)\))?", rest)
     if not match:
         raise HttpError(404, "경로 없음")
     service, entity, raw_key = match.groups()
     route = ARRANGEMENTS.get(service, {}).get(entity)
-    if not route or (req.method == "POST" and (entity not in WRITES or raw_key is not None)):
+    if not route or (method == "POST" and (entity not in WRITES or raw_key is not None)):
         raise HttpError(404, "경로 없음")
-    if req.method == "GET" and (entity in COMMANDS or (entity == "A_RequestForQuotation" and raw_key is None)):
+    if method == "GET" and (entity in COMMANDS or (entity == "A_RequestForQuotation" and raw_key is None)):
         raise HttpError(404, "경로 없음")
-    upstream, allowed, key_fields = route
-    if raw_key is not None and not key_fields:
+    if raw_key is not None and not route[2]:
         raise HttpError(404, "경로 없음")
+    return entity, raw_key, route
+
+
+def odata(req, route, headers):
+    entity, raw_key, (upstream, allowed, key_fields) = route
     if set(req.query) - {"$filter", "$top"} or (req.query and (raw_key is not None or req.method != "GET")):
         raise HttpError(400, "지원하지 않는 OData 쿼리입니다.")
     top = req.query.get("$top")
@@ -139,13 +146,8 @@ def odata(req, rest, headers):
     return (status, payload, {"ETag": etag}) if etag else (status, payload)
 
 
-@app.route("GET", oauth.OAUTH + "/authorize")
-@app.route("POST", oauth.OAUTH + "/authorize")
-def consent(req):
-    return oauth.consent(req, SCOPES)
-
-
-app.route("POST", oauth.OAUTH + "/token")(oauth.token)
+def csrf(token, service):
+    return hmac.digest(CSRF_KEY, f"csrf:{service}:{token}".encode(), "sha256").hex()
 
 
 def external(req):
@@ -154,32 +156,37 @@ def external(req):
     service, _, entity = rest.partition("/")
     mail_route = MAIL[req.method].fullmatch(path) if req.method in MAIL else None
     if mail_route or (req.method == "GET" and path == MAIL_ROOT):
-        service, root = MAIL_SCOPE, not mail_route
+        service, root = MAIL_SERVICE, not mail_route
     elif path.startswith(ODATA + "/") and service in ARRANGEMENTS and req.method in ("GET", "POST"):
         root = not entity and req.method == "GET"
     else:
         return error_response(404, {"message": "경로 없음"})
     try:
-        user, credential = oauth.identity(req, service)
+        route = odata_route(req.method, rest) if not (root or mail_route) else None
+        login, token = verify(req)
+        status, user = call(URLS["master"], "GET", "/internal/members?" + urlencode({"login": login}))
+        if status == 404 or (status == 200 and user["locked"]):
+            raise HttpError(403, "사용자가 없거나 잠겼습니다.")
+        if status != 200:
+            raise HttpError(502, "기준정보 서비스 응답 오류")
+        if req.method != "GET" and user["role"] == "reader":
+            raise HttpError(403, "통신 사용자는 조회만 할 수 있습니다.")
         headers = {"X-Erp-User": "{company}/{plant}/{login}".format_map(user)}
         if root:
-            status, data = call(URLS["master"], "GET", "/me", headers)
-            if status != 200:
-                raise HttpError(status, data["error"]["message"])
             reply = {"Cache-Control": "no-store"}
             if (req.header("X-CSRF-Token") or "").lower() == "fetch":
-                reply["X-CSRF-Token"] = oauth.csrf(credential, service)
+                reply["X-CSRF-Token"] = csrf(token, service)
             return 200, {"d": {"EntitySets": list(ARRANGEMENTS.get(service, {}))}}, reply
         if req.method == "POST" and not hmac.compare_digest(
-            (req.header("X-CSRF-Token") or "").encode(), oauth.csrf(credential, service).encode()
+            (req.header("X-CSRF-Token") or "").encode(), csrf(token, service).encode()
         ):
             return 403, "CSRF Token required", {"X-CSRF-Token": "Required"}
         if (match := req.header("If-Match")) is not None:
             headers["If-Match"] = match
-        result = mail(req, mail_route[1], headers) if mail_route else odata(req, rest, headers)
+        result = mail(req, mail_route[1], headers) if mail_route else odata(req, route, headers)
     except HttpError as exc:
         result = error_response(exc.status, {"message": exc.message, **exc.extra})
-    return (*result, oauth.BEARER) if result[0] == 401 else result
+    return (*result, {"WWW-Authenticate": "Bearer"}) if result[0] == 401 else result
 
 
 def mail(req, path, headers):
