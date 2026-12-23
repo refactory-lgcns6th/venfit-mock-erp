@@ -1,6 +1,6 @@
 """VDF디스플레이 직원용 세션과 업무 게이트웨이."""
 from pathlib import Path
-from urllib.parse import quote, urlencode
+from urllib.parse import quote
 
 from kit.auth import Sessions
 from kit.web import HttpError, call, make_gateway
@@ -63,16 +63,3 @@ def get_session(req):
 
 
 app.route("DELETE", "/api/session")(sessions.end)
-
-
-@app.route("GET", "/api/session/grants")
-def grants(req):
-    query = urlencode({"login": current(req)["login"]})
-    return call(URLS["master"], "GET", "/internal/oauth/grants?" + query)
-
-
-@app.route("DELETE", "/api/session/grants/{grant_id}")
-def revoke_grant(req):
-    query = urlencode({"login": current(req)["login"]})
-    grant = quote(req.params["grant_id"], safe="")
-    return call(URLS["master"], "DELETE", f"/internal/oauth/grants/{grant}?{query}")

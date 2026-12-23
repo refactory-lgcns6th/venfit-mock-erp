@@ -1,13 +1,11 @@
-import json
-import os
+"""연동 gateway 인증 계약. 두 ERP가 같은 토큰 규칙을 지키는지 본다(서명·클레임 세부는 test_oidc)."""
+import importlib
 import unittest
-from datetime import datetime, timezone
 from unittest.mock import patch
-from urllib.parse import parse_qs, urlencode, urlsplit
 
-from tests.support import (Client, OAUTH, REDIRECT, authorize_vdf, dodam_api_key, dodam_client,
-                           dodam_login, dodam_session, exchange_vdf, raw_http, staff_client, start, vdf_client,
-                           vdf_comm_headers, vdf_tokens)
+import jwt
+
+from tests.support import Client, VdfClient, bearer, dodam_client, erp_token, raw_http, staff_client, start, vdf_client
 from tests import test_vdf_sap
 from tests.test_vdf_sap import MOCK, PR, PR_HEADER, QTN, QUOTE, RFQ, filtered, pr_body
 
@@ -17,57 +15,108 @@ ME = "/master/sites/IC/me"
 REQUESTS = "/purchase/sites/IC/approval-requests"
 
 
-class IntegrationAuthTest(unittest.TestCase):
+class TokenContract:
+    """회사별 클래스가 aud, other_aud, gateway, client, 계정과 경로를 정한다."""
+
+    def as_user(self, emp, **claims):
+        return self.client(self.api, bearer(erp_token(emp, claims.pop("aud", self.aud), **claims)))
+
+    def test_token_problems_are_401(self):
+        good = bearer(erp_token(self.requester, self.aud))
+        self.assertEqual(raw_http(self.api, "GET", self.read, headers=good)[0], 200)
+        for name, headers in {
+            "토큰 없음": {}, "다른 ERP": bearer(erp_token(self.requester, self.other_aud)),
+            "로그인 토큰": bearer(erp_token(self.requester, "venfit-backend")), "만료": bearer(erp_token(self.requester, self.aud, exp=1)),
+            "사번 없음": bearer(erp_token(None, self.aud)),
+            "이전 헤더": {"X-Api-Key": "vdf-demo-key", "X-Erp-User": "C01/IC/P20101", "X-Emp-No": "E2001"},
+            "Basic": {"Authorization": "Basic VkVORklUX0NPTU06Q29tbSEyMDI2"},
+        }.items():
+            with self.subTest(name):
+                self.assertEqual(raw_http(self.api, "GET", self.read, headers=headers)[0], 401)
+
+    def test_scope_and_account_problems_are_403(self):
+        self.assertEqual(self.as_user(self.requester, scope="openid")("GET", self.read)[0], 200, "조회는 aud만 본다")
+        for name, client in {
+            "erp.write 없음": self.as_user(self.requester, scope="openid"), "비슷한 scope": self.as_user(self.requester, scope="erp.write.all"),
+            "구매 담당": self.as_user(self.buyer), "조회 계정": self.as_user(self.reader), "없는 사번": self.as_user("NOBODY"),
+        }.items():
+            with self.subTest(name):
+                self.assertEqual(client("POST", self.write, self.body("denied"))[0], 403)
+        self.assertEqual(self.as_user("NOBODY")("GET", self.read)[0], 403)
+        self.assertEqual(self.as_user(self.reader, scope="")("GET", self.read)[0], 200)
+        self.assertEqual(self.as_user(self.requester)("POST", self.write, self.body("allowed"))[0], 201)
+
+    def test_locked_account_is_403_until_unlocked(self):
+        user = self.as_user(self.locked["user"])
+        self.assertEqual(user("GET", self.read)[0], 200)
+        admin, path, row = staff_client(self.web, self.locked["admin"]), self.locked["path"], self.locked["row"]
+        try:
+            self.assertEqual(admin("PUT", path, {**row, "locked": 1})[0], 200)
+            self.assertEqual(user("GET", self.read)[0], 403)
+        finally:
+            self.assertEqual(admin("PUT", path, {**row, "locked": 0})[0], 200)
+        self.assertEqual(user("GET", self.read)[0], 200)
+
+    def test_missing_public_keys_are_502(self):
+        verify = importlib.import_module(self.gateway).verify
+        with patch.object(verify.keys, "get_jwk_set", side_effect=jwt.PyJWKClientConnectionError):
+            self.assertEqual(self.as_user(self.requester)("GET", self.read)[0], 502)
+
+    def test_removed_and_staff_routes_are_closed(self):
+        for base, method, path in self.closed:
+            with self.subTest(base=base, path=path):
+                self.assertEqual(raw_http(base, method, path, headers=bearer(erp_token(self.requester, self.aud)))[0], 404)
+
+
+class VdfTokenTest(TokenContract, unittest.TestCase):
+    aud, other_aud, gateway, client = "erp-vdf", "erp-dodam", "vdf.gateway.app", VdfClient
+    requester, buyer, reader = "M20101", "P20101", "VENFIT_COMM"
+    read, write = PRODUCT, PR_HEADER
+    locked = {"user": "M20201", "admin": "admin", "path": "/master/admin/members", "row": {"plant_code": "IC", "login": "M20201"}}
+
     @classmethod
     def setUpClass(cls):
         env = start()
-        cls.vdf = env["vdf"].removesuffix("/api")
-        cls.dodam = env["dodam"]
-        cls.dodam_root = cls.dodam.removesuffix("/erp")
+        cls.vdf = cls.api = env["vdf"].removesuffix("/api")
         cls.vdf_web = env["vdf_web"].removesuffix("/api")
-        cls.dodam_web = env["dodam_web"].removesuffix("/erp")
+        cls.web = env["vdf_web"]
+        oauth = "/sap/bc/sec/oauth2"
+        cls.closed = ((cls.vdf, "GET", "/"), (cls.vdf, "GET", "/login"), (cls.vdf, "POST", "/api/session"),
+                      (cls.vdf, "GET", oauth + "/authorize"), (cls.vdf, "POST", oauth + "/token"),
+                      (cls.vdf, "GET", "/internal/members/P20101"), (cls.vdf_web, "GET", PRODUCT))
 
-    def test_old_headers_rejected_and_staff_routes_closed(self):
-        status, _, headers = raw_http(self.vdf, "GET", DOCUMENT,
-                                     headers={"X-Api-Key": "vdf-demo-key", "X-Erp-User": "C01/IC/P20101"})
-        self.assertEqual((status, headers["WWW-Authenticate"]), (401, "Bearer"))
-        old_dodam = Client(self.dodam, {"Authorization": "Bearer dodam-demo-token", "X-Emp-No": "E2001"})
-        self.assertEqual(old_dodam("GET", ME)[0], 401)
-        for base, method, path in (
-            (self.vdf, "GET", "/"), (self.vdf, "GET", "/login"), (self.vdf, "POST", "/api/session"),
-            (self.vdf, "GET", "/api/session/grants"), (self.dodam_root, "GET", "/"),
-            (self.dodam_root, "GET", "/login"), (self.dodam_root, "POST", "/erp/session"),
-            (self.dodam_root, "POST", "/erp/session/api-key"),
-            (self.vdf_web, "GET", OAUTH + "/authorize"), (self.vdf_web, "POST", OAUTH + "/token"),
-            (self.vdf_web, "GET", PRODUCT), (self.dodam_web, "POST", "/OAPI/V2/Zone"),
-            (self.dodam_web, "POST", "/OAPI/V2/OAPILogin"),
-        ):
-            with self.subTest(base=base, path=path):
-                self.assertEqual(raw_http(base, method, path)[0], 404)
+    def body(self, ref):
+        return pr_body("token-" + ref)
 
-    def test_service_identity_and_reader_permissions(self):
-        lee = vdf_client(self.vdf, "P30101")
-        park = vdf_client(self.vdf, "P20101")
+    def test_removed_staff_consent_route(self):
+        self.assertEqual(staff_client(self.web, "P20101")("GET", "/session/grants")[0], 404)
+
+    def test_identity_comes_only_from_the_token(self):
+        lee, park = vdf_client(self.vdf, "P30101"), vdf_client(self.vdf, "P20101")
         self.assertEqual(lee("GET", DOCUMENT, X_Erp_User="C01/IC/P20101")[0], 404)
         self.assertEqual(park("GET", DOCUMENT, X_Erp_User="C01/PT/P30101")[0], 200)
         self.assertEqual(park("POST", PR_HEADER, pr_body("auth-buyer-denied"), X_Erp_User="C01/IC/M20101")[0], 403)
-        self.assertEqual(staff_client(self.vdf_web + "/api", "P20101")("POST", "/purchase/purchase-requests", {})[0], 403)
-        reader = Client(self.vdf, vdf_comm_headers())
-        self.assertEqual(reader("GET", PRODUCT)[0], 200)
-        self.assertEqual(reader("POST", PR_HEADER, pr_body("auth-reader-denied"))[0], 403)
-        self.assertEqual(authorize_vdf(self.vdf, "VENFIT_COMM", "API_PRODUCT_SRV", "Comm!2026")[0], 403)
 
-        requester = dodam_client(self.dodam, "E1001")
-        status, me = requester("GET", ME, X_Emp_No="E2001", Authorization="Bearer ignored")
-        self.assertEqual(status, 200)
-        self.assertEqual(me["employee_id"], "E1001")
-        self.assertEqual(dodam_client(self.dodam, "E2001")("POST", REQUESTS, {})[0], 403)
-        reader = dodam_session(self.dodam, "E0900", "E0900-DEMO-KEY")
-        self.assertEqual(reader("GET", "/master/sites/IC/items")[0], 200)
-        self.assertEqual(reader("POST", REQUESTS, {})[0], 403)
+    def test_challenge_and_csrf_bound_to_token_and_service(self):
+        status, _, headers = raw_http(self.vdf, "GET", DOCUMENT)
+        self.assertEqual((status, headers["WWW-Authenticate"]), (401, "Bearer"))
+        auth = bearer(erp_token("M20101", self.aud))
+        status, data, headers = raw_http(self.vdf, "POST", PR_HEADER, headers=auth)
+        self.assertEqual((status, data, headers["X-CSRF-Token"]), (403, b"CSRF Token required", "Required"))
+        no_scope = raw_http(self.vdf, "POST", PR_HEADER, headers=bearer(erp_token("M20101", self.aud, scope="")))
+        self.assertEqual((no_scope[0], no_scope[2]["X-CSRF-Token"]), (403, None), "scope 부족은 CSRF 재시도로 보이지 않는다")
+
+        def fetch(service, headers):
+            return raw_http(self.vdf, "GET", service, headers={**headers, "X-CSRF-Token": "Fetch"})[2]["X-CSRF-Token"]
+
+        wrong = (fetch(PR, bearer(erp_token("M20101", self.aud))), fetch(MOCK, auth))
+        for csrf in wrong:
+            status, _, headers = raw_http(self.vdf, "POST", PR_HEADER, headers={**auth, "X-CSRF-Token": csrf})
+            self.assertEqual((status, headers["X-CSRF-Token"]), (403, "Required"))
+        self.assertEqual(Client(self.vdf, auth)("POST", PR_HEADER, pr_body("auth-csrf"), X_CSRF_Token=fetch(PR, auth))[0], 201)
 
     def test_comm_reader_reads_every_plant_but_cannot_write(self):
-        reader = Client(self.vdf, vdf_comm_headers())  # 인천 사업장 소속 통신 사용자
+        reader = vdf_client(self.vdf, "VENFIT_COMM")  # 인천 사업장 소속 통신 사용자
         bidders = RFQ + "/A_RequestForQuotationBidder"
         every_rfq = {b["RequestForQuotation"] for b in reader("GET", bidders)[1]["d"]["results"]}
         every_mail = {m["id"] for m in reader("GET", "/api/mail/inbox")[1]}
@@ -92,131 +141,33 @@ class IntegrationAuthTest(unittest.TestCase):
         self.assertEqual(reader("POST", QUOTE, test_vdf_sap.SapPurchaseTest.quote(None, "0010001045", "7999999999", "reader-write"))[0], 403)
         self.assertEqual(reader("POST", "/api/mail/documents", {})[0], 403)
 
-    def test_oauth_code_redirect_scope_and_csrf(self):
-        scope = "API_PURCHASEREQ_PROCESS_SRV"
-        params = {"response_type": "code", "client_id": "VENFIT", "redirect_uri": REDIRECT + "/other",
-                  "scope": scope, "state": "return"}
-        status, _, headers = raw_http(self.vdf, "GET", OAUTH + "/authorize?" + urlencode(params))
-        self.assertEqual(status, 400)
-        self.assertIsNone(headers.get("Location"))
-        status, data, headers = raw_http(self.vdf, "POST", OAUTH + "/token", {"grant_type": "client_credentials"})
-        self.assertEqual((status, json.loads(data), headers["WWW-Authenticate"]),
-                         (401, {"error": "invalid_client"}, 'Basic realm="VDF OAuth"'))
-        self.assertEqual(exchange_vdf(self.vdf, {"grant_type": "client_credentials"}),
-                         (400, {"error": "unsupported_grant_type"}))
-        self.assertEqual(authorize_vdf(self.vdf, "no-user", scope)[0], 401)
-        denied, _, headers = authorize_vdf(self.vdf, "M20101", scope, decision="deny")
-        self.assertEqual(denied, 302)
-        self.assertEqual(parse_qs(urlsplit(headers["Location"]).query),
-                         {"error": ["access_denied"], "state": ["consent-test"]})
-        status, _, headers = authorize_vdf(self.vdf, "M20101", scope)
-        self.assertEqual(status, 302)
-        code = parse_qs(urlsplit(headers["Location"]).query)["code"][0]
-        form = {"grant_type": "authorization_code", "code": code, "redirect_uri": params["redirect_uri"]}
-        self.assertEqual(exchange_vdf(self.vdf, form), (400, {"error": "invalid_grant"}))
-        form["redirect_uri"] = REDIRECT
-        status, token = exchange_vdf(self.vdf, form)
-        self.assertEqual(status, 200)
-        self.assertEqual(exchange_vdf(self.vdf, form), (400, {"error": "invalid_grant"}))
-        auth = {"Authorization": "Bearer " + token["access_token"]}
-        self.assertEqual(raw_http(self.vdf, "GET", PRODUCT, headers=auth)[0], 403)
-        status, data, headers = raw_http(self.vdf, "POST", PR_HEADER, headers=auth)
-        self.assertEqual((status, data, headers["X-CSRF-Token"]), (403, b"CSRF Token required", "Required"))
-        status, _, headers = raw_http(self.vdf, "GET", PR, headers={**auth, "X-CSRF-Token": "Fetch"})
-        self.assertEqual(status, 200)
-        other = vdf_client(self.vdf, "M20101")
-        self.assertNotEqual(headers["X-CSRF-Token"], other.csrf_headers(PR_HEADER)["X-CSRF-Token"])
-        self.assertEqual(Client(self.vdf, auth)("POST", PR_HEADER, pr_body("auth-csrf"),
-                                                X_CSRF_Token=headers["X-CSRF-Token"])[0], 201)
 
-    def test_oauth_refresh_and_revocation(self):
-        tokens = vdf_tokens(self.vdf, "P20101", "API_PRODUCT_SRV")
-        refresh = {"grant_type": "refresh_token", "refresh_token": tokens["refresh_token"]}
-        self.assertEqual(exchange_vdf(self.vdf, {**refresh, "scope": "ZMOCK_MAIL_SRV"}),
-                         (400, {"error": "invalid_scope"}))
-        status, fresh = exchange_vdf(self.vdf, refresh)
-        self.assertEqual((status, fresh["expires_in"], fresh["scope"]), (200, 3600, "API_PRODUCT_SRV"))
-        api = Client(self.vdf, {"Authorization": "Bearer " + fresh["access_token"]})
-        self.assertEqual(api("GET", PRODUCT)[0], 200)
-        staff = staff_client(self.vdf_web + "/api", "P20101")
-        grants = "/session/grants"
-        status, data = staff("GET", grants)
-        self.assertEqual(status, 200)
-        grant = next(g for g in data if g["scope"] == "API_PRODUCT_SRV" and not g["revoked"])
-        self.assertEqual(staff("DELETE", f"{grants}/{grant['grant_id']}")[0], 204)
-        self.assertEqual(api("GET", PRODUCT)[0], 401)
-        self.assertEqual(exchange_vdf(self.vdf, refresh), (400, {"error": "invalid_grant"}))
+class DodamTokenTest(TokenContract, unittest.TestCase):
+    aud, other_aud, gateway, client = "erp-dodam", "erp-vdf", "dodam.gateway.app", Client
+    requester, buyer, reader = "E1001", "E2001", "E0900"
+    read, write = "/master/sites/IC/items", REQUESTS
+    locked = {"user": "E1001", "admin": "E0001", "path": "/master/sites/HQ/admin/employees", "row": {"employee_id": "E1001"}}
 
-    def test_oauth_grants_revoked_on_password_reset_and_lock(self):
-        staff_url = self.vdf_web + "/api"
-        admin = staff_client(staff_url, "admin")
-        master = Client(os.environ["VDF_MASTER_URL"], {})
-        member = {"plant_code": "IC", "login": "M20401"}
-        path = "/master/admin/members"
-        grants = "/internal/oauth/grants?login=" + member["login"]
-        scope = "API_PRODUCT_SRV"
-        try:
-            for change in ({"password": "Reset!2026"}, {"locked": 1}):
-                with self.subTest(change=tuple(change)):
-                    tokens = vdf_tokens(self.vdf, member["login"], scope)
-                    api = Client(self.vdf, {"Authorization": "Bearer " + tokens["access_token"]})
-                    status, _, headers = authorize_vdf(self.vdf, member["login"], scope)
-                    self.assertEqual(status, 302)
-                    code = parse_qs(urlsplit(headers["Location"]).query)["code"][0]
-                    active_ids = {g["grant_id"] for g in master("GET", grants)[1] if not g["revoked"]}
-                    self.assertGreaterEqual(len(active_ids), 2)
+    @classmethod
+    def setUpClass(cls):
+        env = start()
+        cls.api, cls.web = env["dodam"], env["dodam_web"]
+        root, web = cls.api.removesuffix("/erp"), cls.web.removesuffix("/erp")
+        cls.closed = ((root, "GET", "/"), (root, "GET", "/login"), (root, "POST", "/erp/session"),
+                      (root, "POST", "/OAPI/V2/Zone"), (root, "POST", "/OAPI/V2/OAPILogin"),
+                      (root, "GET", "/erp/master/internal/employees/E1001"), (web, "POST", "/OAPI/V2/OAPILogin"))
 
-                    self.assertEqual(admin("PUT", path, {**member, **change})[0], 200)
-                    if "locked" in change:
-                        self.assertEqual(master("GET", f"/internal/oauth/grants/{next(iter(active_ids))}")[0], 404)
-                    self.assertEqual(api("GET", PRODUCT)[0], 401)
-                    self.assertEqual(exchange_vdf(self.vdf, {"grant_type": "refresh_token", "refresh_token": tokens["refresh_token"]}),
-                                     (400, {"error": "invalid_grant"}))
-                    self.assertEqual(exchange_vdf(self.vdf, {"grant_type": "authorization_code", "code": code, "redirect_uri": REDIRECT}),
-                                     (400, {"error": "invalid_grant"}))
-                    revoked_ids = {g["grant_id"] for g in master("GET", grants)[1] if g["revoked"]}
-                    self.assertLessEqual(active_ids, revoked_ids)
-                    self.assertEqual(admin("PUT", path, {**member, "locked": 0, "password": "Demo!2026"})[0], 200)
-        finally:
-            admin("PUT", path, {**member, "locked": 0, "password": "Demo!2026"})
+    def body(self, ref):
+        return {"reason": "토큰 검증 " + ref, "lines": [{"item_code": "SV-50", "qty": 1}]}
 
-    def test_oauth_refresh_keeps_consent_expiry(self):
-        from vdf.gateway import oauth
+    def test_removed_staff_key_route(self):
+        self.assertEqual(staff_client(self.web, "E1001")("POST", "/session/api-key", {})[0], 404)
 
-        tokens = vdf_tokens(self.vdf, "P20101", "API_PRODUCT_SRV")
-        staff = staff_client(self.vdf_web + "/api", "P20101")
-        original = oauth.claims_for(tokens["refresh_token"], "refresh")
-        grants = staff("GET", "/session/grants")[1]
-        expiry = next(g["expires_at"] for g in grants if g["grant_id"] == original["grant_id"])
-        end = int(datetime.fromisoformat(expiry).replace(tzinfo=timezone.utc).timestamp())
-        self.assertEqual(original["exp"], end)
+    def test_identity_comes_only_from_the_token(self):
+        status, me = dodam_client(self.api, "E1001")("GET", ME, X_Emp_No="E2001")
+        self.assertEqual((status, me["employee_id"]), (200, "E1001"))
+        self.assertEqual(raw_http(self.api, "GET", ME + "?SESSION_ID=old")[0], 401)
 
-        with patch.object(oauth, "time", wraps=oauth.time) as clock:
-            clock.time.return_value = end - 10
-            status, fresh = exchange_vdf(self.vdf, {"grant_type": "refresh_token", "refresh_token": tokens["refresh_token"]})
-            self.assertEqual((status, fresh["expires_in"]), (200, 10))
-            for key, kind in (("access_token", "access"), ("refresh_token", "refresh")):
-                self.assertEqual(oauth.claims_for(fresh[key], kind)["exp"], end)
-            clock.time.return_value = end
-            self.assertEqual(exchange_vdf(self.vdf, {"grant_type": "refresh_token", "refresh_token": fresh["refresh_token"]}),
-                             (400, {"error": "invalid_grant"}))
 
-    def test_zone_session_expiry_and_reissued_key(self):
-        api = Client(self.dodam_root, {})
-        self.assertEqual(api("POST", "/OAPI/V2/Zone", {"COM_CODE": "bad"}),
-                         (200, {"Status": "200", "Data": {"EMPTY_ZONE": True}}))
-        status, zone = api("POST", "/OAPI/V2/Zone", {"COM_CODE": "D01"})
-        self.assertEqual((status, zone["Data"]), (200, {"ZONE": "D1", "DOMAIN": self.dodam_root, "COM_CODE": "D01"}))
-        emp = "E3001"
-        key = dodam_api_key(emp)
-        api = dodam_session(self.dodam, emp, key)
-        self.assertEqual(api("GET", ME)[0], 200)
-        new_key = dodam_api_key(emp)
-        self.assertEqual(api("GET", ME)[0], 401)
-        status, error = dodam_login(self.dodam, emp, key)
-        self.assertEqual((status, error["Status"], set(error["Data"])), (500, "500", {"name", "message"}))
-        self.assertEqual(Client(os.environ["DODAM_MASTER_URL"], {})(
-            "POST", "/internal/auth/api-key", {"user_id": emp, "api_cert_key": key})[0], 401)
-        with patch("dodam.gateway.app.IDLE_SECONDS", 0):
-            expired = dodam_session(self.dodam, emp, new_key)
-            self.assertEqual(expired("GET", ME)[0], 401)
+if __name__ == "__main__":
+    unittest.main()

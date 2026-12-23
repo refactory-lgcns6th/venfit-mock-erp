@@ -4,6 +4,8 @@
 #   VDF디스플레이  Ven:Fit API http://localhost:8101/api   직원용 http://localhost:8100
 #   도담푸드        Ven:Fit API http://localhost:8201/erp   직원용 http://localhost:8200
 # 서비스마다 이미지가 따로다(Dockerfile 의 COMPANY, SERVICE). 실행할 서비스는 이미지에 들어 있다.
+# Ven:Fit API 는 Keycloak 이 발급한 ERP용 토큰만 받는다. ERP_TOKEN_ISSUER(발급자 주소)를 넣지 않으면 502 로 거절한다.
+#   컨테이너에서 발급자 주소로 닿지 않으면 공개키 목록 주소를 ERP_TOKEN_JWKS_URL 로 따로 준다.
 # 회사마다 Kafka 가 따로 있다(vdf-kafka, dodam-kafka). 서비스는 브로커가 늦게 떠도 재시도한다.
 name: mock-erp-companies
 
@@ -18,10 +20,9 @@ x-vdf: &vdf
     VDF_MASTER_URL: http://vdf-master:8111
     VDF_PURCHASE_URL: http://vdf-purchase:8112
     VDF_MAIL_URL: http://vdf-mail:8113
-    VDF_OAUTH_CLIENT_ID: ${VDF_OAUTH_CLIENT_ID:-VENFIT}
-    VDF_OAUTH_CLIENT_SECRET: ${VDF_OAUTH_CLIENT_SECRET:-venfit-demo-secret}
-    VDF_OAUTH_REDIRECT_URI: ${VDF_OAUTH_REDIRECT_URI:-http://127.0.0.1:3000/erp/vdf/callback}
-    VDF_OAUTH_SIGNING_KEY: ${VDF_OAUTH_SIGNING_KEY:-}
+    ERP_TOKEN_ISSUER: ${ERP_TOKEN_ISSUER:-}
+    ERP_TOKEN_JWKS_URL: ${ERP_TOKEN_JWKS_URL:-}
+    VDF_CSRF_KEY: ${VDF_CSRF_KEY:-}
     VDF_SEED: ${MOCK_ERP_DEMO:-0}
     KAFKA_BOOTSTRAP_SERVERS: vdf-kafka:9092
 
@@ -31,7 +32,8 @@ x-dodam: &dodam
     DODAM_MASTER_URL: http://dodam-master:8211
     DODAM_PURCHASE_URL: http://dodam-purchase:8212
     DODAM_RECEIVING_URL: http://dodam-receiving:8213
-    DODAM_SESSION_IDLE_MIN: ${DODAM_SESSION_IDLE_MIN:-30}
+    ERP_TOKEN_ISSUER: ${ERP_TOKEN_ISSUER:-}
+    ERP_TOKEN_JWKS_URL: ${ERP_TOKEN_JWKS_URL:-}
     DODAM_SEED: ${MOCK_ERP_DEMO:-0}
     KAFKA_BOOTSTRAP_SERVERS: dodam-kafka:9092
 

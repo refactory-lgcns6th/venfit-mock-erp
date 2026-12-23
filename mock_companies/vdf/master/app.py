@@ -3,7 +3,6 @@ from pathlib import Path
 from datetime import date
 from math import gcd
 from decimal import Decimal
-from uuid import uuid4
 
 from vdf.common import SEED_ENV, db_env, parse_user
 from kit.auth import DUMMY_HASH, hash_secret, secret_tag, verify_secret
@@ -99,11 +98,7 @@ def admin_save(req):
     fields = ", ".join((*pk, *cols)) if table == "member" else "*"
     with store.write() as c:
         save(c, table, pk, values)
-        saved = one(c.execute(f"SELECT {fields} FROM {table} WHERE {' AND '.join(f'{k}=?' for k in pk)}", list(pk.values())))
-        if table == "member" and ("password_hash" in values or ("locked" in values and saved["locked"])):
-            c.execute("UPDATE oauth_grant SET revoked_at=CURRENT_TIMESTAMP WHERE company=? AND plant=? AND login=? AND revoked_at IS NULL",
-                      (company, pk["plant_code"], pk["login"]))
-        return saved
+        return one(c.execute(f"SELECT {fields} FROM {table} WHERE {' AND '.join(f'{k}=?' for k in pk)}", list(pk.values())))
 
 
 @app.route("GET", "/accounts")
@@ -132,55 +127,15 @@ def authenticate(req):
     return member
 
 
-# mock 가정: 동의 만료는 최초 동의 시각부터 30일이다.
-GRANT_FIELDS = ("grant_id, company, plant, login, client_id, scope, revoked_at IS NOT NULL AS revoked, "
-                "datetime(created_at, '+30 days') AS expires_at")
-
-
-@app.route("POST", "/internal/oauth/grants")
-def create_grant(req):
-    login, client_id, scope, password_tag = need(req.json, "login", "client_id", "scope", "password_tag")
-    scalars(req.json, "login", "client_id", "scope", "password_tag")
-    grant_id = uuid4().hex
-    with store.write() as c:
-        member = one(c.execute("SELECT company_id, plant_code, locked, password_hash FROM member WHERE login=?", (login,)))
-        if not member or member["locked"] or password_tag != secret_tag(member["password_hash"]):
-            raise HttpError(401, "유효한 직원 인증이 필요합니다.")
-        c.execute("INSERT INTO oauth_grant(grant_id, company, plant, login, client_id, scope) VALUES (?,?,?,?,?,?)",
-                  (grant_id, member["company_id"], member["plant_code"], login, client_id, scope))
-    return 201, {"grant_id": grant_id}
-
-
-@app.route("GET", "/internal/oauth/grants/{grant_id}")
-def get_grant(req):
-    with store.read() as c:
-        grant = one(c.execute(
-            f"SELECT {GRANT_FIELDS} FROM oauth_grant WHERE grant_id=? AND EXISTS ("
-            "SELECT 1 FROM member WHERE company_id=oauth_grant.company AND plant_code=oauth_grant.plant "
-            "AND login=oauth_grant.login AND locked=0)", (req.params["grant_id"],)))
-    if not grant:
-        raise HttpError(404, "OAuth 동의 없음")
-    return {**grant, "revoked": bool(grant["revoked"])}
-
-
-@app.route("GET", "/internal/oauth/grants")
-def list_grants(req):
+@app.route("GET", "/internal/members")
+def member_by_login(req):
     login, = need(req.query, "login")
     with store.read() as c:
-        return [{**grant, "revoked": bool(grant["revoked"])} for grant in rows(c.execute(
-            f"SELECT {GRANT_FIELDS}, created_at FROM oauth_grant "
-            "WHERE login=? ORDER BY created_at, grant_id", (login,)))]
-
-
-@app.route("DELETE", "/internal/oauth/grants/{grant_id}")
-def revoke_grant(req):
-    login, = need(req.query, "login")
-    with store.write() as c:
-        changed = c.execute("UPDATE oauth_grant SET revoked_at=COALESCE(revoked_at, CURRENT_TIMESTAMP) WHERE grant_id=? AND login=?",
-                            (req.params["grant_id"], login)).rowcount
-        if not changed:
-            raise HttpError(404, "OAuth 동의 없음")
-    return 204, {}
+        member = one(c.execute("SELECT company_id AS company, plant_code AS plant, login, role, locked "
+                               "FROM member WHERE login=?", (login,)))
+    if not member:
+        raise HttpError(404, "사용자 없음")
+    return member
 
 
 @app.route("GET", "/internal/members/{company}/{plant}/{login}")

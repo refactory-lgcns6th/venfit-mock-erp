@@ -12,6 +12,33 @@ PURCHASE = Path(__file__).resolve().parents[1] / "vdf" / "purchase"
 
 
 class VdfMasterMigrationTest(unittest.TestCase):
+    def test_upgrade_removes_grants_and_matches_fresh_schema(self):
+        temp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        old = Store("TEST_VDF_MIGRATION_DB", PURCHASE.parent / "master", str(temp / "old.sqlite3"), "TEST_VDF_MIGRATION_SEED")
+        fresh = Store("TEST_VDF_MIGRATION_DB", PURCHASE.parent / "master", str(temp / "fresh.sqlite3"), "TEST_VDF_MIGRATION_SEED")
+        account_sql = "SELECT * FROM member WHERE login='admin'"
+        with closing(old.connect()) as c:
+            c.executescript(old.schema + old.bootstrap + """
+                CREATE TABLE oauth_grant (
+                  grant_id TEXT PRIMARY KEY, company TEXT NOT NULL, plant TEXT NOT NULL, login TEXT NOT NULL,
+                  client_id TEXT NOT NULL, scope TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, revoked_at TEXT,
+                  FOREIGN KEY(company, plant, login) REFERENCES member(company_id, plant_code, login)
+                ) STRICT;
+                INSERT INTO oauth_grant(grant_id, company, plant, login, client_id, scope)
+                VALUES ('grant1', 'C01', 'HQ', 'admin', 'VENFIT', 'API_PRODUCT_SRV');
+                PRAGMA user_version=3;
+            """)
+            account = tuple(c.execute(account_sql).fetchone())
+        old.init()
+        fresh.init()
+        schema_sql = "SELECT type, name, tbl_name FROM sqlite_master WHERE type IN ('table', 'index', 'trigger') ORDER BY type, name"
+        with old.read() as c, fresh.read() as clean:
+            schema = c.execute(schema_sql).fetchall()
+            self.assertEqual(schema, clean.execute(schema_sql).fetchall())
+            self.assertNotIn("oauth_grant", [row["name"] for row in schema])
+            self.assertEqual(tuple(c.execute(account_sql).fetchone()), account)
+            self.assertEqual(c.execute("PRAGMA foreign_key_check").fetchall(), [])
+
     def test_upgrade_preserves_member_and_foreign_keys(self):
         temp = self.enterContext(tempfile.TemporaryDirectory())
         store = Store("TEST_VDF_MIGRATION_DB", PURCHASE.parent / "master", str(Path(temp) / "master.sqlite3"), "TEST_VDF_MIGRATION_SEED")

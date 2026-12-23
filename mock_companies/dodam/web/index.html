@@ -224,32 +224,8 @@ async function switchSite() {
 function profile() {
   const dialog = $("#dlg");
   dialog.innerHTML = `<header><span id="dlg-title">내 정보</span><button type="button" data-x aria-label="닫기">✕</button></header>
-    <div class="body"><p>[${esc(session.emp_no)}] ${esc(session.name)} · ${esc(session.dept)}</p>
-      <label hidden id="key-label">API 인증키 <input id="api-key" readonly></label>
-      <p id="key-status" role="status"></p></div>
-    <footer><button type="button" id="issue-key" class="btn">API 인증키 발급·재발급</button></footer>`;
+    <div class="body"><p>[${esc(session.emp_no)}] ${esc(session.name)} · ${esc(session.dept)}</p></div>`;
   dialog.showModal();
-  const issue = $("#issue-key"), keyField = $("#api-key"), keyLabel = $("#key-label"), status = $("#key-status");
-  issue.addEventListener("click", async () => {
-    if (!confirm("새 키를 발급하면 이전 키는 즉시 사용할 수 없습니다. 계속하시겠습니까?")) return;
-    issue.disabled = true;
-    keyField.value = "";
-    keyLabel.hidden = true;
-    status.textContent = "";
-    try {
-      const key = await api("POST", "/session/api-key");
-      if (!dialog.open) return;
-      keyField.value = key.api_cert_key;
-      keyLabel.hidden = false;
-      keyField.select();
-      status.textContent = "새 키는 지금 한 번만 볼 수 있습니다. 복사해 보관하세요.";
-    } catch (err) {
-      status.textContent = err.message;
-    } finally {
-      issue.disabled = false;
-    }
-  });
-  dialog.addEventListener("close", () => { keyField.value = ""; keyLabel.hidden = true; }, { once: true });
 }
 
 // ---------- 화면 열기·그리기 ----------
