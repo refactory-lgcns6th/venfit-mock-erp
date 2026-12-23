@@ -248,7 +248,11 @@ const badge = (label, live, title = "") => `<span class="badge ${TONE[label]}${l
 const PR_STEPS = [["10", "등록"], ["20", "1차 승인(팀장)"], ["30", "2차 승인(구매팀)"]];
 const PR_FLOW = [...PR_STEPS, ["done", "발주 완료"]];  // 화면의 진행 단계: 2차 승인 뒤 잔량이 0 이 되면 발주 완료
 const prStep = pr => pr.status.code === "30" && pr.lines.every(l => l.remaining === 0) ? "done" : pr.status.code;
-const prBadge = pr => { const st = prStep(pr); return badge(ST.pr[st], st !== "done", Object.fromEntries(PR_FLOW)[st]); };
+const prBadge = pr => {
+  const st = prStep(pr);
+  if (pr.deleted) return '<span class="badge bad">삭제</span>';
+  return badge(ST.pr[st], st !== "done", Object.fromEntries(PR_FLOW)[st]) + (pr.lines.some(l => l.deleted) ? " 일부 삭제" : "");
+};
 const docBadge = st => badge(ST.rfq[st], ["draft", "sent"].includes(st));  // 발송 건의 RFQ 상태. 발송 전·발송됨은 진행 중
 // 구매 오더 상태: 발주서 메일이 발송됐으면 Sent, 아니면 Not Yet Sent
 const poBadge = (o, mails) => badge(ST.po[o.state === "cancel" ? "cancel" : mails.some(m => m.order_id === o.order_id && m.template === "PO" && m.deliveries.some(d => d.status === "accepted")) ? "sent" : "unsent"]);
@@ -270,7 +274,7 @@ const ROLES = { requester: "요청자", buyer: "구매 담당", approver: "승�
 // 계정이 하는 일: 승인자는 구매 담당 조직이면 2차, 아니면 자기 부서의 1차 승인
 const job = a => a.role === "approver" ? (a.dept_code === a.purchasing_dept ? "2차 승인" : "1차 승인") : ROLES[a.role] || a.role;
 // 지금 내가 승인할 차례면 review(1차)·approve(2차)
-const myTurn = pr => me.role !== "approver" || pr.plant !== me.plant_code ? "" : pr.status.code === "10" && me.dept_code === pr.dept ? "review"
+const myTurn = pr => pr.deleted || me.role !== "approver" || pr.plant !== me.plant_code ? "" : pr.status.code === "10" && me.dept_code === pr.dept ? "review"
   : pr.status.code === "20" && me.dept_code === pr.purchasing_dept ? "approve" : "";
 const approverName = (plant, dept) => accounts.filter(a => a.company === me.company_id && a.plant === plant && a.role === "approver" && a.dept_code === dept).map(a => a.name).join("·");
 // 기준정보: [열, 이름, 옵션]. key=키(수정 때 못 바꿈), ref=다른 기준정보에서 고름, milli=1/1000 단위로 저장, opt=비워도 됨, wo=쓰기 전용(목록에 안 보이고 읽어 오지 않음)
@@ -298,7 +302,7 @@ const won = n => (n ?? 0).toLocaleString("ko-KR") + "원";
 const today = () => new Date().toISOString().slice(0, 10);
 const sum = (ls, k) => ls.reduce((a, l) => a + l[k], 0);
 const match = (q, ...vals) => !q || vals.join(" ").toLowerCase().includes(q.toLowerCase());
-const stateLabel = s => Object.fromEntries(PR_STEPS)[s] || DOC[s] || s;
+const stateLabel = s => s === "delete" ? "삭제" : Object.fromEntries(PR_STEPS)[s] || DOC[s] || s;
 // 사람·부서·사업장 이름은 계정 목록(/master/accounts)에서 찾는다
 const person = (plant, login) => accounts.find(a => a.company === me.company_id && a.plant === plant && a.login === login);
 const pname = (plant, login) => { const a = person(plant, login); return a ? `${a.name} (${login})` : login; };
@@ -446,7 +450,7 @@ async function prList(v, purchases) {
   const inRfq = new Set(rfqs.filter(r => !r.suppliers.length || r.suppliers.some(s => s.state !== "cancel")).flatMap(r => r.request_keys)), has = s => rfqs.filter(r => r.suppliers.some(stages[s])).length;
   const needRfq = r => r.status.code === "30" && r.lines.some(l => l.remaining > 0) && !inRfq.has(r.request_key);
   // 할 일 칸: 누르면 그 건만 남는 칸(data-tile)과 다른 메뉴로 가는 칸(data-go)
-  const todo = { turn: ["승인할 구매요청", r => myTurn(r)], mine: ["진행 중인 내 요청", r => r.requested_by === me.login && prStep(r) !== "done"], rfq: ["견적요청서 작성", needRfq] };
+  const todo = { turn: ["승인할 구매요청", r => myTurn(r)], mine: ["진행 중인 내 요청", r => !r.deleted && r.requested_by === me.login && prStep(r) !== "done"], rfq: ["견적요청서 작성", needRfq] };
   const keys = me.role === "approver" ? ["turn"] : me.role === "requester" ? ["mine"] : ["rfq"];
   v.state ??= me.role === "approver" && all.some(myTurn) ? "turn" : "";  // 승인자는 승인할 건부터 본다
   const goes = isBuyer ? [["견적요청 메일 발송", has("draft"), { menu: "rfq", state: "draft" }], ["견적 대기", has("sent"), { menu: "rfq", state: "sent" }],
@@ -466,6 +470,7 @@ async function prList(v, purchases) {
     : v.state ? empty(`${todo[v.state][0]}이 없습니다.`) : empty(me.role === "requester" ? "구매요청이 없습니다. <b>신규</b>로 시작하세요." : "이 사업장에 구매요청이 없습니다."));
 }
 function nextStep(pr, quotes) {
+  if (pr.deleted) return "모든 품목이 삭제되었습니다.";
   const left = sum(pr.lines, "remaining");
   const turn = myTurn(pr);
   if (turn) return `지금 내 차례입니다. 요청 내용을 확인하고 승인하세요. ${btn(turn, turn === "review" ? "1차 승인" : "2차 승인", 1)}`;
@@ -482,8 +487,14 @@ function nextStep(pr, quotes) {
 const quoteAmount = (n, currency) => n == null ? "미확인" : currency === "KRW" ? won(n) : `${n.toLocaleString("ko-KR")} ${esc(currency)} (최소 단위)`;
 const quoteDelivery = l => l.delivery_on ? esc(l.delivery_on) : l.lead_days != null ? `${l.lead_days}일` : "미확인";
 const offerCell = o => o.lines.map(l => `${esc(l.item_code || l.item_name)} ${l.offered} × ${quoteAmount(l.unit_minor, o.currency)}${l.unit_minor == null && l.quoted_total_minor != null ? ` (공급사 총액 ${quoteAmount(l.quoted_total_minor, o.currency)})` : ""} · ${quoteDelivery(l)}${l.is_substitute ? ` · 대체품 ${esc(l.offered_product)}` : ""}${l.awarded_milli ? ` · <b>낙찰 ${l.awarded_milli / 1000}</b>` : ""}`).join("<br>");
+const deletablePrLines = pr => pr.lines.filter(l => !l.deleted && !l.ordered_milli);
+const deletePrDialog = () => dialog("delete-pr", "구매요청 품목 삭제",
+  `<fieldset><legend>삭제할 품목</legend>${deletablePrLines(cache.pr).map(l =>
+    `<div><label><input type="checkbox" name="line" value="${l.line_no}"> ${l.line_no} · ${esc(l.item_name || l.item_code)}</label></div>`).join("")}</fieldset>
+  <label>삭제 사유 <textarea name="reason" required></textarea></label><p role="alert"></p>`,
+  '<button class="btn primary" type="submit">선택 품목 삭제</button>');
 async function prForm(v) {
-  const pr = await api("GET", `/purchase/purchase-requests/${v.pr}`), isBuyer = me.role === "buyer", open = pr.lines.some(l => l.remaining > 0);
+  const pr = cache.pr = await api("GET", `/purchase/purchase-requests/${v.pr}`), isBuyer = me.role === "buyer", open = pr.lines.some(l => l.remaining > 0);
   v.label = prText(pr.request_key);
   // 이 요청 품목이 든 견적요청서의 공급사 견적(취소 건 제외)을 이 요청 품목만 남겨 본다
   const [rfqs, p] = await Promise.all([Promise.all(pr.rfqs.map(r => api("GET", `/purchase/rfqs/${r.id}`))), pol()]);
@@ -492,14 +503,16 @@ async function prForm(v) {
   const docs = pr.documents, acts = [];
   if (myTurn(pr)) acts.push(btn(myTurn(pr), myTurn(pr) === "review" ? "1차 승인" : "2차 승인", 1));
   if (pr.status.code === "30" && isBuyer && open) acts.push(btn("new-rfq", "견적요청서 작성", !pr.rfqs.length));
+  if (me.role === "requester" && pr.requested_by === me.login && deletablePrLines(pr).length) acts.push(btn("delete-pr", "품목 삭제"));
   const step = prStep(pr);
   $("#main").innerHTML = ohead(`구매 요청 ${esc(prText(pr.request_key))}`, `${esc(pr.title)} ${prBadge(pr)}`, acts, [["요청자", esc(pname(pr.plant, pr.requested_by))], ["요청 부서", esc(deptName(pr.plant, pr.dept))],
-      ["필요 납기(최종)", esc(pr.need_by)], ["잔량 / 요청", `${sum(pr.lines, "remaining")} / ${sum(pr.lines, "requested")}`]], PR_FLOW, step)
+      ["필요 납기(최종)", esc(pr.need_by)], ["잔량 / 요청", `${sum(pr.lines, "remaining")} / ${sum(pr.lines, "requested")}`]], pr.deleted ? null : PR_FLOW, step)
     + `<div class="form"><div><div class="sheet"><p class="alert">${nextStep(pr, quotes)}</p>
     ${grp([["문서유형", `${esc(pr.doc_type.code)} (${esc(pr.doc_type.label)})`], ["요청 제목", esc(pr.title)], ["구매 목적", esc(pr.reason)],
       ["사업장", esc(plantName(pr.plant))], ["구매 담당 조직", `${esc(deptName(pr.plant, pr.purchasing_dept))} (${esc(pr.purchasing_dept)})`], ["요청일", esc(pr.requested_on)]])}
     ${tabs([
       ["구매 요청 품목", table([["품목 번호", l => l.line_no], ["자재코드", l => l.item_code ? esc(l.item_code) : '<span class="badge">미등록</span>', "nw"], ["품목명", l => esc(l.item_name)],
+        ["삭제 사유", l => l.deleted ? `삭제 · ${esc(l.deleted.reason)}` : ""],
         ["규격", l => esc(l.specification)], ["수량", l => l.requested, "num"], ["단위", l => esc(l.uom)], ["요구 납기", l => esc(l.need_by), "nw"], ["대상 설비", l => esc(l.equipment)],
         ["비고", l => esc(l.note)], ["발주", l => l.ordered, "num"], ["잔량", l => `<b>${l.remaining}</b>`, "num"]], pr.lines)],
       [`견적요청서 (${pr.rfqs.length})`, pr.rfqs.length ? listTable([["제목", r => `<b>${esc(r.title)}</b>`], ["유형", r => esc(p.types[r.rfq_type])],
@@ -516,7 +529,7 @@ async function prForm(v) {
     <h2>승인 이력</h2>${pr.approvals.length ? table([["구분", a => esc(a.step)], ["승인자", a => esc(pname(pr.plant, a.by))], ["부서", a => esc(person(pr.plant, a.by)?.dept || "")],
       ["결과", a => `<span class="badge s30">${esc(a.result)}</span>`], ["일시", a => esc(a.at.slice(0, 16))], ["의견", a => esc(a.comment)]], pr.approvals)
       : '<p class="muted">아직 승인 이력이 없습니다.</p>'}
-  </div></div>${chatter(null, pr.history, ongoing(PR_FLOW, step))}</div>`;
+  </div></div>${chatter(null, pr.history, !pr.deleted && ongoing(PR_FLOW, step))}</div>`;
 }
 async function newPR(v) {
   v.label = "신규";
@@ -887,7 +900,10 @@ async function awardFlow(order, offerId) {
   const r = await api("GET", `/purchase/rfqs/${(await api("GET", `/purchase/purchase-orders/${order}`)).rfq_id}`), self = r.suppliers.find(s => s.order_id === order), o = self.offer;
   if (offerId && (!o || o.offer_id !== offerId)) throw new Error("견적이 변경되었습니다. 새로고침 후 다시 비교하세요.");
   const mode = !offerId ? "price" : o.lifecycle_status === "Awarded" ? "po" : "award";
-  const lines = offerId ? o.lines.filter(l => (mode === "po" ? l.awarded_milli : l.offered_milli) > 0) : [], loose = lines.filter(l => !l.item_code);
+  const deleted = new Set(r.lines.filter(l => l.deleted).map(l => l.line_no));
+  const lines = offerId ? o.lines.filter(l => !deleted.has(l.order_line) && (mode === "po" ? l.awarded_milli : l.offered_milli) > 0) : [];
+  if (offerId && !lines.length) throw new Error("발주할 수 있는 견적 품목이 없습니다.");
+  const loose = lines.filter(l => !l.item_code);
   const alts = mode === "po" ? [] : r.suppliers.filter(s => s.order_id !== order && ["draft", "sent"].includes(s.state));
   const items = loose.length ? await api("GET", "/master/items") : [], uom = n => esc(r.lines.find(x => x.line_no === n)?.uom_code || "");
   cache.awarding = { order, offerId, mode, lines, loose, alts };
@@ -1010,6 +1026,7 @@ document.addEventListener("click", e => {
     "del-line": () => $("#pr-lines").rows.length > 1 && b.closest("tr").remove(),
     review: () => approveDialog("review", d.key),
     approve: () => approveDialog("approve", d.key),
+    "delete-pr": deletePrDialog,
     "mail-to": () => openMail(+d.order).catch(fail),
     "mail-all": () => mailAllDialog(),
     "new-rfq": () => go({ rfq: "new", from: d.key || v.pr }, true),
@@ -1032,6 +1049,12 @@ const checked = (f, sel) => [...f.querySelectorAll(sel)].filter(i => i.checked);
 document.addEventListener("submit", e => {
   e.preventDefault();
   const f = e.target, v = trail.at(-1), val = n => f.elements[n]?.value ?? "", kind = $("#dlg").dataset.kind;
+  if (f.id === "dlg-form" && kind === "delete-pr") {
+    const line_nos = checked(f, "input[name=line]").map(i => +i.value), reason = val("reason").trim();
+    if (!line_nos.length || !reason) return f.querySelector("[role=alert]").textContent = "품목을 선택하고 삭제 사유를 입력하세요.";
+    $("#dlg").close();
+    return act(() => api("POST", `/purchase/purchase-requests/${v.pr}/delete`, { line_nos, reason }), "선택한 품목을 삭제했습니다.");
+  }
   if (f.id === "fbar") { f.querySelectorAll("[data-f]").forEach(x => v[x.dataset.f] = x.value); return render(); }  // 필터 바 [실행]
   if (f.id === "pr-form") {
     const lines = [...f.querySelectorAll("#pr-lines tr")].map((tr, i) => { const g = n => tr.querySelector(`[name=${n}]`).value, code = g("item");

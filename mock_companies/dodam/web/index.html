@@ -293,7 +293,7 @@ async function scrReq(id) {
   const right = s.sel === "new" ? newRequestForm(await api("GET", `/master${S()}/items`)) : s.sel ? await reqDetail(s, apv)
     : hint(apv ? "상신된 품의를 고르면 승인하거나 반려할 수 있습니다." : "왼쪽 목록에서 품의를 고르거나 툴바의 [신규]로 등록합니다.");
   layout(cond, `<h2>${apv ? "승인 대기 품의" : "청구품의"} (${rows.length}건)</h2>` + grid([["품의번호", r => esc(r.request_no)], ["요청일", r => esc(r.requested_on)],
-    ["결재", r => `<span class="badge ${r.approval_state}">${STATE[r.approval_state] || r.approval_state}</span>${r.closed ? " 종결" : ""}`],
+    ["결재", r => `<span class="badge ${r.approval_state}">${STATE[r.approval_state] || r.approval_state}</span>${r.closed ? " 종결" : ""}${r.deleted ? " 삭제" : r.lines.some(l => l.deleted) ? " 일부 삭제" : ""}`],
     ["문서유형", r => esc(r.doc_type.code)], ["잔량/요청", r => `${r.lines.reduce((a, l) => a + l.remaining, 0)} / ${r.lines.reduce((a, l) => a + l.requested, 0)}`, "num"], ["요청 제목", r => esc(r.title)]],
     rows, r => r.request_no, true, s.sel, apv ? "승인할 품의가 없습니다." : "청구품의가 없습니다."), right);
 }
@@ -313,6 +313,7 @@ function newRequestForm(items) {
     <div class="wide">${btn("add-line", "품목 추가")} <button class="btn" type="submit">저장</button></div></form>`;
 }
 function reqNext(r) {
+  if (r.deleted) return "모든 품목이 삭제되었습니다.";
   if (r.closed) return `종결된 품의입니다(${esc(r.closed.reason)}). 더 발주할 수 없습니다.`;
   const left = r.lines.reduce((a, l) => a + l.remaining, 0);
   return { draft: "작성 중입니다. 상신하면 승인자에게 결재가 올라갑니다.", submitted: "결재 대기 중입니다. [청구품의승인]에서 승인자가 승인 또는 반려합니다.",
@@ -321,18 +322,20 @@ function reqNext(r) {
       : "모든 수량을 발주했습니다." }[r.approval_state];
 }
 async function reqDetail(s, apv) {
-  const r = await api("GET", `/purchase${S()}/approval-requests/${s.sel}`), fn = [], open = r.approval_state === "approved" && !r.closed && r.lines.some(l => l.remaining > 0);
-  if (!apv && ["draft", "rejected"].includes(r.approval_state) && !r.closed && has("PUR_REQ", "create")) fn.push(btn("submit", "상신"));
-  if (apv && r.approval_state === "submitted" && has("PUR_REQ", "approve")) fn.push(`<input id="apv-comment" aria-label="결재 의견" placeholder="결재 의견" size="18">`, btn("approve", "승인"), btn("reject", "반려"));
+  const r = cache.request = await api("GET", `/purchase${S()}/approval-requests/${s.sel}`), fn = [], open = r.approval_state === "approved" && !r.closed && r.lines.some(l => l.remaining > 0);
+  if (!apv && ["draft", "rejected"].includes(r.approval_state) && !r.closed && !r.deleted && has("PUR_REQ", "create")) fn.push(btn("submit", "상신"));
+  if (apv && r.approval_state === "submitted" && !r.deleted && has("PUR_REQ", "approve")) fn.push(`<input id="apv-comment" aria-label="결재 의견" placeholder="결재 의견" size="18">`, btn("approve", "승인"), btn("reject", "반려"));
   if (!apv && open && has("RFQ", "create")) fn.push(btn("to-rfq", "견적요청 작성"));
   if (!apv && open && has("PUR_ORD", "create")) fn.push(btn("to-order", "발주 작성"));
-  if (!apv && !r.closed && has("PUR_REQ", "close")) fn.push(btn("close-req", "종결처리"));
+  if (!apv && !r.closed && !r.deleted && has("PUR_REQ", "close")) fn.push(btn("close-req", "종결처리"));
+  if (!r.closed && r.requested_by === session.emp_no && has("PUR_REQ", "create") && deletableReqLines(r).length) fn.push(btn("delete-req", "품목 삭제"));
   $("#fn").innerHTML = fn.join("");
   return `<h2>청구품의 ${esc(r.request_no)}</h2>` + fields([["문서유형", `${esc(r.doc_type.code)} ${esc(r.doc_type.label)}`], ["요청 제목", esc(r.title)], ["구매 목적", esc(r.reason)],
     ["요청 부서", esc(r.dept)], ["요청자", esc(empName(r.requested_by))], ["구매 조직", esc(r.purchasing_org)], ["요청일", esc(r.requested_on)],
     ["희망일", esc(r.need_by)], ["결재상태", STATE[r.approval_state]], ["승인", r.approved_by ? `${esc(empName(r.approved_by))} ${esc(r.approved_at)}` : ""]])
     + (r.remark ? `<p class="pre muted">비고: ${esc(r.remark)}</p>` : "") + `<p class="next">${reqNext(r)}</p>` + dtabs([
       ["품목", grid([["라인", l => l.line_no, "num"], ["품목코드", l => l.item_code ? esc(l.item_code) : '<span class="badge">미등록</span>'], ["품명", l => esc(l.item_name)], ["규격", l => esc(l.spec)],
+        ["삭제 사유", l => l.deleted ? `삭제 · ${esc(l.deleted.reason)}` : ""],
         ["단위", l => esc(l.uom_code)], ["요청", l => l.requested, "num"], ["요구납기", l => esc(l.need_by)], ["대상설비", l => esc(l.equipment)], ["비고", l => esc(l.note)],
         ["발주", l => l.ordered, "num"], ["잔량", l => `<b>${l.remaining}</b>`, "num"]], r.lines, l => l.line_no)],
       [`결재이력 (${r.history.length})`, grid([["구분", h => `<span class="badge ${{ approve: "approved", reject: "rejected", submit: "submitted" }[h.action] || ""}">${esc(h.label)}</span>`],
@@ -609,6 +612,12 @@ function dialog(kind, title, body, foot) {
 const vendorDialog = () => dialog("vend", `거래처 추가 · ${esc(cache.rfq.rfq_no)}`, cache.vendors.filter(v => !cache.rfq.vendors.some(x => x.vendor_code === v.vendor_code))
   .map(v => `<label style="display:flex;gap:6px"><input type="checkbox" name="vendor" value="${esc(v.vendor_code)}"> ${esc(v.vendor_code)} ${esc(v.name)}</label>`).join("") || '<p class="muted">더할 거래처가 없습니다.</p>',
   `<button class="btn" type="submit">추가</button>`);
+const deletableReqLines = r => r.lines.filter(l => !l.deleted && !l.ordered_qty_milli);
+const deleteReqDialog = () => dialog("delete-req", "청구품의 품목 삭제",
+  `<fieldset><legend>삭제할 품목</legend>${deletableReqLines(cache.request).map(l =>
+    `<div><label style="display:inline-flex"><input type="checkbox" name="line" value="${l.line_no}"> ${l.line_no} · ${esc(l.item_name || l.item_code)}</label></div>`).join("")}</fieldset>
+  <label>삭제 사유 <textarea name="reason" required></textarea></label><p role="alert"></p>`,
+  '<button class="btn" type="submit">선택 품목 삭제</button>');
 const readFiles = input => Promise.all([...(input?.files || [])].map(file => new Promise((ok, no) => {
   const fr = new FileReader();
   fr.onload = () => ok({ filename: file.name, mime_type: file.type || "application/octet-stream", content_base64: fr.result.split(",")[1] });
@@ -738,6 +747,7 @@ document.addEventListener("click", e => {
     "rfq-sent": () => run(() => api("POST", `/purchase${S()}/rfqs/${s.sel}/vendors/${d.vendor}/sent`, {}), `${d.vendor} 발송 처리했습니다.`),
     "fix-edit": () => { const tr = b.closest("tr"); tr.querySelectorAll("[data-edit]").forEach(x => x.hidden = false); tr.querySelectorAll("input:disabled").forEach(x => x.disabled = false); b.hidden = true; },
     "close-req": () => closeDialog("req", s.sel),
+    "delete-req": deleteReqDialog,
     "close-ord": () => closeDialog("ord", s.sel),
     "to-order": () => { Object.assign(S_("ordReg"), { sel: "new", prefill: { request: s.sel } }); openScreen("ordReg").catch(fail); },
     "po-print": () => { printPO(cache.order); window.print(); },
@@ -769,6 +779,12 @@ $("#site").addEventListener("change", () => switchSite().catch(fail));
 document.addEventListener("submit", e => {
   e.preventDefault();
   const f = e.target, s = S_(cur);
+  if (f.id === "dlg-form" && f.dataset.kind === "delete-req") {
+    const line_nos = [...f.querySelectorAll("input[name=line]:checked")].map(i => +i.value), reason = f.reason.value.trim();
+    if (!line_nos.length || !reason) return f.querySelector("[role=alert]").textContent = "품목을 선택하고 삭제 사유를 입력하세요.";
+    $("#dlg").close();
+    return run(() => api("POST", `/purchase${S()}/approval-requests/${s.sel}/delete`, { line_nos, reason }), "선택한 품목을 삭제했습니다.");
+  }
   if (f.id === "req-form") {
     const lines = [...f.querySelectorAll("fieldset")].map((fs, i) => { const g = n => fs.querySelector(`[name=${n}]`).value, code = g("item");
       return { line_no: i + 1, qty: +g("qty"), need_by: g("line_need_by") || null, equipment: g("equipment"), note: g("note"),

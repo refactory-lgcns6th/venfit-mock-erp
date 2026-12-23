@@ -31,7 +31,7 @@ def ensure_rfq_policy():
 
 
 DOC_TYPES = {"ZMNT": "설비 유지보수 자재", "ZCON": "일반 소모품", "ZCAP": "설비·자산", "ZDEV": "신규 개발 부품"}
-ACTIONS = {"create": "작성", "submit": "상신", "approve": "승인", "reject": "반려", "close": "종결", "assign": "자재지정"}
+ACTIONS = {"create": "작성", "submit": "상신", "approve": "승인", "reject": "반려", "close": "종결", "assign": "자재지정", "delete": "삭제"}
 MAX_FILE = 4 * 1024 * 1024
 
 
@@ -130,6 +130,12 @@ def ordered_milli(c, site: str, no: str, line: int) -> int:
     return issued_milli(c, site, "l.source_request=? AND l.source_request_line=?", (no, line))
 
 
+def request_lines(c, site, no):
+    return rows(c.execute("SELECT line_no, item_code, requested_qty_milli, item_name, spec, uom_code, need_by, equipment, note, "
+                          "deleted_at, deleted_by, deletion_reason FROM approval_request_line "
+                          "WHERE company_code=? AND site_code=? AND request_no=? ORDER BY line_no", (COMPANY, site, no)))
+
+
 def line_items(data: dict) -> list[dict]:
     """필수 품목행. objs 는 거짓값({}·false·0)을 빈 배열로 읽으므로 비었으면 여기서 400."""
     lines = objs(data, "lines")
@@ -141,12 +147,15 @@ def line_items(data: dict) -> list[dict]:
 def request_view(c, r: dict, detail: bool, selections: bool = False) -> dict:
     """selections: 상세에 단가확정 건(확정 거래처·단가·사유)을 넣을지. 그 사업장의 PRC_FIX/read 가 있을 때만 True 로 부른다."""
     site, no = r["site_code"], r["request_no"]
-    lines = rows(c.execute("SELECT line_no, item_code, requested_qty_milli, item_name, spec, uom_code, need_by, equipment, note FROM approval_request_line "
-                           "WHERE company_code=? AND site_code=? AND request_no=? ORDER BY line_no", (COMPANY, site, no)))
+    lines = request_lines(c, site, no)
     for ln in lines:
         o = ordered_milli(c, site, no, ln["line_no"])
-        ln.update(ordered_qty_milli=o, remaining_qty_milli=ln["requested_qty_milli"] - o,
-                  requested=qty(ln["requested_qty_milli"]), ordered=qty(o), remaining=qty(ln["requested_qty_milli"] - o), need_by=ln["need_by"] or r["need_by"])
+        at, by, reason = ln.pop("deleted_at"), ln.pop("deleted_by"), ln.pop("deletion_reason")
+        left = 0 if at else ln["requested_qty_milli"] - o
+        # mock 가정: 삭제 정보는 종결과 같은 형식으로 보여 준다.
+        ln.update(deleted={"at": at, "by": by, "reason": reason} if at else None,
+                  ordered_qty_milli=o, remaining_qty_milli=left, requested=qty(ln["requested_qty_milli"]),
+                  ordered=qty(o), remaining=qty(left), need_by=ln["need_by"] or r["need_by"])
         if detail and ln["item_code"]:
             st, it = master(f"/internal/items/{ln['item_code']}")
             if st == 200:
@@ -156,6 +165,10 @@ def request_view(c, r: dict, detail: bool, selections: bool = False) -> dict:
            "closed": None if not r["closed_at"] else {"at": r["closed_at"], "by": r["closed_by"], "reason": r["closure_reason"]},
            "title": r["title"] or r["reason"], "doc_type": {"code": r["doc_type"], "label": DOC_TYPES[r["doc_type"]]}, "dept": r["dept"],
            "purchasing_org": r["purchasing_org"], "remark": r["remark"], "lines": lines}
+    if lines and all(ln["deleted"] for ln in lines):
+        out["deleted"] = max((ln["deleted"] for ln in lines), key=lambda d: d["at"])
+    else:
+        out["deleted"] = None
     if detail:
         out["orders"] = rows(c.execute(
             "SELECT DISTINCT h.order_no, h.vendor_code, h.order_state FROM purchase_order h JOIN purchase_order_line l "
@@ -253,6 +266,39 @@ def get_request(req):
         return request_view(c, load_request(c, site, req.params["no"]), detail=True, selections=show)
 
 
+@app.route("POST", "/sites/{site}/approval-requests/{no}/delete")
+def delete_request(req):
+    site, no = req.params["site"], req.params["no"]
+    emp = authorize(req, PUR_REQ, "create")
+    data = req.json
+    reason = data.get("reason")
+    if not isinstance(reason, str) or not reason.strip():
+        raise HttpError(400, "삭제 사유가 필요합니다.")
+    numbers = data.get("line_nos")
+    if "line_nos" in data and (not isinstance(numbers, list) or not numbers or any(type(n) is not int or n <= 0 for n in numbers)):
+        raise HttpError(400, "line_nos에 품목행 번호가 하나 이상 필요합니다.")
+    show = permitted(site, emp, PRC_FIX, "read")
+    with store.write() as c:
+        r = load_request(c, site, no)
+        if r["requested_by"] != emp:
+            raise HttpError(403, "작성자만 삭제할 수 있습니다.")
+        if r["closed_at"]:
+            raise HttpError(409, "종결된 청구품의입니다.")
+        lines = {ln["line_no"]: ln for ln in request_lines(c, site, no)}
+        selected = sorted(set(numbers)) if numbers else [n for n, ln in lines.items() if not ln["deleted_at"]]
+        if any(n not in lines for n in selected):
+            raise HttpError(400, "청구품의에 없는 품목행입니다.")
+        if not selected or any(lines[n]["deleted_at"] or ordered_milli(c, site, no, n) for n in selected):
+            raise HttpError(409, "삭제되었거나 발주된 품목행은 삭제할 수 없습니다.")
+        at, reason = datetime.now().isoformat(sep=" ", timespec="microseconds"), reason.strip()
+        c.executemany(
+            "UPDATE approval_request_line SET deleted_at=?, deleted_by=?, deletion_reason=? "
+            "WHERE company_code=? AND site_code=? AND request_no=? AND line_no=?",
+            [(at, emp, reason, COMPANY, site, no, n) for n in selected])
+        log_event(c, site, no, "delete", emp, f"품목행 {', '.join(map(str, selected))} 삭제: {reason}")
+        return request_view(c, r, detail=True, selections=show)
+
+
 def _move(req, action, frm, to, extra=""):
     site = req.params["site"]
     emp = authorize(req, PUR_REQ, "create" if action == "submit" else "approve")
@@ -261,6 +307,8 @@ def _move(req, action, frm, to, extra=""):
         r = load_request(c, site, req.params["no"])
         if r["closed_at"]:
             raise HttpError(409, "종결된 청구품의입니다.")
+        if all(ln["deleted_at"] for ln in request_lines(c, site, r["request_no"])):
+            raise HttpError(409, "모든 품목행이 삭제된 청구품의입니다.")
         if r["approval_state"] not in frm:
             raise HttpError(409, f"{r['approval_state']} 상태에서는 할 수 없습니다.")
         c.execute(f"UPDATE approval_request SET approval_state=?{extra} WHERE company_code=? AND site_code=? AND request_no=?",
@@ -295,6 +343,8 @@ def close_request(req):
         r = load_request(c, site, req.params["no"])
         if r["closed_at"]:
             raise HttpError(409, "이미 종결되었습니다.")
+        if all(ln["deleted_at"] for ln in request_lines(c, site, r["request_no"])):
+            raise HttpError(409, "모든 품목행이 삭제된 청구품의입니다.")
         c.execute("UPDATE approval_request SET closed_at=?, closed_by=?, closure_reason=? WHERE company_code=? AND site_code=? AND request_no=?",
                   (now(), emp, reason, COMPANY, site, r["request_no"]))
         log_event(c, site, r["request_no"], "close", emp, reason)
@@ -372,7 +422,10 @@ def load_rfq(c, site: str, no: str) -> dict:
 
 
 def rfq_lines(c, site: str, no: str) -> list[dict]:
-    return rows(c.execute("SELECT * FROM rfq_line WHERE company_code=? AND site_code=? AND rfq_no=? ORDER BY line_no", (COMPANY, site, no)))
+    return rows(c.execute(
+        "SELECT r.*, p.deleted_at FROM rfq_line r JOIN approval_request_line p "
+        "ON p.company_code=r.company_code AND p.site_code=r.site_code AND p.request_no=r.source_request AND p.line_no=r.source_line "
+        "WHERE r.company_code=? AND r.site_code=? AND r.rfq_no=? ORDER BY r.line_no", (COMPANY, site, no)))
 
 
 def response_view(c, rid: int) -> dict:
@@ -471,7 +524,7 @@ def record_rfq(c, site, emp, data):
         rl = one(c.execute("SELECT * FROM approval_request_line WHERE company_code=? AND site_code=? AND request_no=? AND line_no=?", (COMPANY, site, src, sline)))
         if not rl:
             raise HttpError(400, f"{src}/{sline} 라인이 없습니다.")
-        left = rl["requested_qty_milli"] - ordered_milli(c, site, src, sline)
+        left = 0 if rl["deleted_at"] else rl["requested_qty_milli"] - ordered_milli(c, site, src, sline)
         m = to_milli(ln, default=left)
         if not 0 < m <= left:
             raise HttpError(409, f"{src}/{sline} 잔량({qty(left)})까지만 견적요청할 수 있습니다.")
@@ -582,7 +635,8 @@ def record_response(c, site, no, vendor, emp, data, *, external=False):
                   "attrs": policy.check(r["rfq_type"], respond, "line", ln.get("attrs"), basis=rattrs.get(n, {}))}
     if not got:
         raise HttpError(400, "공급 가능한 품목이 하나 이상 있어야 합니다.")
-    if not r["partial_ok"] and any(n not in got or got[n]["offered_qty_milli"] < a["qty_milli"] for n, a in asked.items()):
+    if not r["partial_ok"] and any(n not in got or got[n]["offered_qty_milli"] < a["qty_milli"]
+                                   for n, a in asked.items() if not a["deleted_at"]):
         raise HttpError(409, "부분 견적을 받지 않는 견적요청입니다. 모든 품목을 요청 수량만큼 견적해야 합니다.")
     rev = c.execute("SELECT COALESCE(MAX(revision),0)+1 FROM rfq_response WHERE company_code=? AND site_code=? AND rfq_no=? AND vendor_code=?",
                     (COMPANY, site, r["rfq_no"], vendor)).fetchone()[0]
@@ -606,6 +660,13 @@ def external_response_view(c, response_id):
     return {**{field: quote[field] for field in ("revision", "currency", "source_ref", "quote_no", "valid_till")}, "lines": lines}
 
 
+def check_deleted_lines(source, lines):
+    for line in lines:
+        n = line["request_line"]
+        if source.get(n, {}).get("deleted_at"):
+            raise HttpError(422, "삭제된 청구품의 품목행입니다.", code="PR_ITEM_DELETED", request_line=n)
+
+
 @app.route("POST", "/sites/{site}/approval-requests/{no}/quotes")
 def register_external_quote(req):
     site, no = req.params["site"], req.params["no"]
@@ -616,13 +677,12 @@ def register_external_quote(req):
 
     def save(c, prior):
         request = load_request(c, site, no)
+        source = {ln["line_no"]: ln for ln in request_lines(c, site, no)}
+        check_deleted_lines(source, data["lines"])
         if request["approval_state"] != "approved":
             raise HttpError(422, "승인되지 않은 청구품의입니다.", code="REQUEST_NOT_APPROVED")
         if request["closed_at"]:
             raise HttpError(422, "종결된 청구품의입니다.", code="REQUEST_CLOSED")
-        source = {row["line_no"]: row for row in rows(c.execute(
-            "SELECT line_no,requested_qty_milli FROM approval_request_line WHERE company_code=? AND site_code=? AND request_no=?",
-            (COMPANY, site, no)))}
         for line in data["lines"]:
             n = line["request_line"]
             if n not in source:
@@ -705,15 +765,16 @@ def selection_input(data: dict, external: bool = True) -> dict:
 def save_selection(c, site: str, no: str, emp: str, data: dict, corrects: str | None) -> str:
     """업무 검증과 저장. 거절(422·409)은 접수 결과로 남고 문서 전체가 저장되지 않는다. 정정은 대상 행의 이전 확정을 끝내고 새 확정으로 바꾼다."""
     request = load_request(c, site, no)
+    source = {row["line_no"]: row for row in request_lines(c, site, no)}
+    check_deleted_lines(source, data["lines"])
     if request["approval_state"] != "approved":
         raise HttpError(422, "승인되지 않은 청구품의입니다.", code="REQUEST_NOT_APPROVED")
     if request["closed_at"]:
         raise HttpError(422, "종결된 청구품의입니다.", code="REQUEST_CLOSED")
-    request_lines = {x[0] for x in c.execute("SELECT line_no FROM approval_request_line WHERE company_code=? AND site_code=? AND request_no=?", (COMPANY, site, no))}
     number = next_no(c, "supplier_selection", "selection_no", "PF", site, date.today().isoformat())
     for ln in data["lines"]:
         n = ln["request_line"]
-        if n not in request_lines:
+        if n not in source:
             raise HttpError(422, "청구품의에 없는 품목행입니다.", code="REQUEST_LINE_NOT_FOUND", request_line=n)
         if "quote_external_ref" in ln:  # 외부 연동: 접수된 견적판
             which, args = ("h.response_id=(SELECT quote_id FROM integration_document WHERE company=h.company_code AND site=h.site_code "
@@ -1014,7 +1075,7 @@ def create_order(req):
                 raise HttpError(400, f"{src}/{src_line} 라인이 없습니다.")
             key = (src, int(src_line))
             planned[key] = planned.get(key, 0) + m
-            remaining = rl["requested_qty_milli"] - ordered_milli(c, site, src, int(src_line))
+            remaining = 0 if rl["deleted_at"] else rl["requested_qty_milli"] - ordered_milli(c, site, src, int(src_line))
             if planned[key] > remaining:
                 raise HttpError(409, f"{src}/{src_line} 잔량({qty(remaining)})보다 많이 발주할 수 없습니다.", remaining=qty(remaining), requested=qty(planned[key]))
             item = assign_item(c, site, rl, ln.get("item_code"), emp)

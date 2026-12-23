@@ -97,7 +97,9 @@ def pr_summary(pr):
 
 def pr_items(c, pr):
     for ln in purchase.pr_lines(c, pr["company_id"], pr["id"]):
+        # mock 가정: SAP 삭제 표시 IsDeleted는 삭제 시 "X", 그 외에는 빈 문자열이다.
         yield {"PurchaseRequisition": doc_no("PR", pr["id"]), "PurchaseRequisitionItem": number(ln["line_no"], 5),
+               "IsDeleted": "X" if ln["deleted_at"] else "",
                "Material": ln["product_code"], "Plant": pr["plant_code"],
                "PurchaseRequisitionItemText": ln["item_name"] or None,
                "RequestedQuantity": units(ln["requested_milli"]), "BaseUnit": ln["uom_code"],
@@ -399,6 +401,8 @@ def record_quote(c, user, data, match):
         raise HttpError(422, "발행한 RFQ를 찾을 수 없습니다.", code="RFQ_NOT_PUBLISHED")
     if data["Supplier"] != order["partner_id"] or not supplier_contact(user, data["Supplier"], order["contact_code"]):
         raise HttpError(422, "RFQ의 거래처를 사용할 수 없습니다.", code="SUPPLIER_UNAVAILABLE")
+    asked = {number(ln["line_no"], 5): ln for ln in rfq_items(c, order)}
+    check_deleted_items(data["Items"], asked, "RequestForQuotationItem")
     current = current_offer(c, order)
     editing = "SupplierQuotation" in data
     if order["state"] != "sent" or selection(c, order):
@@ -412,7 +416,6 @@ def record_quote(c, user, data, match):
         raise HttpError(409, "이미 RFQ에 견적이 있습니다.", code="QUOTE_EXISTS")
     if data["Currency"] != order["currency"] or data.get("BindingPeriodValidityEndDate", "9999-12-31") < data["QuotationSubmissionDate"]:
         raise HttpError(422, "견적 통화 또는 유효기간을 확인해 주세요.", code="QUOTE_INVALID")
-    asked = {number(ln["line_no"], 5): ln for ln in rfq_items(c, order)}
     scale = money_scale(data["Currency"])
     lines, snapshot_items = [], []
     seen = set()
@@ -474,12 +477,23 @@ def parsed_award(data):
     return parsed
 
 
+def check_deleted_items(items, asked, item_key):
+    for item in items:
+        origin = asked.get(item[item_key])
+        if (origin and origin["deleted_at"] and item["PurchaseRequisition"] == doc_no("PR", origin["request_id"])
+                and item["PurchaseRequisitionItem"] == number(origin["request_idx"], 5)):
+            n = origin["request_idx"]
+            raise HttpError(422, f"{n}번 구매요청 품목행은 삭제되었습니다.", code="PR_ITEM_DELETED", request_line=n)
+
+
 def record_award(c, user, data, match):
     oid = doc_id("QTN", data["SupplierQuotation"])
     order = next((row for row in scoped_orders(c, user) if row["id"] == oid), None)
     offer = current_offer(c, order) if order else None
     if not offer:
         raise HttpError(404, "견적을 찾을 수 없습니다.")
+    asked = {number(ln["line_no"], 5): ln for ln in rfq_items(c, order)}
+    check_deleted_items(data["Items"], asked, "SupplierQuotationItem")
     if order["state"] != "sent" or selection(c, order):
         raise HttpError(409, "견적이 마감되었습니다.", code="QUOTE_CLOSED")
     if match != etag(offer) or data["Revision"] != offer["revision"]:

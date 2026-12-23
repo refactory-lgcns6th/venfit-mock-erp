@@ -113,7 +113,8 @@ def files_of(c, company: str, owner: str, owner_id: int) -> list[dict]:
 
 def pr_lines(c, company: str, rid: int, exclude_order: int | None = None) -> list[dict]:
     lines = rows(c.execute(
-        "SELECT line_no, product_code, item_name, specification, uom_code, qty_milli AS requested_milli, need_by, equipment, note, external_system_id, item_external_ref "
+        "SELECT line_no, product_code, item_name, specification, uom_code, qty_milli AS requested_milli, need_by, equipment, note, "
+        "external_system_id, item_external_ref, deleted_at, deleted_by, deletion_reason "
         "FROM purchase_request_line WHERE company_id=? AND request_id=? ORDER BY line_no", (company, rid)))
     for ln in lines:
         sql = ("SELECT COALESCE(SUM(l.qty_milli),0) FROM purchase_order_line l JOIN purchase_order h "
@@ -123,7 +124,7 @@ def pr_lines(c, company: str, rid: int, exclude_order: int | None = None) -> lis
         if exclude_order is not None:
             sql += " AND l.order_id<>?"; args.append(exclude_order)
         ln["ordered_milli"] = c.execute(sql, args).fetchone()[0]
-        ln["remaining_milli"] = ln["requested_milli"] - ln["ordered_milli"]
+        ln["remaining_milli"] = 0 if ln["deleted_at"] else ln["requested_milli"] - ln["ordered_milli"]
     return lines
 
 
@@ -163,13 +164,15 @@ def pr_view(c, user: User, pr: dict, detail: bool) -> dict:
                "requested": qty(ln["requested_milli"]), "ordered": qty(ln["ordered_milli"]),
                "remaining": qty(ln["remaining_milli"]), "requested_milli": ln["requested_milli"],
                "ordered_milli": ln["ordered_milli"], "remaining_milli": ln["remaining_milli"],
-               "need_by": ln["need_by"] or pr["need_by"], "equipment": ln["equipment"], "note": ln["note"]}
+               "need_by": ln["need_by"] or pr["need_by"], "equipment": ln["equipment"], "note": ln["note"],
+               "deleted": {"at": ln["deleted_at"], "by": ln["deleted_by"], "reason": ln["deletion_reason"]} if ln["deleted_at"] else None}
         if ln["product_code"] is None:  # 미등록 자재: 요청서에 적힌 품목명·규격
             row.update(item_name=ln["item_name"], specification=ln["specification"], uom_label=ln["uom_code"])
         elif detail:
             it = item_info(pr["company_id"], ln["product_code"])
             row.update(item_name=it["name"], specification=it["specification"], uom_label=it["uom_label"])
         out["lines"].append(row)
+    out["deleted"] = all(ln["deleted"] for ln in out["lines"])
     if detail:
         out["documents"] = rows(c.execute(
             "SELECT DISTINCT h.id AS order_id, h.name, h.partner_id AS supplier, h.alternative_group, h.state FROM purchase_order h "
@@ -262,6 +265,35 @@ def get_pr(req):
         return pr_view(c, user, load_pr(c, user, req.params["key"]), detail=True)
 
 
+@app.route("POST", "/purchase-requests/{key}/delete")
+def delete_pr(req):
+    user = resolve_user(req)
+    require_role(user, "requester")
+    data = req.json
+    reason = data.get("reason")
+    if not isinstance(reason, str) or not reason.strip():
+        raise HttpError(400, "삭제 사유가 필요합니다.")
+    numbers = data.get("line_nos")
+    if "line_nos" in data and (not isinstance(numbers, list) or not numbers or any(type(n) is not int or n <= 0 for n in numbers)):
+        raise HttpError(400, "line_nos에 품목행 번호가 하나 이상 필요합니다.")
+    with store.write() as c:
+        pr = load_pr(c, user, req.params["key"])
+        lines = {ln["line_no"]: ln for ln in pr_lines(c, user.company, pr["id"])}
+        selected = sorted(set(numbers)) if numbers else [n for n, ln in lines.items() if not ln["deleted_at"]]
+        if any(n not in lines for n in selected):
+            raise HttpError(400, "구매요청에 없는 품목행입니다.")
+        if not selected or any(lines[n]["deleted_at"] or lines[n]["ordered_milli"] for n in selected):
+            raise HttpError(409, "삭제되었거나 발주된 품목행은 삭제할 수 없습니다.")
+        reason = reason.strip()
+        c.executemany(
+            "UPDATE purchase_request_line SET deleted_at=CURRENT_TIMESTAMP, deleted_by=?, deletion_reason=? "
+            "WHERE company_id=? AND request_id=? AND line_no=?",
+            [(user.login, reason, user.company, pr["id"], n) for n in selected])
+        audit(c, user, "purchase_request", pr_key(pr["id"]), pr["pa_001"], "delete",
+              f"품목행 {', '.join(map(str, selected))} 삭제: {reason}")
+        return pr_view(c, user, pr, detail=True)
+
+
 def _transition(req, before, after, dept_col, who):
     user = resolve_user(req)
     require_role(user, "approver")
@@ -269,6 +301,9 @@ def _transition(req, before, after, dept_col, who):
         pr = load_pr(c, user, req.params["key"])
         if user.dept != pr[dept_col]:
             raise HttpError(403, f"{STATUS[after]}은 {who}({pr[dept_col]}) 승인자만 할 수 있습니다. (내 부서: {user.dept})")
+        if not c.execute("SELECT 1 FROM purchase_request_line WHERE company_id=? AND request_id=? AND deleted_at IS NULL",
+                         (user.company, pr["id"])).fetchone():
+            raise HttpError(409, "모든 품목행이 삭제된 구매요청입니다.")
         if pr["pa_001"] != before:
             raise HttpError(409, f"{STATUS[before]} 상태에서만 {STATUS[after]}을 할 수 있습니다. (현재: {STATUS.get(pr['pa_001'])})")
         c.execute("UPDATE purchase_request SET pa_001=? WHERE id=?", (after, pr["id"]))
@@ -410,7 +445,10 @@ def add_suppliers(req):
 
 
 def rfq_lines(c, company: str, rfq_id: int) -> list[dict]:
-    return rows(c.execute("SELECT * FROM rfq_line WHERE company_id=? AND rfq_id=? ORDER BY line_no", (company, rfq_id)))
+    return rows(c.execute(
+        "SELECT r.*, p.deleted_at FROM rfq_line r JOIN purchase_request_line p "
+        "ON p.company_id=r.company_id AND p.request_id=r.request_id AND p.line_no=r.request_idx "
+        "WHERE r.company_id=? AND r.rfq_id=? ORDER BY r.line_no", (company, rfq_id)))
 
 
 def rfq_view(c, r: dict) -> dict:
@@ -423,6 +461,7 @@ def rfq_view(c, r: dict) -> dict:
     out["lines"] = [{**{k: ln[k] for k in ("line_no", "item_code", "item_name", "category", "specification", "maker", "model_no", "uom_code",
                                             "need_by", "ship_to", "quality", "note")},
                      "qty": qty(ln["qty_milli"]), "qty_milli": ln["qty_milli"], "substitute_ok": bool(ln["substitute_ok"]),
+                     "deleted": bool(ln["deleted_at"]),
                      "request_line": f"{pr_key(ln['request_id'])}/{ln['request_idx']}", "attrs": attrs.get(ln["line_no"], {})}
                     for ln in rfq_lines(c, r["company_id"], r["id"])]
     out["request_keys"] = sorted({ln["request_line"].split("/")[0] for ln in out["lines"]})
@@ -627,7 +666,8 @@ def record_offer(c, user: User, order_id, data: dict, *, external=False) -> int:
                   "is_substitute": int(bool(ln.get("is_substitute"))), "offered_product": ln.get("offered_product", ""), "maker": ln.get("maker", ""),
                   "model_no": ln.get("model_no", ""), "moq_milli": to_milli(ln, "moq", "moq_milli"), "note": ln.get("note", ""),
                   "attrs": policy.check(r["rfq_type"], policy.RESPOND, "line", ln.get("attrs"), basis=rattrs.get(n, {}))}
-    if not r["partial_ok"] and any(n not in got or got[n]["offered_milli"] < a["qty_milli"] for n, a in asked.items()):
+    if not r["partial_ok"] and any(n not in got or got[n]["offered_milli"] < a["qty_milli"]
+                                   for n, a in asked.items() if not a["deleted_at"]):
         raise HttpError(409, "부분 견적을 받지 않는 견적요청입니다. 모든 품목을 요청 수량만큼 견적해야 합니다.")
     rev = c.execute("SELECT COALESCE(MAX(revision),0)+1 FROM vendor_offer WHERE company_id=? AND order_id=?", (user.company, o["id"])).fetchone()[0]
     cur = c.execute("INSERT INTO vendor_offer(company_id,order_id,revision,external_number,valid_till,attachment_id,source_ref,currency,payment_terms,shipping_minor,tax_included,meets,exceptions) "
@@ -731,8 +771,11 @@ def award(req):
         limits = {r["line_no"]: r["awarded_milli"] for r in rows(c.execute(
             "SELECT * FROM quotation_selection_item WHERE order_id=?", (o["id"],)
         ))} if selection else {n: ln["offered_milli"] for n, ln in olines.items()}
+        deleted = {ln["line_no"] for ln in rfq_lines(c, user.company, o["rfq_id"]) if ln["deleted_at"]}
         wanted = {n: to_milli(ln, "qty", "qty_milli", limits.get(n, 0)) for n, ln in given.items()} if given \
-            else limits
+            else {n: m for n, m in limits.items() if n not in deleted}
+        if given.keys() & deleted:
+            raise HttpError(409, "삭제된 품목행은 발주할 수 없습니다.")
         if not any(v > 0 for v in wanted.values()):
             raise HttpError(400, "발주 수량이 모두 0입니다.")
         plines = {r["line_no"]: r for r in rows(c.execute("SELECT * FROM purchase_order_line WHERE company_id=? AND order_id=?", (user.company, o["id"])))}
@@ -788,7 +831,9 @@ def confirm(req):
     today = date.today()
     with store.read() as c:
         o = load_order(c, user, req.params["order_id"])
-        plines = rows(c.execute("SELECT * FROM purchase_order_line WHERE company_id=? AND order_id=? AND qty_milli>0", (user.company, o["id"])))
+        deleted = {ln["line_no"] for ln in rfq_lines(c, user.company, o["rfq_id"]) if ln["deleted_at"]}
+        plines = [ln for ln in rows(c.execute("SELECT * FROM purchase_order_line WHERE company_id=? AND order_id=? AND qty_milli>0",
+                                             (user.company, o["id"]))) if ln["line_no"] not in deleted]
     if not plines:
         raise HttpError(400, "발주할 수량이 있는 라인이 없습니다.")
     prices = {}
