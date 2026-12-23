@@ -59,7 +59,7 @@ class VdfMigrationTest(unittest.TestCase):
 
     def snapshot(self):
         with self.store.read() as c:
-            self.assertEqual(c.execute("PRAGMA user_version").fetchone()[0], 2)
+            self.assertEqual(c.execute("PRAGMA user_version").fetchone()[0], len(self.store.migrations))
             self.assertEqual(c.execute("PRAGMA integrity_check").fetchone()[0], "ok")
             self.assertEqual(c.execute("PRAGMA foreign_key_check").fetchall(), [])
             return list(c.iterdump())
