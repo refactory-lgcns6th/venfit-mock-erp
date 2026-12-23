@@ -483,7 +483,7 @@ def check_deleted_items(items, asked, item_key):
         if (origin and origin["deleted_at"] and item["PurchaseRequisition"] == doc_no("PR", origin["request_id"])
                 and item["PurchaseRequisitionItem"] == number(origin["request_idx"], 5)):
             n = origin["request_idx"]
-            raise HttpError(422, f"{n}번 구매요청 품목행은 삭제되었습니다.", code="PR_ITEM_DELETED", request_line=n)
+            raise HttpError(422, f"{n}번 구매요청 품목행은 삭제되었습니다.", code="PR_ITEM_DELETED")
 
 
 def record_award(c, user, data, match):

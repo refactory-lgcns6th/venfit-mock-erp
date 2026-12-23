@@ -328,7 +328,7 @@ async function reqDetail(s, apv) {
   if (!apv && open && has("RFQ", "create")) fn.push(btn("to-rfq", "견적요청 작성"));
   if (!apv && open && has("PUR_ORD", "create")) fn.push(btn("to-order", "발주 작성"));
   if (!apv && !r.closed && !r.deleted && has("PUR_REQ", "close")) fn.push(btn("close-req", "종결처리"));
-  if (!r.closed && r.requested_by === session.emp_no && has("PUR_REQ", "create") && deletableReqLines(r).length) fn.push(btn("delete-req", "품목 삭제"));
+  if (!apv && !r.closed && r.requested_by === session.emp_no && has("PUR_REQ", "create") && deletableReqLines(r).length) fn.push(btn("delete-req", "품목 삭제"));
   $("#fn").innerHTML = fn.join("");
   return `<h2>청구품의 ${esc(r.request_no)}</h2>` + fields([["문서유형", `${esc(r.doc_type.code)} ${esc(r.doc_type.label)}`], ["요청 제목", esc(r.title)], ["구매 목적", esc(r.reason)],
     ["요청 부서", esc(r.dept)], ["요청자", esc(empName(r.requested_by))], ["구매 조직", esc(r.purchasing_org)], ["요청일", esc(r.requested_on)],
@@ -562,7 +562,7 @@ const responseForm = (r, p) => `<form class="card save" id="resp-form"><label>�
   <label><span><input type="checkbox" name="tax_included"> 단가에 세금 포함</span></label><label><span><input type="checkbox" name="meets" checked> 요구조건 충족</span></label>
   <label>예외 및 변경사항 <small class="muted">미충족이면 필수</small><input name="exceptions"></label>${typeFields(p, r.rfq_type, "respond", "header", "", r.attrs)}
   <p class="wide muted">공급하지 않는 품목은 수량을 0으로 둡니다.${r.partial_ok ? "" : " 이 견적요청은 부분 견적을 받지 않습니다."}</p>
-  ${r.lines.map(l => `<fieldset class="wide" data-line="${l.line_no}"><legend>${l.line_no}. ${esc(l.item_name)} (요청 ${l.qty} ${esc(l.uom_code)}, 납기 ${esc(l.need_by)}${l.substitute_ok ? "" : ", 대체품 불가"})</legend>
+  ${r.lines.filter(l => !l.deleted).map(l => `<fieldset class="wide" data-line="${l.line_no}"><legend>${l.line_no}. ${esc(l.item_name)} (요청 ${l.qty} ${esc(l.uom_code)}, 납기 ${esc(l.need_by)}${l.substitute_ok ? "" : ", 대체품 불가"})</legend>
     <label>공급 가능 수량 <input name="qty_${l.line_no}" type="number" min="0" step="any" value="${l.qty}" required></label><label>${esc(r.unit_label)}(원) <input name="unit_${l.line_no}" type="number" min="0"></label>
     <label>공급 가능 납기 <input name="due_${l.line_no}" type="date"></label><label>MOQ <input name="moq_${l.line_no}" type="number" min="0" step="any"></label>
     ${l.substitute_ok ? `<label><span><input type="checkbox" name="sub_${l.line_no}"> 대체품 제안</span></label><label>제안 제품 <input name="prod_${l.line_no}"></label>` : ""}

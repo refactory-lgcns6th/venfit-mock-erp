@@ -654,11 +654,14 @@ def record_offer(c, user: User, order_id, data: dict, *, external=False) -> int:
         n = int(ln["order_line"])
         if n not in asked:
             raise HttpError(400, f"{n}번 품목은 이 견적요청에 없습니다.")
+        m = to_milli(ln, "offered_qty", "offered_milli", 0)
+        if not external and asked[n]["deleted_at"] and m:
+            raise HttpError(409, f"{n}번 견적요청 품목은 삭제되었습니다.")
         if ln.get("is_substitute") and not asked[n]["substitute_ok"]:
             raise HttpError(409, f"{n}번 품목은 대체품을 받지 않습니다.")
         unit = ln.get("unit_minor") if external else int(ln["unit_minor"])
         tax = None if external else int(ln.get("tax_bp", 1000))
-        got[n] = {"offered_milli": to_milli(ln, "offered_qty", "offered_milli", 0),
+        got[n] = {"offered_milli": m,
                   "unit_minor": policy.excl_tax(unit, tax) if not external and data.get("tax_included") else unit, "tax_bp": tax,
                   "delivery_on": ln["delivery_on"], "lead_days": ln.get("lead_days") if external else None,
                   "quoted_total_minor": ln.get("quoted_total_minor") if external else None,

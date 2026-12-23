@@ -458,7 +458,8 @@ def rfq_view(c, r: dict) -> dict:
                urgent=bool(r["urgent"]), partial_ok=bool(r["partial_ok"]), attrs=attrs.get(0, {}))
     out["lines"] = [{**{k: ln[k] for k in ("line_no", "source_request", "source_line", "item_code", "item_name", "category", "spec", "maker", "model_no",
                                             "uom_code", "need_by", "ship_to", "quality", "note")},
-                     "qty": qty(ln["qty_milli"]), "qty_milli": ln["qty_milli"], "substitute_ok": bool(ln["substitute_ok"]), "attrs": attrs.get(ln["line_no"], {})}
+                     "qty": qty(ln["qty_milli"]), "qty_milli": ln["qty_milli"], "substitute_ok": bool(ln["substitute_ok"]),
+                     "deleted": bool(ln["deleted_at"]), "attrs": attrs.get(ln["line_no"], {})}
                     for ln in rfq_lines(c, site, no)]
     out["request_nos"] = sorted({ln["source_request"] for ln in out["lines"]})
     out["vendors"] = []
@@ -624,6 +625,8 @@ def record_response(c, site, no, vendor, emp, data, *, external=False):
         if ln.get("is_substitute") and not asked[n]["substitute_ok"]:
             raise HttpError(409, f"{n}번 품목은 대체품을 받지 않습니다.")
         m = to_milli(ln, "offered_qty", "offered_qty_milli")
+        if not external and asked[n]["deleted_at"] and m:
+            raise HttpError(409, f"{n}번 견적요청 품목은 삭제되었습니다.")
         if m <= 0:
             continue
         unit = ln.get("unit_price_minor") if external else int(ln["unit_price_minor"])

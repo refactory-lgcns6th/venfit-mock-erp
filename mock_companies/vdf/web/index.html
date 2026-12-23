@@ -743,6 +743,7 @@ const offerForm = (o, r, p, cur) => `<form class="fgrid" id="offer-form" data-or
   <label class="chk"><input type="checkbox" name="meets" checked> 요구조건 충족</label><label>예외 및 변경사항 <small class="muted">미충족이면 필수</small> <input name="exceptions"></label>
   ${typeFields(p, r.rfq_type, "respond", "header", "", r.attrs)}
   ${o.lines.map(l => { const q = r.lines.find(x => x.line_no === l.line_no), n = l.line_no, x = cur?.lines.find(y => y.order_line === n);
+    if (q.deleted) return "";
     return `<fieldset class="wide"><legend>${n}. ${esc(q.item_name)} (요청 ${q.qty} ${esc(q.uom_code)}, 납기 ${esc(q.need_by)}${q.substitute_ok ? "" : ", 대체품 불가"})</legend>
     <label>공급 가능 수량 <input name="qty_${n}" type="number" min="0" step="any" value="${cur ? x?.offered ?? 0 : l.qty}" required></label><label>${esc(r.unit_label)}(원) <input name="unit_${n}" type="number" min="0" value="${x?.unit_minor ?? ""}"></label>
     <label>공급 가능 납기 <input name="due_${n}" type="date" value="${esc(x?.delivery_on || "")}"></label><label>MOQ <input name="moq_${n}" type="number" min="0" step="any"></label>

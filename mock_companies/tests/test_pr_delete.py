@@ -1,7 +1,6 @@
 """구매요청 품목 삭제, 접수 재전송, 잔량 및 스키마 갱신."""
 
 import sqlite3
-import subprocess
 import tempfile
 import unittest
 from contextlib import closing
@@ -164,6 +163,9 @@ class PurchaseDeleteTest(unittest.TestCase):
                     self.call(409, buyer, "POST", order + "/offers", body)
                 self.call(200, owner, "POST", path + "/delete", DELETE_10)
                 if action == "offers":
+                    deleted = {**body["lines"][0], "order_line": 10}
+                    err = self.call(409, buyer, "POST", order + "/offers", {**body, "lines": [deleted, *body["lines"]]})
+                    self.assertIn("10번", err["error"]["message"])
                     offer = self.call(201, buyer, "POST", order + "/offers", body)
                     po = self.call(200, buyer, "POST", order + "/award", {"offer_id": offer["offer_id"]})
                 else:
@@ -222,6 +224,11 @@ class PurchaseDeleteTest(unittest.TestCase):
                 "lines": [{"line_no": 20, "offered_qty": 10, "unit_price_minor": 100, "delivery_on": later()}]}
         self.call(409, buyer, "POST", response_path, body)
         self.call(200, owner, "POST", path + "/delete", DELETE_10)
+        updated = self.call(200, buyer, "GET", SITE + f"/rfqs/{rfq['rfq_no']}")
+        self.assertEqual([ln["deleted"] for ln in updated["lines"]], [True, False])
+        deleted = {**body["lines"][0], "line_no": 10}
+        err = self.call(409, buyer, "POST", response_path, {**body, "lines": [deleted, *body["lines"]]})
+        self.assertIn("10번", err["error"]["message"])
         quote = self.call(201, buyer, "POST", response_path, body)
         order = SITE + "/purchase-orders"
         line = {"source_request": no, "source_line": 20, "qty": 10, "price_basis": "quote",
@@ -236,6 +243,8 @@ class PurchaseDeleteTest(unittest.TestCase):
 class PurchaseDeleteMigrationTest(unittest.TestCase):
     def test_upgrade_preserves_rows_and_matches_fresh_schema(self):
         root = Path(__file__).resolve().parents[2]
+        deleted_columns = ("deleted_at TEXT, deleted_by TEXT, deletion_reason TEXT "
+                           "CHECK ((deleted_at IS NULL) = (deleted_by IS NULL) AND (deleted_at IS NULL) = (deletion_reason IS NULL)),")
         for erp, head, line, events in (("vdf", "purchase_request", "purchase_request_line", "audit_event"),
                                          ("dodam", "approval_request", "approval_request_line", "approval_request_event")):
             with self.subTest(erp=erp), tempfile.TemporaryDirectory() as temp:
@@ -243,10 +252,8 @@ class PurchaseDeleteMigrationTest(unittest.TestCase):
                 store = Store("TEST_DELETE_DB", root / part, str(Path(temp) / "old.db"), "TEST_DELETE_SEED")
                 fresh = Store("TEST_DELETE_DB", root / part, str(Path(temp) / "fresh.db"), "TEST_DELETE_SEED")
                 with closing(sqlite3.connect(store.path)) as c:
-                    for name in ("schema.sql", "bootstrap.sql", "seed.sql"):
-                        if name == "bootstrap.sql" and not (root / part / name).exists():
-                            continue
-                        c.executescript(subprocess.check_output(["git", "show", f"14e1ace:{(part / name).as_posix()}"], cwd=root).decode("utf-8"))
+                    schema = store.schema.replace(deleted_columns, "").replace(", 'delete'", "")
+                    c.executescript(schema + store.bootstrap + store.seed)
                     c.execute("PRAGMA user_version=2")
                     counts = [c.execute(f"SELECT count(*) FROM {table}").fetchone()[0] for table in (head, line, events)]
                     self.assertTrue(all(counts))
@@ -263,3 +270,8 @@ class PurchaseDeleteMigrationTest(unittest.TestCase):
                         self.assertEqual([c.execute(f"SELECT count(*) FROM {table}").fetchone()[0] for table in (head, line, events)], counts)
                     with store.write() as c, self.assertRaises(sqlite3.IntegrityError):
                         c.execute(f"UPDATE {line} SET deleted_at=CURRENT_TIMESTAMP")
+                if erp == "dodam":
+                    with store.write() as c:
+                        c.execute("UPDATE approval_request_event SET action='delete'")
+                        with self.assertRaises(sqlite3.IntegrityError):
+                            c.execute("UPDATE approval_request_event SET action='unknown'")
