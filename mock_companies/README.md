@@ -76,7 +76,7 @@ kind delete cluster --name mock-erp
 
 직원 계정의 초기 비밀번호는 모두 `Demo!2026`입니다.
 
-직원 로그인 ID는 두 ERP 모두 사번입니다. Ven:Fit은 회사 SSO 토큰의 사번으로 그 직원의 ERP 계정을 찾습니다. 본사 초기 관리자 `admin`과 연동 조회 `VENFIT_COMM`은 사람이 아닌 시스템 계정이라 사번이 없습니다.
+직원 로그인 ID는 두 ERP 모두 사번입니다. Ven:Fit은 ERP용 토큰의 `empNo`로 그 직원의 ERP 계정을 찾습니다. 본사 초기 관리자 `admin`과 연동 조회 `VENFIT_COMM`은 사람이 아닌 시스템 계정이라 사번이 없습니다.
 
 | ERP | 회사 | 사업장 | 역할별 사번 |
 | --- | --- | --- | --- |

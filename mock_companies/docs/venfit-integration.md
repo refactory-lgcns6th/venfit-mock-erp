@@ -48,7 +48,7 @@ curl -s -H "Authorization: Bearer $DODAM_TOKEN" 'http://127.0.0.1:8201/erp/purch
 3. `kid`로 서명 키를 찾는다. 모르는 `kid`가 오면 목록을 다시 받되, 마지막으로 받은 지 30초 안이면 다시 받지 않는다. 그래서 키 교체 직후 최대 30초는 401이 날 수 있다. 다시 받는 중의 연결·목록 오류는 502, 맞는 키가 없으면 401이다.
 4. 서명, `iss`, `aud`(`erp-vdf` / `erp-dodam`), `exp`(필수)를 확인한다. 시계 오차는 `leeway=30`초까지 허용한다. 실패는 401이다.
 5. `empNo`가 비어 있지 않은 문자열인지 확인한다. 아니면 401이다.
-6. GET은 `aud`만 보고, POST는 `scope` 클레임(공백으로 구분된 문자열)에 정확히 `erp.write`가 있는지 본다. `erp.read`는 없고, 부분 일치나 `roles`·`scp` 클레임은 쓰지 않는다. 없으면 403이다.
+6. GET은 `erp.write`가 필요 없고, POST는 `scope` 클레임(공백으로 구분된 문자열)에 정확히 `erp.write`가 있는지 본다. `erp.read`는 없고, 부분 일치나 `roles`·`scp` 클레임은 쓰지 않는다. 없으면 403이다.
 7. `empNo`의 현재 계정·잠금·업무 권한을 ERP DB에서 확인한다. 실패는 403이다.
 
 환경변수
@@ -61,7 +61,7 @@ curl -s -H "Authorization: Bearer $DODAM_TOKEN" 'http://127.0.0.1:8201/erp/purch
 
 ### 2.3 조회 전용 계정
 
-- VDF `VENFIT_COMM`(역할 `reader`)과 도담 `E0900`(모든 사업장·메뉴 `read`)은 `erp.write`가 있는 토큰으로 호출해도 쓰기(POST)를 403으로 막는다.
+- `erp.write`가 있는 토큰으로 호출해도 VDF `VENFIT_COMM`은 역할이 `reader`라 쓰기(POST)가 403으로 막히고, 도담 `E0900`은 모든 사업장·메뉴 권한이 `read`뿐이라 쓰기(POST)가 403으로 막힌다.
 - VDF `VENFIT_COMM`은 소속 사업장(`IC`)과 관계없이 회사 전체 사업장의 조회 허용 엔티티와 메일을 읽는다. 다른 회사 문서는 404다.
 - 두 계정 모두 직원 화면에는 로그인할 수 없다.
 - 근거 테스트: `tests/test_integration_auth.py`(`test_scope_and_account_problems_are_403`, `test_comm_reader_reads_every_plant_but_cannot_write`).
@@ -82,7 +82,8 @@ curl -s -H "Authorization: Bearer $DODAM_TOKEN" 'http://127.0.0.1:8201/erp/purch
 | 상황 | 응답 | 비고 |
 |---|---|---|
 | 토큰 없음, 형식·서명·`iss`·`aud`·`exp`·`alg` 오류, `kid` 없음·맞는 키 없음, `empNo` 없음 | 401 | VDF는 `WWW-Authenticate: Bearer` 포함 |
-| 계정 없음·잠김, 업무 권한 없음, POST인데 `erp.write` 없음, 조회 전용 계정으로 POST | 403 | VDF `FORBIDDEN`, 도담 `권한이 없습니다: <사업장> / <메뉴> / <행위>`(계정 없음·잠김은 `사용할 수 없는 사번입니다.`) |
+| POST인데 `erp.write` 없음 | 403 | VDF `FORBIDDEN`, 도담 `토큰에 erp.write scope가 없습니다.` |
+| 계정 없음·잠김, 업무 권한 없음, 조회 전용 계정으로 POST | 403 | VDF `FORBIDDEN`, 도담: 계정 없음·잠김은 `사용할 수 없는 사번입니다.`, 업무 권한 없음은 `권한이 없습니다: <사업장> / <메뉴> / <행위>` |
 | VDF CSRF 토큰 없음·불일치 | 403 | 헤더 `X-CSRF-Token: Required`, 본문 텍스트 `CSRF Token required` |
 | 다른 사업장·회사 문서 | 404 / 403 | VDF는 404(존재를 숨김, `VENFIT_COMM`은 다른 회사만 404). 도담은 그 사업장 권한이 없으면 403, 문서가 없으면 404 |
 | `ERP_TOKEN_ISSUER` 미설정, Keycloak 공개키 목록 조회 실패(5초 초과 포함), 기준정보 서비스 응답 오류 | 502 | 토큰 오류(401)로 보지 않음 |

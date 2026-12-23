@@ -108,7 +108,7 @@ Python 3.11 이상과 `mock_companies/requirements.txt` 설치가 필요합니�
 | VDF + 도담 실행 | `python -B mock_companies\run.py --reset --demo` | http://127.0.0.1:8100 · http://127.0.0.1:8200 |
 
 - 시연 계정으로 로그인합니다. 비밀번호는 모두 `Demo!2026`입니다([계정 표](mock_companies/README.md#계정)).
-- mock ERP는 `--demo`를 빼면 회사와 본사 관리자 계정(비밀번호 같음)만 있는 **빈 ERP**로 시작합니다. Docker(`docker compose up --build`)나 kind + Argo CD(`mock_companies\deploy\local-up.ps1`)로도 같은 주소에 뜹니다.
+- mock ERP는 `--demo`를 빼면 회사와 본사 관리자 계정(비밀번호 같음)만 있는 **빈 ERP**로 시작합니다. Docker(`mock_companies` 폴더에서 `docker compose up --build`)나 kind + Argo CD(`mock_companies\deploy\local-up.ps1`)로도 같은 주소에 뜹니다.
 - 연동 gateway 호출에는 `ERP_TOKEN_ISSUER` 설정이 필요합니다(비어 있으면 직원 화면은 되지만 연동 호출은 502). 공개키 주소가 다르면 `ERP_TOKEN_JWKS_URL`, VDF CSRF 서명 키는 `VDF_CSRF_KEY`를 줍니다.
 - 두 회사의 포트가 겹치지 않아 함께 띄울 수 있습니다.
 

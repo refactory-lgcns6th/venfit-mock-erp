@@ -60,7 +60,7 @@
     <text x="186" y="32" font-size="12" font-weight="700" fill="#1f5f6b">회사 ERP 하나 (회사마다 네임스페이스·네트워크·Kafka·DB 따로)</text>
     <rect x="186" y="44" width="150" height="62" rx="8" fill="#fff" stroke="#b42318"/>
     <text x="261" y="68" text-anchor="middle" font-size="13" font-weight="700">gateway</text>
-    <text x="261" y="87" text-anchor="middle" font-size="10" fill="#5d6677">직원별 인증, 허용 경로만</text>
+    <text x="261" y="87" text-anchor="middle" font-size="10" fill="#5d6677">ERP용 토큰, 허용 경로만</text>
     <rect x="186" y="188" width="150" height="62" rx="8" fill="#fff" stroke="#1f5f6b"/>
     <text x="261" y="212" text-anchor="middle" font-size="13" font-weight="700">web</text>
     <text x="261" y="231" text-anchor="middle" font-size="10" fill="#5d6677">직원 화면 + 모든 업무 경로</text>
@@ -124,7 +124,8 @@ python -B -m unittest discover -s tests -t . -v</pre>
 
   <h3>Docker</h3>
 <pre>cd mock_companies
-set MOCK_ERP_DEMO=1          <span class="c">:: 시연 데이터가 필요할 때만, 볼륨이 빈 상태에서</span>
+<span class="c">:: 시연 데이터가 필요할 때만, 볼륨이 빈 상태에서</span>
+set "MOCK_ERP_DEMO=1"
 docker compose up --build</pre>
   <p>서비스마다 이미지 하나(<code>mock-erp/{회사}-{서비스}:dev</code>, 10개)와 회사마다 Kafka가 뜹니다. 바깥에는 8100·8101·8200·8201만 열립니다.</p>
 
@@ -142,7 +143,7 @@ kind delete cluster --name mock-erp  <span class="c"># 지우기 (DB도 같이 �
 
 <section>
   <h2><span class="no">3</span>로그인과 계정</h2>
-  <p>직원 화면은 ERP 자체 ID·비밀번호로 로그인합니다. 로그인 ID는 두 ERP 모두 사번입니다. VDF는 사번, 도담은 회사코드 <code>D01</code>과 사번을 넣습니다. Ven:Fit도 회사 SSO 토큰의 사번으로 그 직원의 ERP 계정을 찾습니다. 30분 동안 요청이 없으면 세션이 끝나 다시 로그인합니다. <code>--demo</code> 계정과 빈 ERP의 본사 관리자(VDF <code>admin</code>, 도담 <code>E0001</code>) 비밀번호는 모두 <b><code>Demo!2026</code></b>입니다.</p>
+  <p>직원 화면은 ERP 자체 ID·비밀번호로 로그인합니다. 로그인 ID는 두 ERP 모두 사번입니다. VDF는 사번, 도담은 회사코드 <code>D01</code>과 사번을 넣습니다. Ven:Fit도 ERP용 토큰의 <code>empNo</code>로 그 직원의 ERP 계정을 찾습니다. 30분 동안 요청이 없으면 세션이 끝나 다시 로그인합니다. <code>--demo</code> 계정과 빈 ERP의 본사 관리자(VDF <code>admin</code>, 도담 <code>E0001</code>) 비밀번호는 모두 <b><code>Demo!2026</code></b>입니다.</p>
   <div class="two">
     <figure><div class="crop" style="aspect-ratio:1440/900"><img src="../../images/vdf/v01-logon.png" alt="VDF 로그온 화면"></div><figcaption><b>그림 3-1</b> VDF 로그온. 사용자 ID와 비밀번호.</figcaption></figure>
     <figure><div class="crop" style="aspect-ratio:1440/900"><img src="../../images/dodam/d01-login.png" alt="도담 로그인 화면"></div><figcaption><b>그림 3-2</b> 도담 로그인. 회사코드·사번·비밀번호.</figcaption></figure>
@@ -204,9 +205,9 @@ kind delete cluster --name mock-erp  <span class="c"># 지우기 (DB도 같이 �
     <tr><th>자격 제한</th><td>사용자 잠금 → 403. 토큰 만료·잘못된 <code>aud</code>·<code>empNo</code> 없음 → 401</td><td>사원 잠금 → 403. 토큰 만료·잘못된 <code>aud</code>·<code>empNo</code> 없음 → 401</td></tr>
     <tr><th>환경변수</th><td><code>ERP_TOKEN_ISSUER</code>, <code>ERP_TOKEN_JWKS_URL</code>(선택), <code>VDF_CSRF_KEY</code>(선택)</td><td><code>ERP_TOKEN_ISSUER</code>, <code>ERP_TOKEN_JWKS_URL</code>(선택)</td></tr>
   </table>
-<pre><span class="c"># 확인 예 (Keycloak에서 받은 ERP용 토큰을 $VDF_TOKEN, $DODAM_TOKEN에 설정)</span>
-curl -s -H "Authorization: Bearer $VDF_TOKEN" 'http://127.0.0.1:8101/sap/opu/odata/sap/API_PRODUCT_SRV/A_Product?$top=1'
-curl -s -H "Authorization: Bearer $DODAM_TOKEN" 'http://127.0.0.1:8201/erp/purchase/sites/IC/approval-requests/QP20261201001'</pre>
+<pre><span class="c">:: --reset --demo로 띄운 시연 데이터 기준 (cmd에서 %VDF_TOKEN%, %DODAM_TOKEN% 설정)</span>
+curl -s -H "Authorization: Bearer %VDF_TOKEN%" "http://127.0.0.1:8101/sap/opu/odata/sap/API_PRODUCT_SRV/A_Product?$top=1"
+curl -s -H "Authorization: Bearer %DODAM_TOKEN%" "http://127.0.0.1:8201/erp/purchase/sites/IC/approval-requests/QP20261201001"</pre>
   <ul>
     <li>로그인 토큰(<code>aud: venfit-backend</code>)이나 다른 ERP용 토큰은 401입니다.</li>
     <li>계정 없음·잠김, 권한 밖 호출, <code>erp.write</code> 없는 POST는 403입니다. Ven:Fit은 다른 계정으로 바꿔 다시 부르지 않습니다.</li>
@@ -223,9 +224,9 @@ curl -s -H "Authorization: Bearer $DODAM_TOKEN" 'http://127.0.0.1:8201/erp/purch
     <tr><td>로그인이 안 된다</td><td>시연 계정과 빈 ERP의 본사 관리자는 <code>Demo!2026</code>입니다. 업그레이드한 기존 DB의 계정에는 비밀번호가 없습니다. <code>mock_companies/README.md</code> "빈 ERP의 관리자 비밀번호"의 명령으로 정합니다.</td></tr>
     <tr><td>견적요청 메일 발송이 <code>failed</code></td><td>SMTP(1025)와 Mailpit(8025)이 떠 있지 않습니다.</td></tr>
     <tr><td>도담 메뉴가 안 보인다 / 버튼이 없다</td><td>그 사번이 그 사업장에서 권한이 없습니다. 사업장을 확인하거나 관리자가 권한설정에서 부여합니다.</td></tr>
-    <tr><td>연동 호출이 401</td><td>토큰이 없거나 만료·서명·<code>iss</code>·<code>aud</code>·<code>empNo</code> 오류입니다. 로그인 토큰이 아닌 해당 ERP용 토큰(<code>erp-vdf</code>·<code>erp-dodam</code>)인지 확인하고, 만료됐다면 다시 교환합니다. 키 교체 직후에는 최대 30초 동안 401이 날 수 있습니다.</td></tr>
+    <tr><td>연동 호출이 401</td><td>토큰이 없거나 만료·서명·<code>iss</code>·<code>aud</code>·<code>empNo</code> 오류입니다. 로그인 토큰이 아닌 해당 ERP용 토큰(<code>erp-vdf</code>·<code>erp-dodam</code>)인지 확인하고, 만료됐다면 로그인 토큰을 먼저 갱신한 뒤 다시 교환합니다. 키 교체 직후에는 최대 30초 동안 401이 날 수 있습니다.</td></tr>
     <tr><td>연동 호출이 403</td><td>ERP에 계정이 없거나 잠겼거나 업무 권한이 없습니다. POST라면 토큰 <code>scope</code>에 <code>erp.write</code>가 있는지 확인합니다. 조회 전용 계정(<code>VENFIT_COMM</code>, <code>E0900</code>)은 POST를 할 수 없습니다.</td></tr>
-    <tr><td>연동 호출이 502</td><td><code>ERP_TOKEN_ISSUER</code>가 비어 있거나 Keycloak 공개키 목록을 5초 안에 가져오지 못했습니다. 발급자·<code>ERP_TOKEN_JWKS_URL</code> 설정과 네트워크, 사설 인증서(<code>SSL_CERT_FILE</code>)를 확인합니다.</td></tr>
+    <tr><td>연동 호출이 502</td><td><code>ERP_TOKEN_ISSUER</code>가 비어 있거나 Keycloak 공개키 목록을 5초 안에 가져오지 못했거나 기준정보 서비스에 장애가 났습니다. 발급자·<code>ERP_TOKEN_JWKS_URL</code> 설정, 기준정보 서비스 상태, 네트워크와 사설 인증서(<code>SSL_CERT_FILE</code>)를 확인합니다.</td></tr>
     <tr><td>VDF POST가 403 <code>CSRF Token required</code></td><td>CSRF 토큰을 받지 않았거나 다른 서비스·토큰의 값입니다. 그 서비스 루트에서 다시 받습니다.</td></tr>
     <tr><td>kind에서 새 화면이 안 보인다</td><td>이미지는 로컬에서 빌드합니다. <code>.\deploy\local-up.ps1 -ImagesOnly</code>로 다시 넣습니다.</td></tr>
   </table>
