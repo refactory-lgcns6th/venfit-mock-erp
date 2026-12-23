@@ -9,7 +9,7 @@ CREATE TABLE oauth_grant (
   client_id TEXT NOT NULL, scope TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, revoked_at TEXT,
   FOREIGN KEY(company, plant, login) REFERENCES member(company_id, plant_code, login)
 ) STRICT;
-CREATE TABLE supplier (company_id TEXT NOT NULL REFERENCES company(id), code TEXT NOT NULL, name TEXT NOT NULL, active INTEGER NOT NULL CHECK(active IN (0,1)), PRIMARY KEY(company_id,code)) STRICT;
+CREATE TABLE supplier (company_id TEXT NOT NULL REFERENCES company(id), code TEXT NOT NULL, name TEXT NOT NULL, active INTEGER NOT NULL CHECK(active IN (0,1)), tax_number TEXT CHECK(length(tax_number)=10 AND tax_number NOT GLOB '*[^0-9]*'), PRIMARY KEY(company_id,code)) STRICT;
 CREATE TABLE contact (company_id TEXT NOT NULL, vendor TEXT NOT NULL, code TEXT NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL CHECK(instr(email,'@')>1), PRIMARY KEY(company_id,vendor,code), FOREIGN KEY(company_id,vendor) REFERENCES supplier(company_id,code)) STRICT;
 CREATE TABLE uom (code TEXT PRIMARY KEY, label_ko TEXT NOT NULL) STRICT;
 -- 포장(2026-12-08): 1 포장 단위(pack_uom_code)에 기본 단위가 몇 개 들었나(pack_qty_milli). Odoo 제품 포장(packaging, 수량)과 같은 자리. 둘 다 비면 낱개.

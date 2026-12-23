@@ -23,6 +23,7 @@ ARRANGEMENTS = {
     "API_BUSINESS_PARTNER": {
         "A_Supplier": ("master", "Supplier", "Supplier"),
         "A_SupplierPurchasingOrg": ("master", "Supplier PurchasingOrganization", ""),
+        "A_BusinessPartnerTaxNumber": ("master", "BusinessPartner BPTaxType BPTaxNumber", "BusinessPartner BPTaxType"),
     },
     "API_INFORECORD_PROCESS_SRV": {
         "A_PurchasingInfoRecord": ("master", "Supplier Material", ""),

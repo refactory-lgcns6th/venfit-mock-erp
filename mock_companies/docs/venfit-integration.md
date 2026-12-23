@@ -111,6 +111,7 @@ Ven:Fit ERP 어댑터가 두 mock 고객사 ERP에 붙을 때 지키는 계약�
 | | `A_PurchaseRequisitionItem` | GET | PurchaseRequisition, PurReqnExternalReference, PurReqnExternalSystemId | PurchaseRequisition, PurchaseRequisitionItem | 모두(요청자는 자기 것만) |
 | `API_BUSINESS_PARTNER` | `A_Supplier` | GET | Supplier | Supplier | 모두 |
 | | `A_SupplierPurchasingOrg` | GET | Supplier, PurchasingOrganization | — | 모두 |
+| | `A_BusinessPartnerTaxNumber` | GET | BusinessPartner, BPTaxType, BPTaxNumber | BusinessPartner, BPTaxType | 모두 |
 | `API_INFORECORD_PROCESS_SRV` | `A_PurchasingInfoRecord` | GET | Supplier, Material | — | 모두 |
 | | `A_PurgInfoRecdOrgPlantData` | GET | PurchasingInfoRecord, PurchasingOrganization, Plant | — | 모두 |
 | | `A_PurgInfoRecdPrcgCndnValidity` | GET | ConditionRecord | — | 모두 |
@@ -131,6 +132,7 @@ Ven:Fit ERP 어댑터가 두 mock 고객사 ERP에 붙을 때 지키는 계약�
 - "모두"는 잠기지 않은 사용자 전부다. reader는 통신 사용자다(2.2절).
 - 연결 확인은 `GET .../API_PRODUCT_SRV/A_Product?$top=1`로 한다. 현재 사용자 엔티티는 없다.
 - `A_PurchaseOrderHistory` 행마다 약속 납기 `AgreedDeliveryDate`와 입고 이력 `GoodsReceipts[]`(`PostingDate`, `Quantity`, `GoodsMovementType` 101·102, `IsReversal`)가 있다. 확정된 구매 오더만 나온다.
+- 사업자등록번호로 거래처를 찾으려면 `A_BusinessPartnerTaxNumber?$filter=BPTaxNumber eq '0000001001'`을 부른다. 하이픈 없는 10자리이고, `BusinessPartner`가 거래처 코드(`Supplier`)다. 번호가 없는 거래처는 행이 없다. 도담 `biz_no`는 하이픈이 있으므로 숫자만 남겨 비교한다.
 - `A_SupplierQuotationItem.AwardedQuantity`는 낙찰 수량이다. 낙찰 전에는 `"0"`이다.
 
 메일(scope `ZMOCK_MAIL_SRV`, 쓰기 buyer, GET buyer·reader)
@@ -441,6 +443,7 @@ VDF OData:
 | VDF 통신 사용자 | Basic, 조회만, 회사 전체 사업장 | 기술 사용자에 권하는 인증 방식, 조회 범위 |
 | VDF CSRF | Bearer에도 요구, 쿠키 없이 자격·서비스에 묶은 서명값, 실패 헤더 `Required` | Bearer일 때 생략 여부, 실패 헤더. SAP는 `sap-XSRF_*` 쿠키와 대조 |
 | VDF 번호 시작값 | 5절 표 | 시작값 |
+| VDF 사업자등록번호 | `A_BusinessPartnerTaxNumber`의 `BPTaxType`은 `KR2`, `BusinessPartner`는 거래처 코드와 같음 | 한국 사업자등록번호의 세금번호 유형 코드, 비즈니스 파트너 번호와 공급업체 번호의 관계 |
 | VDF 서명 키·인가 코드 | 키를 정하지 않으면 기동마다 새로 만듦, 코드는 프로세스 메모리 | — |
 | VDF `ZMOCK_PROCUREMENT_SRV` | 견적 기록·낙찰·접수 조회·견적 이력·발주 이력·담당자·단가 조건 | SAP 표준 OData에 없는 자리(10절) |
 | 도담 Zone·세션 | `D1`, 무활동 30분, 프로세스 메모리, 만료 시 401 | 만료 HTTP 상태·본문 |

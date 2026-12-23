@@ -24,6 +24,7 @@ class VdfMasterMigrationTest(unittest.TestCase):
                 self.assertEqual(c.execute("PRAGMA foreign_key_check").fetchall(), [])
                 self.assertEqual(tuple(c.execute("SELECT * FROM member").fetchone()),
                                  ("C01", "IC", "park", "PUR", "buyer", "박구매", None, 0))
+                self.assertEqual(tuple(c.execute("SELECT * FROM supplier").fetchone()), ("C01", "V01", "한결세라믹", 1, None))
         with store.write() as c:
             c.execute("INSERT INTO member(company_id,plant_code,login,dept_code,role) VALUES ('C01','IC','COMM','PUR','reader')")
             with self.assertRaises(sqlite3.IntegrityError):

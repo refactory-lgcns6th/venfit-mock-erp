@@ -73,7 +73,7 @@ class VdfMasterTest(unittest.TestCase):
             ("members", {"plant_code": "GS", "login": "ko", "dept_code": "MNT", "role": "approver", "name": "고보전", "password": "Demo!2026"}),
             ("units", {"code": "SET", "label_ko": "세트"}),
             ("items", {"code": "PUMP-50", "name": "원심 펌프", "specification": "50A", "uom_code": "SET"}),
-            ("suppliers", {"code": "V09", "name": "새한펌프", "active": True}),
+            ("suppliers", {"code": "V09", "name": "새한펌프", "active": True, "tax_number": "0000001909"}),
             ("contacts", {"vendor": "V09", "code": "S1", "name": "새한 영업", "email": "sales@saehan.example"}),
             ("prices", {"vendor": "V09", "item_code": "PUMP-50", "valid_from": "2026-01-01", "currency": "KRW",
                         "minimum_qty_milli": 1000, "unit_minor": 450000, "lead_days": 7}),

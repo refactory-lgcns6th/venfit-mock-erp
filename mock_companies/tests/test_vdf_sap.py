@@ -410,6 +410,12 @@ class SapPurchaseTest(unittest.TestCase):
         st, data = self.api("GET", filtered(products + "/A_ProductUnitsOfMeasure", Product="MAT-100102", AlternativeUnit="BOX"))
         self.assertEqual((st, data["d"]["results"][0]["QuantityNumerator"], data["d"]["results"][0]["QuantityDenominator"]),
                          (200, "10", "1"))
+        partner = ODATA + "/API_BUSINESS_PARTNER"
+        st, data = self.api("GET", filtered(partner + "/A_BusinessPartnerTaxNumber", BPTaxNumber="0000001001"))
+        self.assertEqual((st, data["d"]["results"]), (200, [{"BusinessPartner": "V01", "BPTaxType": "KR2", "BPTaxNumber": "0000001001"}]))
+        st, data = self.api("GET", partner + "/A_BusinessPartnerTaxNumber(BusinessPartner='V01',BPTaxType='KR2')")
+        self.assertEqual((st, data["d"]["BPTaxNumber"]), (200, "0000001001"))
+        self.assertEqual(self.api("GET", filtered(partner + "/A_BusinessPartnerTaxNumber", BPTaxNumber="0000009999"))[1]["d"]["results"], [])
         self.assertEqual(self.api("GET", MOCK + "/A_SupplierContact")[0], 400)
         self.assertEqual(self.api("GET", filtered(MOCK + "/A_SupplierContact", Supplier="V01"))[1]["d"]["results"][0]["EmailAddress"],
                          "sales@hangyeol.example")

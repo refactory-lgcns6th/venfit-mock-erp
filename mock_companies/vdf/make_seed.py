@@ -202,8 +202,9 @@ def master_sql():
            insert("member", ["company_id", "plant_code", "login", "dept_code", "role", "name", "password_hash"],
                   [(*m, demo_hash(m[2])) for m in members]),
            insert("uom", ["code", "label_ko"], UOMS),
-           insert("supplier", ["company_id", "code", "name", "active"], [("C01", c, n, 0 if c in INACTIVE else 1) for c, n in SUPPLIERS]
-                  + [("C02", "V01", "소재상사", 1)]),
+           # 가상 사업자등록번호: 실제 번호와 겹치지 않게 000-00 으로 시작한다. 도담 거래처 번호와도 다르다
+           insert("supplier", ["company_id", "code", "name", "active", "tax_number"], [("C01", c, n, 0 if c in INACTIVE else 1, f"{1000 + int(c[1:]):010d}") for c, n in SUPPLIERS]
+                  + [("C02", "V01", "소재상사", 1, "0000002001")]),
            "INSERT INTO supplier_purchasing_org VALUES ('C01','V20','PUR',1),('C01','V20','P100',1);",
            insert("contact", ["company_id", "vendor", "code", "name", "email"],
                   [("C01", c, "S1", f"{n} 영업", EMAIL.get(c, f"sales@{c.lower()}.example")) for c, n in SUPPLIERS]

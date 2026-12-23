@@ -59,7 +59,7 @@ ADMIN = {
     "members": ("member", ("plant_code", "login"), ("dept_code", "role", "name", "locked"), True),
     "units": ("uom", ("code",), ("label_ko",), False),
     "items": ("item", ("code",), ("name", "specification", "uom_code", "pack_uom_code", "pack_qty_milli", "purchase_uom_code"), True),
-    "suppliers": ("supplier", ("code",), ("name", "active"), True),
+    "suppliers": ("supplier", ("code",), ("name", "active", "tax_number"), True),
     "contacts": ("contact", ("vendor", "code"), ("name", "email"), True),
     "supplier-purchasing-orgs": ("supplier_purchasing_org", ("vendor", "purchasing_org"), ("blocked",), True),
     "prices": ("supplier_price", ("vendor", "item_code", "valid_from", "currency", "minimum_qty_milli"), ("valid_to", "unit_minor", "lead_days"), True),
@@ -327,6 +327,10 @@ def projection(c, company, plant, entity):
         for supplier in rows(c.execute("SELECT * FROM supplier WHERE company_id=? ORDER BY code", (company,))):
             yield {"Supplier": supplier["code"], "SupplierName": supplier["name"],
                    "PurchasingIsBlocked": not supplier["active"]}
+        return
+    if entity == "A_BusinessPartnerTaxNumber":  # mock 가정: 비즈니스 파트너 번호는 거래처 코드와 같고, 한국 사업자등록번호 유형은 KR2
+        for supplier in rows(c.execute("SELECT code, tax_number FROM supplier WHERE company_id=? AND tax_number IS NOT NULL ORDER BY code", (company,))):
+            yield {"BusinessPartner": supplier["code"], "BPTaxType": "KR2", "BPTaxNumber": supplier["tax_number"]}
         return
     if entity == "A_SupplierContact":
         for contact in rows(c.execute("SELECT * FROM contact WHERE company_id=? ORDER BY vendor, code", (company,))):
