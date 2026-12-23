@@ -578,11 +578,11 @@ ATTACHMENTS = """INSERT INTO attachment(company_id,plant_code,owner,owner_id,lin
 
 
 def receipt_seed():
-    """시연 입고 이력: 납기가 12-18 까지인 발주 품목은 납기일에 입고. 최초 라인은 부분 입고와 역분개를 함께 보여 준다."""
+    """시연 입고 이력: 납기가 11-30 까지인 발주 품목은 납기일에 입고하고, 그 뒤는 미입고로 남긴다. 최초 라인은 부분 입고와 역분개를 함께 보여 준다."""
     placed = {order[0] for order in B.po if order[10] == "purchase"}
     lines = [line for line in B.pol if line[1] in placed and line[7] > 0 and line[10]]
     receipts = []
-    for i, line in enumerate(x for x in lines if x[10] <= "2026-12-18"):
+    for i, line in enumerate(x for x in lines if x[10] <= "2026-11-30"):
         company, order_id, line_no = line[:3]
         qty, due = line[7], date.fromisoformat(line[10])
         moves = [(qty, due, "101", 0)]
