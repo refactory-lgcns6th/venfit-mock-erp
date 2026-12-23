@@ -2,28 +2,34 @@
 
 > 처음이라면 [팀원용 실행·사용 설명서 (PDF)](../docs/manuals/mock-erp-manual.pdf)부터 보세요. Ven:Fit 연동 계약(인증, 허용 경로, 문서번호, 멱등, 오류)은 [docs/venfit-integration.md](docs/venfit-integration.md) 한 곳에만 있습니다.
 
-벤핏이 연결될 **고객사 구매 ERP 두 곳**입니다. 빈 상태에서 관리자가 기준정보를 등록하고 직원이 구매 업무를 하는 ERP 자체입니다. 두 회사는 서로 모르는 별개 회사이고, API 주소·인증 방식·문서 번호 체계·DB가 모두 다릅니다. 벤핏 서비스 자체는 이 폴더에 없습니다.
+벤핏이 연결될 **고객사 구매 ERP 두 곳**입니다. 빈 상태에서 관리자가 기준정보를 등록하고 직원이 구매 업무를 하는 ERP 자체입니다. 두 회사는 서로 모르는 별개 회사이고, API 주소·권한 모델·문서 번호 체계·DB가 모두 다릅니다. 벤핏 서비스 자체는 이 폴더에 없습니다.
 
 | 회사 (가상) | ERP 모델 | Ven:Fit 연동 gateway | 직원 화면 | 내부 서비스 |
 | --- | --- | --- | --- | --- |
-| **VDF디스플레이** `vdf/` | SAP S/4HANA형 (Fiori 화면, OData, OAuth) | `http://127.0.0.1:8101` | [`http://127.0.0.1:8100`](http://127.0.0.1:8100) | 기준정보 8111 · 구매 8112 · 메일 8113 |
-| **도담푸드** `dodam/` | 이카운트형 (OAPI 세션, 사번×메뉴×행위 권한) | `http://127.0.0.1:8201` | [`http://127.0.0.1:8200`](http://127.0.0.1:8200) | 기준정보 8211 · 구매 8212 · 입고 8213 |
+| **VDF디스플레이** `vdf/` | SAP S/4HANA형 (Fiori 화면, OData, Keycloak 토큰 + CSRF) | `http://127.0.0.1:8101` | [`http://127.0.0.1:8100`](http://127.0.0.1:8100) | 기준정보 8111 · 구매 8112 · 메일 8113 |
+| **도담푸드** `dodam/` | 이카운트형 (Keycloak 토큰, 사번×메뉴×행위 권한) | `http://127.0.0.1:8201` | [`http://127.0.0.1:8200`](http://127.0.0.1:8200) | 기준정보 8211 · 구매 8212 · 입고 8213 |
 
 회사·거래처·사업자번호·이메일은 모두 가상 데이터입니다.
 
 ## 실행 (Windows cmd 기준)
 
-Python 3.11 이상만 있으면 됩니다. 외부 패키지가 없어서 `pip install`이 필요 없습니다. 저장소 루트에서 실행합니다.
+Python 3.11 이상이 필요합니다. 토큰 검증에 `PyJWT`·`cryptography`를 쓰므로 처음 한 번 의존성을 설치하고 저장소 루트에서 실행합니다.
 
 ```bat
+pip install -r mock_companies\requirements.txt
 python -B mock_companies\run.py --reset
 python -B mock_companies\run.py --reset --demo
 ```
 
-- 첫 줄은 빈 ERP(회사 + 본사 관리자 계정), 둘째 줄은 시연 데이터를 넣어 시작합니다.
+- 첫 줄은 의존성 설치, 둘째 줄은 빈 ERP(회사 + 본사 관리자 계정), 셋째 줄은 시연 데이터를 넣어 시작합니다.
 - `--reset`은 DB를 지우고 다시 만듭니다. `--demo`는 DB를 새로 만들 때만 시연 데이터를 넣습니다. 이어서 실행할 때는 `--reset`을 뺍니다. 기존 DB는 기동할 때 새 스키마로 갱신됩니다.
 - 한 회사만 띄우려면 `run.py vdf` 또는 `run.py dodam`, 서비스 하나만 띄우려면 `run.py vdf.purchase`를 씁니다(환경변수 `MOCK_ERP_SERVICE`로도 지정).
 - DB는 `mock_companies\data\`에 서비스마다 하나씩 생깁니다.
+- 연동 gateway 환경변수:
+  - `ERP_TOKEN_ISSUER`: Keycloak 토큰 발급자(`iss`) 주소. 비어 있으면 직원 화면은 되지만 연동 호출은 502입니다.
+  - `ERP_TOKEN_JWKS_URL`: 공개키 목록 주소(선택). 비어 있으면 `ERP_TOKEN_ISSUER` 뒤에 `/protocol/openid-connect/certs`를 붙입니다. 컨테이너 안팎의 주소가 다를 때 따로 줍니다.
+  - `VDF_CSRF_KEY`: VDF CSRF 서명 키(선택). 비어 있으면 기동마다 새로 만듭니다.
+  - 사설 인증서 검증이 필요하면 표준 `SSL_CERT_FILE`을 씁니다.
 - VDF 견적요청 메일 발송은 SMTP `127.0.0.1:1025`와 Mailpit API `http://127.0.0.1:8025`를 씁니다(`VDF_SMTP_HOST`·`VDF_SMTP_PORT`·`VDF_MAILPIT_URL`). 메일 서버를 띄우지 않으면 발송 결과가 `failed`입니다.
 
 테스트는 서비스를 빈 포트에 띄워 시나리오를 돌립니다. 벤핏이 하는 단계는 연동 gateway로, ERP 직원이 하는 단계는 직원 화면 진입점으로 부릅니다.
@@ -57,7 +63,7 @@ kind delete cluster --name mock-erp
 
 | 파일 | 내용 |
 | --- | --- |
-| `deploy/k8s/{회사}/` | 네임스페이스 `mock-vdf`/`mock-dodam`. Kafka StatefulSet, 서비스마다 Deployment(replicas 1, SQLite라 `Recreate`) + PVC + Service, 키·토큰 Secret(시연용 값) |
+| `deploy/k8s/{회사}/` | 네임스페이스 `mock-vdf`/`mock-dodam`. Kafka StatefulSet, 서비스마다 Deployment(replicas 1, SQLite라 `Recreate`) + PVC + Service, 환경변수 ConfigMap |
 | `deploy/k8s/{회사}/networkpolicy.yaml` | 네임스페이스 안끼리만 호출합니다. 바깥에서는 gateway와 web만 들어옵니다 |
 | `deploy/argocd/{회사}.yaml` | Argo CD Application |
 | `deploy/kind/cluster.yaml` | NodePort 30100/30101/30200/30201을 127.0.0.1의 8100/8101/8200/8201로 엽니다 |
@@ -79,16 +85,16 @@ kind delete cluster --name mock-erp
 | VDF | C01 | PT | 요청자 `M30101`, `M30201` · 구매 `P30101` · 승인 `M30102`, `M30202`, `P30102` · 관리자 `A30001` |
 | VDF | C01 | AS | 요청자 `M12345`, `M12377` · 구매 `P10031` · 승인 `M10021`, `P10007` · 관리자 `A40001` |
 | VDF | C02 | IC | 요청자 `M50101` · 구매 `P50101` · 승인 `M50102` · 관리자 `A50001` |
-| VDF | C01 | IC | 연동 조회 `VENFIT_COMM` (Basic 비밀번호 `Comm!2026`, 회사 전체 사업장 조회만, 직원 화면 로그인 불가) |
+| VDF | C01 | IC | 연동 조회 `VENFIT_COMM` (조회 전용 토큰 `empNo`, 회사 전체 사업장 조회만, 직원 화면 로그인 불가) |
 | 도담 | D01 | HQ | 관리자 `E0001` |
 | 도담 | D01 | IC | 요청자 `E1001` · 구매 `E2001` · 승인 `E2002` · 자재 `E3001` · 품질 `E3002` · 관리자 `E0002` |
 | 도담 | D01 | AS | 요청자 `E9002` · 구매 `E9001` · 승인 `E9003` · 자재 `E9004` · 관리자 `E0003` |
-| 도담 | D01 | HQ, IC, AS | 연동 조회 `E0900` (시연 API 인증키 `E0900-DEMO-KEY`, 직원 비밀번호 없음) |
+| 도담 | D01 | HQ, IC, AS | 연동 조회 `E0900` (조회 전용 토큰 `empNo`, 모든 사업장·메뉴 `read`만, 직원 비밀번호 없음) |
 
 - VDF 권한은 역할(requester·buyer·approver·admin·reader) 하나로 정합니다. 요청자는 자기 구매요청만 봅니다. 1차 승인은 요청 부서 승인자, 2차 승인은 사업장 구매팀(`purchasing_dept`, 기본 `PUR`) 승인자만 합니다.
 - 도담 권한은 사번 × 사업장 × 메뉴 × 행위로 줍니다. 관리자는 [권한설정] 화면에서 바꿉니다.
-- 관리자가 비밀번호를 초기화하거나 계정을 잠그면 그 사용자의 직원 세션과 도담 OAPI 세션은 다음 요청에서 끊깁니다. 도담 사원의 비밀번호 초기화·잠금은 본사(`HQ`) 관리자만 합니다. 사원 행에 사업장이 없기 때문입니다.
-- 연동 인증(VDF OAuth 동의, 도담 API 인증키)은 [연동 계약 2절](docs/venfit-integration.md#2-인증)에 있습니다.
+- 관리자가 비밀번호를 초기화하거나 계정을 잠그면 그 사용자의 직원 세션은 다음 요청에서 끊깁니다. 계정을 잠그면 연동 gateway 호출도 403으로 막힙니다. 도담 사원의 비밀번호 초기화·잠금은 본사(`HQ`) 관리자만 합니다. 사원 행에 사업장이 없기 때문입니다.
+- 연동 인증(Keycloak ERP용 토큰, VDF CSRF)은 [연동 계약 2절](docs/venfit-integration.md#2-인증)에 있습니다.
 
 ### 빈 ERP의 관리자 비밀번호
 
@@ -117,7 +123,7 @@ python -B -c "import sqlite3; from getpass import getpass; from kit.auth import 
 | 배치 | 셸 바, Launchpad 타일 홈, 목록(필터 바·표 툴바), 객체 페이지(머리·진행 단계·탭·변경 기록, 폭 1534px 이상이면 기록이 오른쪽) | 왼쪽 트리 메뉴, 열린 화면 탭 + 툴바, 조회조건, 왼쪽 목록 + 오른쪽 상세 |
 | 구매 메뉴 | 구매 요청 관리(F2229), 견적 요청 관리(F2049), 공급사 견적 관리(F1991), 구매 오더 관리(F0842A), 메일함, 연동 메시지 | 청구품의등록, 청구품의승인, 견적요청등록, 견적접수비교(단가확정 포함), 발주등록(확정 건 불러오기), 입고처리 |
 | 기준정보 | 사업장, 부서, 사용자(역할), 단위, 품목, 거래처, 거래처 담당자, 단가, 재고 참고 | 사업장등록, 구매단계설정, 사원등록, 권한설정, 품목등록, 거래처등록, 단가등록, 견적요청정책 |
-| 사용자 메뉴 | [OAuth 동의 관리](동의·만료 시각 확인, 철회), 로그아웃 | [API 인증키 발급·재발급], 로그아웃 |
+| 사용자 메뉴 | 로그아웃 | 내 정보, 로그아웃 |
 
 - 업무 흐름(VDF): 구매요청 등록 → 1차 승인 → 2차 승인 → 견적요청 메일 승인·발송(RFQ 발행) → 공급사 견적 기록 → 낙찰 → 구매 오더 작성. 견적 없이 단가표로 구매 오더를 확정할 수도 있습니다.
 - 업무 흐름(도담): 청구품의등록·상신 → 청구품의승인 → 견적요청등록 → 견적접수비교에서 응답 등록·단가확정 → 발주등록에서 확정 건 불러오기 → 발주서 출력·종결 → 입고처리(입고의뢰·입고 → 검사 → 재고 반영).
@@ -148,24 +154,26 @@ python -B -c "import sqlite3; from getpass import getpass; from kit.auth import 
 ```
 mock_companies/
 ├─ run.py              실행기 (전체 / 회사별 / 서비스 하나)
-├─ kit/                두 회사가 함께 쓰는 도구 (표준 라이브러리)
+├─ kit/                두 회사가 함께 쓰는 도구
 │  ├─ web.py           HTTP·SQLite, gateway 틀
 │  ├─ auth.py          직원 세션, 비밀번호 해시
+│  ├─ oidc.py          Keycloak ERP용 토큰 검증 (PyJWT·cryptography)
 │  ├─ events.py        아웃박스·Kafka 이벤트
 │  └─ quote_receipts.py  외부 견적·선정 접수와 접수 조회
 ├─ vdf/                VDF디스플레이
-│  ├─ gateway/         연동 gateway. 직원 OAuth, 통신 사용자 Basic, CSRF, OData·메일 허용 경로
+│  ├─ gateway/         연동 gateway. Keycloak 토큰 검증, CSRF, OData·메일 허용 경로
 │  ├─ web/             직원 화면과 세션
-│  ├─ master/          조직·사용자·거래처·품목·단가·OAuth 동의 + 기준정보 관리
+│  ├─ master/          조직·사용자·거래처·품목·단가 + 기준정보 관리
 │  ├─ purchase/        구매요청 → RFQ → 공급사 견적 → 낙찰 / 구매 오더, OData 응답(sap.py)
 │  └─ mail/            견적요청 메일 초안·승인·발송, 받은 메일
 ├─ dodam/              도담푸드
-│  ├─ gateway/         연동 gateway. Zone·OAPILogin 세션, 허용 경로
+│  ├─ gateway/         연동 gateway. Keycloak 토큰 검증, 허용 경로
 │  ├─ web/             직원 화면과 세션
-│  ├─ master/          사업장·사원·권한·API 인증키·품목·거래처·단가 + 기준정보 관리
+│  ├─ master/          사업장·사원·권한·품목·거래처·단가 + 기준정보 관리
 │  ├─ purchase/        청구품의 → 견적요청·응답 → 단가확정 → 발주, 견적요청정책
 │  └─ receiving/       입고의뢰 → 입고 → 검사 → 재고 반영
 ├─ tests/              gateway·직원 화면 경유 E2E 테스트
+├─ requirements.txt    PyJWT[crypto], kafka-python
 ├─ Dockerfile          서비스 하나의 코드만 담는 이미지 (ARG COMPANY, SERVICE)
 └─ docker-compose.yml  회사별 네트워크 분리
 ```

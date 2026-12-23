@@ -2,7 +2,7 @@
 
 Ven:Fit ERP 어댑터가 두 mock 고객사 ERP에 붙을 때 지키는 계약이다. 연동 계약은 이 문서에만 적는다. 실행·계정·직원 화면은 [mock_companies/README.md](../README.md)에 있다.
 
-- 기준: `feature/erp-realism`(f1fc71f) 코드와 `mock_companies/tests/`.
+- 기준: `feature/keycloak-erp-token`(49fe31c) 코드와 `mock_companies/tests/`.
 - 예시 값(`M20101`, `E2001`, `0010001042`, `QP20261201001`)은 시연 데이터다. `python -B run.py --reset --demo`로 넣는다. 시연 데이터 없이 띄우면 회사와 관리자 계정만 있다.
 
 ## 1. 접속
@@ -11,8 +11,8 @@ Ven:Fit ERP 어댑터가 두 mock 고객사 ERP에 붙을 때 지키는 계약�
 |---|---|---|
 | 연동 gateway | `http://127.0.0.1:8101` | `http://127.0.0.1:8201` |
 | 업무 경로 | `/sap/opu/odata/sap/<서비스>/<엔티티>`, 메일 `/api/mail/...` | `/erp/<master·purchase·receiving>/sites/<사업장>/...` |
-| 직원 인증 | OAuth 2.0 인가 코드 → `Authorization: Bearer` | Zone → OAPILogin → `?SESSION_ID=` |
-| 연동 조회 계정 | 통신 사용자 `VENFIT_COMM`, HTTP Basic, 조회만 | 사원 `E0900`, API 인증키, 조회만 |
+| 인증 | `Authorization: Bearer <ERP용 토큰>` (`aud`: `erp-vdf`), POST는 `X-CSRF-Token` 추가 | `Authorization: Bearer <ERP용 토큰>` (`aud`: `erp-dodam`) |
+| 연동 조회 계정 | 통신 사용자 `VENFIT_COMM`, 조회만(회사 전체 사업장) | 사원 `E0900`, 조회만(모든 사업장·메뉴 `read`) |
 | 권한 단위 | 역할(requester·buyer·approver·admin·reader) × 회사·사업장 | 사번 × 사업장 × 메뉴 × 행위 |
 | 본문 | JSON. 조회는 OData V2 `{"d": ...}` | JSON |
 
@@ -22,72 +22,73 @@ Ven:Fit ERP 어댑터가 두 mock 고객사 ERP에 붙을 때 지키는 계약�
 
 ## 2. 인증
 
-직원 로그인 ID는 두 ERP 모두 사번이다. 회사 SSO 토큰의 사번이 곧 ERP 사용자 ID(VDF)·`USER_ID`(도담)이므로 Ven:Fit에 별도 대응 표가 없다. 사람이 아닌 계정(VDF `admin`·`VENFIT_COMM`, 도담 연동 조회 `E0900`)은 SSO 사용자와 대응하지 않는다.
+두 ERP 모두 Keycloak이 발급한 ERP용 access token을 `Authorization: Bearer <ERP용 토큰>` 헤더로 받는다. 직원 로그인 ID는 두 ERP 모두 사번이다. 토큰의 `empNo` 클레임이 곧 ERP 사용자 ID(VDF)·사번(도담)이므로 Ven:Fit에 별도 대응 표가 없다. 요청 헤더 `X-Erp-User`, `X-Emp-No`로 신원을 바꿀 수 없다.
 
-### 2.1 VDF 직원 OAuth
+### 2.1 토큰 발급과 교환
 
-| 단계 | 요청 | 응답 |
-|---|---|---|
-| 동의 화면 | `GET /sap/bc/sec/oauth2/authorize?response_type=code&client_id=VENFIT&redirect_uri=<등록값>&scope=<서비스 ID, 공백 구분>&state=<값>` | 200 HTML. 직원이 ERP 사용자·비밀번호를 넣고 허용 |
-| 허용 | 동의 화면 폼 POST(같은 경로) | 302 `Location: <redirect_uri>?code=<코드>&state=<값>` |
-| 거부 | 같은 폼, `decision=deny` | 302 `<redirect_uri>?error=access_denied&state=<값>` |
-| 토큰 발급 | `POST /sap/bc/sec/oauth2/token`, Basic `VENFIT:<secret>`, 폼 `grant_type=authorization_code`, `code`, `redirect_uri` | 200 `{access_token, token_type: "Bearer", expires_in: 3600, scope, refresh_token}` |
-| 갱신 | 같은 경로, 폼 `grant_type=refresh_token`, `refresh_token`, 선택 `scope`(좁히기만) | 200, 새 access·refresh 토큰 |
+- **직원 호출:** Ven:Fit 백엔드가 사용자의 로그인 access token을 Keycloak 표준 토큰 교환으로 ERP용 토큰으로 바꾼다. 로그인 토큰(`aud` `venfit-backend`)이나 다른 ERP용 토큰을 보내면 401이다.
+  - 교환 요청: `grant_type=urn:ietf:params:oauth:grant-type:token-exchange`, `subject_token`(로그인 access token), `subject_token_type=urn:ietf:params:oauth:token-type:access_token`, `audience`(`erp-vdf` 또는 `erp-dodam`), `scope`(`erp-vdf-aud` 또는 `erp-dodam-aud`, 쓰기면 `erp.write` 추가). 백엔드 클라이언트 인증이 필요하고, Keycloak에서 클라이언트마다 토큰 교환 스위치를 켜야 한다.
+  - `aud` scope(`erp-vdf-aud`, `erp-dodam-aud`)를 요청하지 않으면 Keycloak이 400 `invalid_request`("Requested audience not available")를 돌려준다.
+  - 쓰기 역할이 없는 사용자가 `erp.write`를 요청하면 오류 없이 그 scope만 빠진 토큰이 200으로 온다. 백엔드는 응답의 `scope`를 확인한 뒤 등록을 부른다.
+  - 교환한 토큰의 유효 시간은 로그인 토큰의 남은 시간을 넘지 못한다. 로그인 토큰이 곧 끝나면 먼저 갱신한 뒤 교환한다.
+- **무인 조회 호출:** ERP별 조회 전용 클라이언트(client credentials)로 토큰을 받는다. Keycloak 고정값 클레임 매퍼로 `empNo`에 `VENFIT_COMM`(VDF)·`E0900`(도담)을 넣는다. 이 클라이언트에는 `erp.write`를 붙이지 않는다(`erp.write`를 요청하면 Keycloak이 400 `invalid_scope`를 돌려준다).
+- 팀 Keycloak의 `iss` 주소·realm 이름, 인증서 배포, 설정 시점은 아직 정해지지 않았다.
 
-- 인가 코드는 60초, 한 번만 쓴다. access 토큰은 최대 3600초다. 동의는 최초 동의부터 30일 뒤 만료되고, 갱신해도 늘지 않는다. 남은 기간이 1시간보다 짧으면 `expires_in`도 짧다.
-- 등록값: `VDF_OAUTH_CLIENT_ID`(기본 `VENFIT`), `VDF_OAUTH_CLIENT_SECRET`(기본 `venfit-demo-secret`), `VDF_OAUTH_REDIRECT_URI`(기본 `http://127.0.0.1:3000/erp/vdf/callback`), `VDF_OAUTH_SIGNING_KEY`.
-- `redirect_uri`가 등록값과 다르면 authorize는 리다이렉트 없이 400이다. `state`는 받은 값을 그대로 돌려준다. 검증은 Ven:Fit 몫이다.
-- scope는 3절의 서비스 ID와 `ZMOCK_MAIL_SRV`다. 토큰 scope에 없는 서비스를 부르면 403이다.
-- 토큰 오류는 `{"error": "<코드>"}`다. `invalid_request`·`unsupported_response_type`·`invalid_grant`(코드 만료·재사용, redirect 불일치, 철회된 동의)·`invalid_scope`·`unsupported_grant_type`(예: `client_credentials`)은 400, `invalid_client`는 401 + `WWW-Authenticate: Basic realm="VDF OAuth"`다.
-- 동의 화면 로그인 실패는 401, 통신 사용자는 403이다.
-- 직원은 직원 화면 사용자 메뉴 [OAuth 동의 관리]에서 동의를 철회한다. 철회 뒤 access 토큰은 401, refresh는 `invalid_grant`다.
-- 관리자가 직원 계정을 잠그거나 비밀번호를 초기화하면 그 직원의 동의가 모두 철회된다. access 토큰은 401, refresh는 `invalid_grant`이고, 직원이 다시 동의해야 한다.
-- 근거 테스트: `test_integration_auth` `test_oauth_code_redirect_scope_and_csrf`, `test_oauth_refresh_and_revocation`.
+```bash
+curl -s -H "Authorization: Bearer $VDF_TOKEN" 'http://127.0.0.1:8101/sap/opu/odata/sap/API_PRODUCT_SRV/A_Product?$top=1'
+curl -s -H "Authorization: Bearer $DODAM_TOKEN" 'http://127.0.0.1:8201/erp/purchase/sites/IC/approval-requests/QP20261201001'
+```
 
-### 2.2 VDF 통신 사용자
+### 2.2 토큰 검증과 설정
 
-- `Authorization: Basic` `VENFIT_COMM:Comm!2026`(시연 비밀번호).
-- GET만 된다. POST는 403이다.
-- 3절 표에서 역할에 reader가 있는 엔티티와 메일 조회를 읽는다.
-- 소속 사업장(`IC`)과 관계없이 회사 전체 사업장을 읽는다. 다른 회사 문서는 404다.
-- 직원 화면에는 로그인할 수 없다.
-- 근거 테스트: `test_integration_auth` `test_comm_reader_reads_every_plant_but_cannot_write`.
+두 gateway는 `kit/oidc.py`의 같은 검증 순서를 따른다.
 
-### 2.3 VDF CSRF
+1. 토큰 헤더의 `alg`가 `RS256`이고 `kid`가 있는지 확인한다. 아니면 공개키를 찾지 않고 바로 401이다.
+2. 공개키 목록(JWKS)을 받는다(`timeout=5`초, 캐시 300초). 연결·시간 초과·HTTP 오류·깨진 JSON·빈 키 목록·발급자 미설정은 모두 502다.
+3. `kid`로 서명 키를 찾는다. 모르는 `kid`가 오면 목록을 다시 받되, 마지막으로 받은 지 30초 안이면 다시 받지 않는다. 그래서 키 교체 직후 최대 30초는 401이 날 수 있다. 다시 받는 중의 연결·목록 오류는 502, 맞는 키가 없으면 401이다.
+4. 서명, `iss`, `aud`(`erp-vdf` / `erp-dodam`), `exp`(필수)를 확인한다. 시계 오차는 `leeway=30`초까지 허용한다. 실패는 401이다.
+5. `empNo`가 비어 있지 않은 문자열인지 확인한다. 아니면 401이다.
+6. GET은 `aud`만 보고, POST는 `scope` 클레임(공백으로 구분된 문자열)에 정확히 `erp.write`가 있는지 본다. `erp.read`는 없고, 부분 일치나 `roles`·`scp` 클레임은 쓰지 않는다. 없으면 403이다.
+7. `empNo`의 현재 계정·잠금·업무 권한을 ERP DB에서 확인한다. 실패는 403이다.
 
-1. 서비스 루트에 `GET` + `X-CSRF-Token: Fetch`를 보낸다. OData는 `/sap/opu/odata/sap/<서비스>`, 메일은 `/api/mail`이다.
+환경변수
+
+- `ERP_TOKEN_ISSUER`: 토큰 발급자(`iss`) 주소. 비어 있으면 직원 화면은 되지만 연동 호출은 502다.
+- `ERP_TOKEN_JWKS_URL`: 공개키 목록 주소(선택). 비어 있으면 `ERP_TOKEN_ISSUER` 뒤에 `/protocol/openid-connect/certs`를 붙인다. 컨테이너 안팎의 주소 차이를 처리할 때 따로 준다.
+- `SSL_CERT_FILE`: 사설 인증서 검증이 필요할 때 표준 환경변수를 쓴다.
+- `aud`는 회사별 상수(`erp-vdf`, `erp-dodam`)이며 환경변수로 바꾸지 않는다.
+- 근거 테스트: `tests/test_oidc.py`(`test_claims_and_signature`, `test_write_scope_is_an_exact_word`, `test_jwks_failure_is_502`, `test_key_rotation_and_forged_kid_cooldown`), `tests/test_integration_auth.py`(`test_token_problems_are_401`, `test_scope_and_account_problems_are_403`, `test_locked_account_is_403_until_unlocked`, `test_missing_public_keys_are_502`, `test_identity_comes_only_from_the_token`).
+
+### 2.3 조회 전용 계정
+
+- VDF `VENFIT_COMM`(역할 `reader`)과 도담 `E0900`(모든 사업장·메뉴 `read`)은 `erp.write`가 있는 토큰으로 호출해도 쓰기(POST)를 403으로 막는다.
+- VDF `VENFIT_COMM`은 소속 사업장(`IC`)과 관계없이 회사 전체 사업장의 조회 허용 엔티티와 메일을 읽는다. 다른 회사 문서는 404다.
+- 두 계정 모두 직원 화면에는 로그인할 수 없다.
+- 근거 테스트: `tests/test_integration_auth.py`(`test_scope_and_account_problems_are_403`, `test_comm_reader_reads_every_plant_but_cannot_write`).
+
+### 2.4 VDF CSRF
+
+1. 서비스 루트에 `GET` + `Authorization: Bearer $VDF_TOKEN` + `X-CSRF-Token: Fetch`를 보낸다. OData는 `/sap/opu/odata/sap/<서비스>`, 메일은 `/api/mail`이다.
 2. 응답 헤더 `X-CSRF-Token` 값을 그 서비스의 POST에 넣는다.
-3. 값이 없거나 틀리면 403, 헤더 `X-CSRF-Token: Required`, 본문 텍스트 `CSRF Token required`다.
+3. 값이 없거나 틀리면 403, 헤더 `X-CSRF-Token: Required`, 본문 텍스트 `CSRF Token required`다. `erp.write`가 없어 나는 403에는 `X-CSRF-Token` 헤더가 없다.
 
-- 토큰은 access 토큰과 서비스에 묶인다. 쿠키는 없다. access 토큰을 갱신하면 CSRF 토큰도 다시 받는다.
+- 토큰은 access token과 서비스에 묶인다. 쿠키는 없다. access token이 바뀌면 CSRF 토큰도 다시 받는다.
+- 서명 키 환경변수는 `VDF_CSRF_KEY`다. 비어 있으면 기동마다 새로 만든다.
 - 루트 GET 본문은 `{"d": {"EntitySets": [...]}}`다.
+- 근거 테스트: `tests/test_integration_auth.py`(`test_challenge_and_csrf_bound_to_token_and_service`).
 
-### 2.4 도담 OAPI 세션
+### 2.5 인증·권한 오류 (401 · 403 · 502)
 
-| 단계 | 요청 | 응답 |
+| 상황 | 응답 | 비고 |
 |---|---|---|
-| Zone | `POST /OAPI/V2/Zone` `{"COM_CODE": "D01"}` | 200 `{"Status": "200", "Data": {"ZONE": "D1", "DOMAIN": "http://127.0.0.1:8201", "COM_CODE": "D01"}}`. 없는 회사는 `Data.EMPTY_ZONE: true` |
-| 로그인 | `POST /OAPI/V2/OAPILogin` `{"COM_CODE", "USER_ID", "API_CERT_KEY", "LAN_TYPE", "ZONE"}` | 200 `{"Status": "200", "Data": {"Datas": {"SESSION_ID": "<값>"}}}` |
-| 업무 호출 | `<4절 경로>?SESSION_ID=<값>` | 4절 |
+| 토큰 없음, 형식·서명·`iss`·`aud`·`exp`·`alg` 오류, `kid` 없음·맞는 키 없음, `empNo` 없음 | 401 | VDF는 `WWW-Authenticate: Bearer` 포함 |
+| 계정 없음·잠김, 업무 권한 없음, POST인데 `erp.write` 없음, 조회 전용 계정으로 POST | 403 | VDF `FORBIDDEN`, 도담 `권한이 없습니다: <사업장> / <메뉴> / <행위>`(계정 없음·잠김은 `사용할 수 없는 사번입니다.`) |
+| VDF CSRF 토큰 없음·불일치 | 403 | 헤더 `X-CSRF-Token: Required`, 본문 텍스트 `CSRF Token required` |
+| 다른 사업장·회사 문서 | 404 / 403 | VDF는 404(존재를 숨김, `VENFIT_COMM`은 다른 회사만 404). 도담은 그 사업장 권한이 없으면 403, 문서가 없으면 404 |
+| `ERP_TOKEN_ISSUER` 미설정, Keycloak 공개키 목록 조회 실패(5초 초과 포함), 기준정보 서비스 응답 오류 | 502 | 토큰 오류(401)로 보지 않음 |
 
-- 로그인 실패는 HTTP 500 `{"Status": "500", "Data": {"name", "message"}}`다. `name`은 `INVALID_LOGIN`·`INVALID_CREDENTIALS`·`UNAVAILABLE`이다.
-- 세션은 업무 호출이 없으면 30분 뒤 끝난다(`DODAM_SESSION_IDLE_MIN`). 업무 호출마다 연장된다.
-- 세션 만료, 사원 잠금, 비밀번호 초기화, 키 재발급 뒤 업무 호출은 401이다. 재발급 전 키로 로그인하면 500 `INVALID_CREDENTIALS`다.
-- 사원은 직원 화면 사용자 표시 → [API 인증키 발급·재발급]에서 키를 받는다. 평문은 발급 화면에서 한 번만 보인다.
-- `E0900`은 시연 키 `E0900-DEMO-KEY`를 쓴다. 모든 사업장·메뉴에 `read`만 있다.
-- `Authorization`, `X-Emp-No` 헤더는 무시한다. 사번은 세션에서만 정한다.
-- 근거 테스트: `test_integration_auth` `test_zone_session_expiry_and_reissued_key`.
-
-### 2.5 권한 거절
-
-| 경우 | VDF | 도담 |
-|---|---|---|
-| 자격 없음·만료·철회 | 401 + `WWW-Authenticate: Bearer` | 401 |
-| 역할·권한 밖 호출 | 403 `FORBIDDEN` | 403 `권한이 없습니다: <사업장> / <메뉴> / <행위>` |
-| 다른 사업장·회사 문서 | 404(존재를 숨김). 통신 사용자는 다른 회사만 404 | 그 사업장 권한이 없으면 403, 문서가 없으면 404 |
-
-- 옛 인증(`X-Api-Key`, `X-Erp-User`, 도담 `Bearer` + `X-Emp-No`)은 401이다(`test_old_headers_rejected_and_staff_routes_closed`).
-- gateway는 거절을 다른 계정으로 바꿔 재시도하지 않는다. 받은 사용자 자격으로만 검사한다(`test_service_identity_and_reader_permissions`).
+- `X-Api-Key`, `X-Erp-User`, `X-Emp-No`, `Authorization: Basic`만 보내면 401이다(`tests/test_integration_auth.py` `test_token_problems_are_401`).
+- gateway는 거절을 다른 계정으로 바꿔 재시도하지 않는다. 토큰의 `empNo`로만 검사한다.
 
 ## 3. VDF 허용 경로
 
@@ -100,7 +101,7 @@ Ven:Fit ERP 어댑터가 두 mock 고객사 ERP에 붙을 때 지키는 계약�
 - 조회 날짜는 `/Date(<UTC 자정 ms>)/`다. 구매요청 등록의 `DeliveryDate`도 같다. 견적 기록은 `YYYY-MM-DD`다.
 - 수량·금액은 십진 문자열이다(`"10"`, `"120000"`). 금액 소수 자릿수는 통화 자릿수(KRW 0, USD 2) 이하다.
 
-| scope(서비스) | 엔티티 | 메서드 | `$filter` 속성 | 키 | 역할 |
+| 서비스 | 엔티티 | 메서드 | `$filter` 속성 | 키 | 역할 |
 |---|---|---|---|---|---|
 | `API_PRODUCT_SRV` | `A_Product` | GET | Product | Product | 모두 |
 | | `A_ProductDescription` | GET | Product, Language | — | 모두 |
@@ -129,13 +130,13 @@ Ven:Fit ERP 어댑터가 두 mock 고객사 ERP에 붙을 때 지키는 계약�
 | | `SupplierQuotationS4Request_In` | POST | — | — | buyer |
 | | `RecordAward` | POST | — | — | buyer |
 
-- "모두"는 잠기지 않은 사용자 전부다. reader는 통신 사용자다(2.2절).
+- "모두"는 잠기지 않은 사용자 전부다. reader는 통신 사용자다(2.3절).
 - 연결 확인은 `GET .../API_PRODUCT_SRV/A_Product?$top=1`로 한다. 현재 사용자 엔티티는 없다.
 - `A_PurchaseOrderHistory` 행마다 약속 납기 `AgreedDeliveryDate`와 입고 이력 `GoodsReceipts[]`(`PostingDate`, `Quantity`, `GoodsMovementType` 101·102, `IsReversal`)가 있다. 확정된 구매 오더만 나온다.
 - 사업자등록번호로 거래처를 찾으려면 `A_BusinessPartnerTaxNumber?$filter=BPTaxNumber eq '0000001001'`을 부른다. 하이픈 없는 10자리이고, `BusinessPartner`가 거래처 코드(`Supplier`)다. 번호가 없는 거래처는 행이 없다. 도담 `biz_no`는 하이픈이 있으므로 숫자만 남겨 비교한다.
 - `A_SupplierQuotationItem.AwardedQuantity`는 낙찰 수량이다. 낙찰 전에는 `"0"`이다.
 
-메일(scope `ZMOCK_MAIL_SRV`, 쓰기 buyer, GET buyer·reader)
+메일(쓰기 buyer, GET buyer·reader)
 
 | 메서드 | 경로 | 용도 |
 |---|---|---|
@@ -168,7 +169,7 @@ Ven:Fit ERP 어댑터가 두 mock 고객사 ERP에 붙을 때 지키는 계약�
 
 | 메서드 | 경로 | 메뉴/행위 | 용도 |
 |---|---|---|---|
-| GET | `/master/sites/{site}/me` | (세션만) | 사번·이름·부서·그 사업장 권한 |
+| GET | `/master/sites/{site}/me` | (토큰만) | 사번·이름·부서·그 사업장 권한 |
 | GET | `/master/sites/{site}/items` | MST/read | 품목, 포장 `pack_uom_code`·`pack_qty_milli` |
 | GET | `/master/sites/{site}/vendors` | MST/read | 거래처, 사용여부 `use_yn` |
 | GET | `/master/sites/{site}/prices?item=&vendor=&on=` | MST/read | 단가 이력. `vendor_code`가 없으면 공통 단가 |
@@ -316,7 +317,7 @@ dispatch {"approval_key": "vf-appr-0001", "revision": 1} → 200 {"request_for_q
 
 ### 6.5 도담 청구품의 등록
 
-`POST /erp/purchase/sites/IC/approval-requests`(요청자 세션). 테스트 `QuoteReceiptsTest.setUpClass` 본문에 `interface_key`를 더했다.
+`POST /erp/purchase/sites/IC/approval-requests`(요청자 토큰). 테스트 `QuoteReceiptsTest.setUpClass` 본문에 `interface_key`를 더했다.
 
 ```json
 {"reason": "견적 접수 시험", "submit": true, "interface_key": "vf-pr-0002",
@@ -405,7 +406,7 @@ VDF OData:
 
 - 업무 코드가 없으면 상태 이름이다: 400 `INVALID_REQUEST`, 401 `UNAUTHENTICATED`, 403 `FORBIDDEN`, 404 `NOT_FOUND`, 409 `CONFLICT`, 422 `UNPROCESSABLE_ENTITY`, 5xx `SERVER_ERROR`.
 - 422 접수 거절은 `details.receipt`에 접수 기록이 있다. 구매요청 409는 `details.PurchaseRequisition`이 있다.
-- 예외: CSRF 403은 텍스트 본문, OAuth는 `{"error": "<코드>"}`(2.1절)다.
+- 예외: CSRF 403은 텍스트 본문(2.4절)이다.
 
 도담:
 
@@ -415,7 +416,6 @@ VDF OData:
 
 - `code`는 연동 쓰기에만 있다. 그 밖에는 `status`·`message`와 추가 필드(`site`, `request_no`, `request_line`, `selection_no`, `missing`)다.
 - 기록되는 거절은 접수 본문 전체가 온다: `{"external_ref", "status": "rejected", "error": {"status", "message", "code", "request_line"}, "erp_registration_no": null, "lines": []}`.
-- 예외: OAPI 로그인은 2.4절 형식이다.
 
 업무 코드
 
@@ -438,18 +438,13 @@ VDF OData:
 
 | 항목 | 값 | 실제 ERP에서 확인 못 한 점 |
 |---|---|---|
-| VDF 동의·refresh 수명 | 최초 동의부터 30일, 갱신해도 늘지 않음 | 기본값과 설정 필드 |
-| VDF scope ID | OData 서비스 이름, 메일은 `ZMOCK_MAIL_SRV` | scope ID 이름 규칙 |
-| VDF 통신 사용자 | Basic, 조회만, 회사 전체 사업장 | 기술 사용자에 권하는 인증 방식, 조회 범위 |
-| VDF CSRF | Bearer에도 요구, 쿠키 없이 자격·서비스에 묶은 서명값, 실패 헤더 `Required` | Bearer일 때 생략 여부, 실패 헤더. SAP는 `sap-XSRF_*` 쿠키와 대조 |
+| VDF 통신 사용자 | 조회만, 회사 전체 사업장 | 기술 사용자의 조회 범위 |
+| VDF CSRF | Bearer에도 요구, 쿠키 없이 토큰·서비스에 묶은 서명값, 실패 헤더 `Required` | Bearer일 때 생략 여부, 실패 헤더. SAP는 `sap-XSRF_*` 쿠키와 대조 |
 | VDF 번호 시작값 | 5절 표 | 시작값 |
 | VDF 사업자등록번호 | `A_BusinessPartnerTaxNumber`의 `BPTaxType`은 `KR2`, `BusinessPartner`는 거래처 코드와 같음 | 한국 사업자등록번호의 세금번호 유형 코드, 비즈니스 파트너 번호와 공급업체 번호의 관계 |
-| VDF 서명 키·인가 코드 | 키를 정하지 않으면 기동마다 새로 만듦, 코드는 프로세스 메모리 | — |
+| VDF CSRF 서명 키 | `VDF_CSRF_KEY`를 정하지 않으면 기동마다 새로 만듦 | — |
 | VDF `ZMOCK_PROCUREMENT_SRV` | 견적 기록·낙찰·접수 조회·견적 이력·발주 이력·담당자·단가 조건 | SAP 표준 OData에 없는 자리(10절) |
-| 도담 Zone·세션 | `D1`, 무활동 30분, 프로세스 메모리, 만료 시 401 | 만료 HTTP 상태·본문 |
-| 도담 로그인 오류 | `name`·`message` 값 | 키 오류·만료의 개별 코드 |
-| 도담 키 재발급 | 옛 키 즉시 무효, 그 키 세션도 401 | 재발급 때 옛 키 무효 여부 |
-| 도담 OAPI 권한 | 세션 사번의 메뉴×행위 권한을 검사 | OAPI가 사용자 권한을 그대로 검사하는지 |
+| 도담 연동 권한 | 토큰 사번의 메뉴×행위 권한을 검사 | 실제 이카운트 API가 사용자 권한을 그대로 검사하는지 |
 | 도담 번호 | 5절 표 | 발주요청·수취 견적 번호 형식 |
 
 ## 10. 실제 ERP와 다른 점
@@ -462,7 +457,8 @@ VDF OData:
 | 접수 조회 | SAP AIF 등 고객사 설정 | `A_IntegrationDocument` |
 | CSRF | 헤더 + `sap-XSRF_*` 쿠키 | 헤더만 |
 | OData | `$skip`·`$metadata`·서버 페이지 | 없음 |
-| 도담 업무 API | 이카운트 `/OAPI/V2/<API>` POST, `BulkDatas` | REST 경로(`/erp/...`). 인증 흐름만 이카운트형 |
+| 연동 인증 | SAP OAuth·Basic, 이카운트 OAPI 세션 | 두 ERP 모두 Keycloak ERP용 Bearer 토큰(2절) |
+| 도담 업무 API | 이카운트 `/OAPI/V2/<API>` POST, `BulkDatas` | REST 경로(`/erp/...`) |
 | 도담 호출 한도 | 시간당 연속 오류 30건, 1회 300건, API별 하루 5,000건 | 한도 없음 |
 | 도담 번호 | `YYYY/MM/DD-N` | `QP`·`PF`·`PO` + 날짜 + 순번 |
 
