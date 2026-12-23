@@ -1,4 +1,4 @@
-"""mock 회사 ERP 실행기. 표준 라이브러리만 쓴다.
+"""mock 회사 ERP 실행기. 먼저 pip install -r requirements.txt 를 한 번 실행한다.
 
   python -B run.py                       두 회사 서비스 10개를 각자 포트로 한 번에 실행
   python -B run.py vdf                 VDF디스플레이만 (Ven:Fit API 8101, 직원용 8100)
