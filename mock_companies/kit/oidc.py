@@ -29,9 +29,10 @@ class TokenVerifier:
         except jwt.PyJWTError:
             raise HttpError(401, "유효한 ERP 토큰이 필요합니다.") from None
         emp = claims.get("empNo")
-        if not isinstance(emp, str) or not emp:
+        if not isinstance(emp, str) or not emp.strip():
             raise HttpError(401, "토큰에 사번(empNo)이 없습니다.")
-        if req.method != "GET" and "erp.write" not in claims.get("scope", "").split():
+        scope = claims.get("scope")
+        if req.method != "GET" and not (isinstance(scope, str) and "erp.write" in scope.split()):
             raise HttpError(403, "토큰에 erp.write scope가 없습니다.")
         return emp, token
 
@@ -40,9 +41,9 @@ class TokenVerifier:
             raise HttpError(502, "토큰 발급자(ERP_TOKEN_ISSUER)가 설정되지 않았습니다.")
         try:
             self.keys.get_jwk_set()
-        except (jwt.PyJWTError, OSError, ValueError):  # ValueError: 목록이 깨진 JSON
+        except (jwt.PyJWTError, OSError, ValueError, TypeError):  # 뒤의 둘: 목록이 깨진 JSON이거나 키 값의 타입이 틀림
             raise HttpError(502, "토큰 공개키를 가져오지 못했습니다.") from None
         try:
             return self.keys.get_signing_key(kid)
-        except (jwt.PyJWKClientConnectionError, jwt.PyJWKSetError, OSError, ValueError):  # 새 kid로 다시 받다가 실패
+        except (jwt.PyJWKClientConnectionError, jwt.PyJWKSetError, OSError, ValueError, TypeError):  # 새 kid로 다시 받다가 실패
             raise HttpError(502, "토큰 공개키를 가져오지 못했습니다.") from None

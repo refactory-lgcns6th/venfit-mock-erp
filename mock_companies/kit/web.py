@@ -50,15 +50,6 @@ class Request:
         pairs = (part.strip().partition("=") for part in (self.header("Cookie") or "").split(";"))
         return next((value for key, _, value in pairs if key == name), None)
 
-    @property
-    def form(self) -> dict:
-        if (self.header("Content-Type") or "").split(";")[0].strip().lower() != "application/x-www-form-urlencoded":
-            raise HttpError(400, "폼 본문이 필요합니다.")
-        fields = urllib.parse.parse_qs(self._body.decode(), keep_blank_values=True)
-        if any(len(values) != 1 for values in fields.values()):
-            raise HttpError(400, "중복된 폼 항목입니다.")
-        return {key: values[0] for key, values in fields.items()}
-
 
 class App:
     def __init__(self, name: str, *, extra_methods: bool = False, json_only: bool = False):
@@ -155,7 +146,7 @@ def make_handler(app: App):
                 sys.stderr.write(f"[{app.name}] {fmt % args}\n")
 
         def log_request(self, code="-", size="-"):
-            # 쿼리에는 OAPI 세션 자격이 들어갈 수 있다.
+            # 쿼리에는 자격 정보가 섞여 올 수 있어 남기지 않는다.
             self.log_message('"%s %s %s" %s %s', self.command, self.path.partition("?")[0],
                              self.request_version, code, size)
     return Handler

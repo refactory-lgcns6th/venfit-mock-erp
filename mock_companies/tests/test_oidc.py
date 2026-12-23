@@ -52,7 +52,7 @@ class TokenVerifierTest(unittest.TestCase):
             "다른 ERP": erp_token("P20101", "erp-dodam"), "로그인 토큰": erp_token("P20101", "venfit-backend"),
             "만료": erp_token("P20101", "erp-vdf", exp=now - 40),
             "exp 없음": erp_token("P20101", "erp-vdf", exp=None), "aud 없음": erp_token("P20101", None),
-            "사번 없음": erp_token(None, "erp-vdf"), "빈 사번": erp_token("", "erp-vdf"), "사번이 문자열이 아님": erp_token(1, "erp-vdf"),
+            "사번 없음": erp_token(None, "erp-vdf"), "빈 사번": erp_token("", "erp-vdf"), "공백 사번": erp_token(" ", "erp-vdf"), "사번이 문자열이 아님": erp_token(1, "erp-vdf"),
             "alg none": jwt.encode(claims, None, "none", headers={"kid": "test"}),
             "alg HS256": jwt.encode(claims, "x" * 32, "HS256", headers={"kid": "test"}),
             "kid 없음": jwt.encode(claims, SIGNING_KEY, "RS256"),
@@ -66,7 +66,7 @@ class TokenVerifierTest(unittest.TestCase):
     def test_write_scope_is_an_exact_word(self):
         verify = self.verifier()
         for scope, expected in (("openid erp.write", 200), ("erp.write", 200), ("", 403), (None, 403),
-                                ("erp.write.all xerp.write", 403), ("openid erp.read", 403)):
+                                ("erp.write.all xerp.write", 403), ("openid erp.read", 403), (["erp.write"], 403)):
             with self.subTest(scope=scope):
                 token = erp_token("P20101", "erp-vdf", scope=scope)
                 self.assertEqual((self.status(verify, token), self.status(verify, token, "POST")), (200, expected))
@@ -78,7 +78,8 @@ class TokenVerifierTest(unittest.TestCase):
 
         self.assertEqual(self.verifier().keys.timeout, 5)
         for name, reply in {"500": lambda: (500, {}), "깨진 JSON": lambda: (200, "{"), "빈 목록": lambda: (200, {"keys": []}),
-                            "객체가 아님": lambda: (200, []), "지연": slow}.items():
+                            "객체가 아님": lambda: (200, []),
+                            "키 값이 숫자": lambda: (200, {"keys": [{**jwks()["keys"][0], "n": 1}]}), "지연": slow}.items():
             with self.subTest(name):
                 self.reply, verify = reply, self.verifier()
                 verify.keys.timeout = 0.2
