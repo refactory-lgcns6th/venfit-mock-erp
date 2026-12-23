@@ -330,14 +330,13 @@ def parsed_quote(data):
     parsed = {"ExternalReference": ref, "ApprovalReference": text(data, "ApprovalReference"),
               "RequestForQuotation": number(key(data, "RequestForQuotation", 10), 10),
               "Supplier": reference(data.get("Supplier")),
-              "SupplierQuotationExternalID": text(data, "SupplierQuotationExternalID", 10),
               "Currency": text(data, "Currency", 3), "QuotationSubmissionDate": text(data, "QuotationSubmissionDate")}
     if not re.fullmatch("[A-Z]{3}", parsed["Currency"]):
         raise HttpError(400, "Currency는 대문자 세 자리 통화 코드여야 합니다.")
     currency_places = len(str(money_scale(parsed["Currency"]))) - 1
     check_date(parsed["QuotationSubmissionDate"], "QuotationSubmissionDate")
-    for field in ("BindingPeriodValidityEndDate", "SourceReference"):
-        value = text(data, field, optional=True)
+    for field, limit in (("SupplierQuotationExternalID", 10), ("BindingPeriodValidityEndDate", None), ("SourceReference", None)):
+        value = text(data, field, limit, optional=True)
         if value is not None:
             if field == "BindingPeriodValidityEndDate":
                 check_date(value, field)
@@ -347,18 +346,30 @@ def parsed_quote(data):
     items = []
     for item in item_list(data, "Items"):
         fields(item, "ExternalItemID", "RequestForQuotationItem", "PurchaseRequisition", "PurchaseRequisitionItem",
-               "OrderQuantityUnit", "ScheduleLineDeliveryDate", "ScheduleLineOrderQuantity", "PriceBasisQuantity",
+               "OrderQuantityUnit", "ScheduleLineDeliveryDate", "LeadDays", "ScheduleLineOrderQuantity", "PriceBasisQuantity",
                "NetPriceAmount", "QuotedTotalAmount")
         values = {field: text(item, field) for field in
-                  ("ExternalItemID", "OrderQuantityUnit", "ScheduleLineDeliveryDate", "ScheduleLineOrderQuantity",
-                   "PriceBasisQuantity", "NetPriceAmount", "QuotedTotalAmount")}
+                  ("ExternalItemID", "OrderQuantityUnit", "ScheduleLineOrderQuantity", "QuotedTotalAmount")}
+        # 공급사가 총액이나 납품 소요일만 낸 견적도 기록한다. 빠진 단가·납기일은 발주 전에 직원이 채운다
+        for field in ("ScheduleLineDeliveryDate", "PriceBasisQuantity", "NetPriceAmount"):
+            if (value := text(item, field, optional=True)) is not None:
+                values[field] = value
+        if ("NetPriceAmount" in values) != ("PriceBasisQuantity" in values):
+            raise HttpError(400, "NetPriceAmount와 PriceBasisQuantity는 함께 보내야 합니다.")
+        if (days := item.get("LeadDays")) is not None:
+            if type(days) is not int or not 0 <= days <= 10**9:
+                raise HttpError(400, "LeadDays는 0 이상의 정수여야 합니다.")
+            values["LeadDays"] = days
+        if "ScheduleLineDeliveryDate" in values:
+            check_date(values["ScheduleLineDeliveryDate"], "ScheduleLineDeliveryDate")
+        elif "LeadDays" not in values:
+            raise HttpError(400, "ScheduleLineDeliveryDate 또는 LeadDays가 필요합니다.")
         for field, width in (("RequestForQuotationItem", 5), ("PurchaseRequisition", 10), ("PurchaseRequisitionItem", 5)):
             values[field] = number(key(item, field, width), width)
-        check_date(values["ScheduleLineDeliveryDate"], "ScheduleLineDeliveryDate")
-        for field in ("ScheduleLineOrderQuantity", "PriceBasisQuantity"):
-            values[field] = normalized_decimal(values[field], field)
-        for field in ("NetPriceAmount", "QuotedTotalAmount"):
-            values[field] = normalized_decimal(values[field], field, currency_places)
+        for field, places in (("ScheduleLineOrderQuantity", None), ("PriceBasisQuantity", None),
+                              ("NetPriceAmount", currency_places), ("QuotedTotalAmount", currency_places)):
+            if field in values:
+                values[field] = normalized_decimal(values[field], field, places)
         items.append(values)
     if len({item["ExternalItemID"] for item in items}) != len(items):
         raise HttpError(400, "ExternalItemID가 중복되었습니다.")
@@ -414,17 +425,17 @@ def record_quote(c, user, data, match):
         seen.add(key_no)
         if purchase.load_pr(c, user, str(origin["request_id"]))["pa_001"] != "30":
             raise HttpError(422, "승인된 구매요청만 견적을 등록할 수 있습니다.", code="PR_NOT_APPROVED")
-        if item["OrderQuantityUnit"] != origin["uom_code"] or item["ScheduleLineDeliveryDate"] < data["QuotationSubmissionDate"]:
+        if item["OrderQuantityUnit"] != origin["uom_code"] or item.get("ScheduleLineDeliveryDate", "9999-12-31") < data["QuotationSubmissionDate"]:
             raise HttpError(422, "견적 품목의 단위와 납기를 확인해 주세요.", code="QUOTE_INVALID")
         lines.append({"order_line": int(key_no), "offered_milli": decimal(item, "ScheduleLineOrderQuantity", 1000, 10**9),
-                      "unit_minor": decimal(item, "NetPriceAmount", scale, 10**9, 0),
+                      "unit_minor": decimal(item, "NetPriceAmount", scale, 10**9, 0) if "NetPriceAmount" in item else None,
                       "quoted_total_minor": decimal(item, "QuotedTotalAmount", scale, 2**63-1, 0),
-                      "basis_qty_milli": decimal(item, "PriceBasisQuantity", 1000, 10**9),
-                      "delivery_on": item["ScheduleLineDeliveryDate"]})
+                      "basis_qty_milli": decimal(item, "PriceBasisQuantity", 1000, 10**9) if "PriceBasisQuantity" in item else None,
+                      "delivery_on": item.get("ScheduleLineDeliveryDate"), "lead_days": item.get("LeadDays")})
         snapshot_items.append({"SupplierQuotationItem": key_no, **item})
     try:
         offer_id = purchase.record_offer(
-            c, user, oid, {"lines": lines, "external_number": data["SupplierQuotationExternalID"],
+            c, user, oid, {"lines": lines, "external_number": data.get("SupplierQuotationExternalID"),
                            "valid_till": data.get("BindingPeriodValidityEndDate"), "source_ref": data.get("SourceReference"),
                            "currency": data["Currency"]}, external=True
         )

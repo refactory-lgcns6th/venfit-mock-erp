@@ -481,7 +481,7 @@ function nextStep(pr, quotes) {
 }
 const quoteAmount = (n, currency) => n == null ? "미확인" : currency === "KRW" ? won(n) : `${n.toLocaleString("ko-KR")} ${esc(currency)} (최소 단위)`;
 const quoteDelivery = l => l.delivery_on ? esc(l.delivery_on) : l.lead_days != null ? `${l.lead_days}일` : "미확인";
-const offerCell = o => o.lines.map(l => `${esc(l.item_code || l.item_name)} ${l.offered} × ${quoteAmount(l.unit_minor, o.currency)} · ${quoteDelivery(l)}${l.is_substitute ? ` · 대체품 ${esc(l.offered_product)}` : ""}${l.awarded_milli ? ` · <b>낙찰 ${l.awarded_milli / 1000}</b>` : ""}`).join("<br>");
+const offerCell = o => o.lines.map(l => `${esc(l.item_code || l.item_name)} ${l.offered} × ${quoteAmount(l.unit_minor, o.currency)}${l.unit_minor == null && l.quoted_total_minor != null ? ` (공급사 총액 ${quoteAmount(l.quoted_total_minor, o.currency)})` : ""} · ${quoteDelivery(l)}${l.is_substitute ? ` · 대체품 ${esc(l.offered_product)}` : ""}${l.awarded_milli ? ` · <b>낙찰 ${l.awarded_milli / 1000}</b>` : ""}`).join("<br>");
 async function prForm(v) {
   const pr = await api("GET", `/purchase/purchase-requests/${v.pr}`), isBuyer = me.role === "buyer", open = pr.lines.some(l => l.remaining > 0);
   v.label = prText(pr.request_key);
@@ -741,7 +741,7 @@ const offerForm = (o, r, p, cur) => `<form class="fgrid" id="offer-form" data-or
 const histTable = hist => hist.length < 2 ? "" : `<h2>견적판 이력 (${hist.length})</h2>` + table([["견적판", h => h.Revision, "num"],
   ["외부 참조", h => h.ExternalReference ? esc(h.ExternalReference) : '<span class="muted">직원 등록</span>'], ["공급사 견적번호", h => esc(h.SupplierQuotationExternalID)],
   ["제출일", h => esc(h.QuotationSubmissionDate), "nw"], ["유효기한", h => esc(h.BindingPeriodValidityEndDate), "nw"],
-  ["품목 (수량 × 단가 / 가격 기준수량 · 납기)", h => h.Items.map(i => `${+i.SupplierQuotationItem}. ${esc(i.ScheduleLineOrderQuantity)} ${esc(i.OrderQuantityUnit)} × ${esc(i.NetPriceAmount)} ${esc(h.Currency)} / ${esc(i.PriceBasisQuantity)} · ${esc(i.ScheduleLineDeliveryDate)}`).join("<br>")]], [...hist].reverse());
+  ["품목 (수량 × 단가 / 가격 기준수량 · 납기)", h => h.Items.map(i => `${+i.SupplierQuotationItem}. ${esc(i.ScheduleLineOrderQuantity)} ${esc(i.OrderQuantityUnit)} × ${i.NetPriceAmount == null ? `단가 미확인 (총액 ${esc(i.QuotedTotalAmount)} ${esc(h.Currency)})` : `${esc(i.NetPriceAmount)} ${esc(h.Currency)} / ${esc(i.PriceBasisQuantity)}`} · ${i.ScheduleLineDeliveryDate ? esc(i.ScheduleLineDeliveryDate) : `${i.LeadDays}일`}`).join("<br>")]], [...hist].reverse());
 function mailItem(m) {
   const sent = m.deliveries.some(d => d.status === "accepted"), at = m.attempts.at(-1)?.happened_at;
   const next = me.role !== "buyer" || m.external_ref ? "" : m.state === "draft" ? btn("mail-open", "작성 이어서", 0, `data-id="${m.id}"`)

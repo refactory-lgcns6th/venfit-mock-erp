@@ -285,8 +285,11 @@ dispatch {"approval_key": "vf-appr-0001", "revision": 1} → 200 {"request_for_q
 ```
 
 - 응답 본문에는 `d`가 없다. 견적 번호는 RFQ 하나에 하나다.
-- `SupplierQuotationExternalID`는 공급사 견적번호(10자 이하)다. 연동 키는 `ExternalReference`(1~64자)다.
-- `NetPriceAmount`는 `PriceBasisQuantity`당 단가다. `QuotedTotalAmount`는 공급사가 낸 품목 합계다.
+- `SupplierQuotationExternalID`는 공급사 견적번호(10자 이하, 선택)다. 연동 키는 `ExternalReference`(1~64자)다.
+- `QuotedTotalAmount`는 공급사가 낸 품목 합계이고 필수다. `NetPriceAmount`는 `PriceBasisQuantity`당 단가다. 견적서에 단가가 없으면 둘 다 뺀다. 하나만 보내면 400이다.
+- 납기는 `ScheduleLineDeliveryDate`(날짜)나 `LeadDays`(0 이상 정수, 일수) 중 하나가 있어야 한다. 둘 다 없으면 400이다.
+- 단가나 납기일이 없는 견적도 기록된다. 직원이 견적 수정으로 채우기 전에는 발주가 409다.
+- 낙찰(6.4)을 기록하지 않아도 직원은 최신 견적으로 발주할 수 있다.
 - 수정은 `SupplierQuotation`과 헤더 `If-Match: "rev-N"`을 함께 보낸다. 같은 견적 번호, 200, `ETag: "rev-N+1"`이다. 이전 판은 `A_SupplierQuotationHistory`로 본다. 신규 견적에 `If-Match`를 주면 400이다.
 
 ### 6.4 VDF 낙찰(업체 선정)

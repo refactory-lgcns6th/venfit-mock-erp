@@ -160,6 +160,39 @@ class SapPurchaseTest(unittest.TestCase):
         for path in (RFQ + f"/A_RequestForQuotation('{old}')", QTN + f"/A_SupplierQuotation('{rfq}')"):
             self.assertEqual(self.api("GET", path)[0], 404, f"범위 밖 번호는 없음: {path}")
 
+    def test_quote_only_award_and_missing_price_or_delivery(self):
+        """낙찰 기록 없이 견적만으로 직원이 발주한다. 단가·납기일이 빠진 견적은 기록하되 직원이 채워야 발주된다."""
+        from vdf.common import doc_id
+        staff = self.staff["P20101"]
+        pr = self.create_pr("sap-minimal-pr")
+        rfq = self.sent_rfq(pr, "sap-minimal-mail")
+        path = f"/purchase/purchase-orders/{doc_id('RFQ', rfq)}"
+        full = self.quote(pr, rfq, "sap-minimal")
+        minimal = {k: v for k, v in full.items() if k != "SupplierQuotationExternalID"}
+        minimal["Items"] = [{**{k: v for k, v in item.items() if k not in ("NetPriceAmount", "PriceBasisQuantity", "ScheduleLineDeliveryDate")},
+                             "LeadDays": 7} for item in full["Items"]]
+        for bad in ({"LeadDays": None}, {"LeadDays": "7"}, {"LeadDays": True}, {"LeadDays": -1}, {"NetPriceAmount": "1"}, {"PriceBasisQuantity": "1"}):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.api("POST", QUOTE, {**minimal, "Items": [{**minimal["Items"][0], **bad}]})[0], 400)
+        st, saved = self.api("POST", QUOTE, minimal)
+        self.assertEqual(st, 201, saved)
+        self.assertEqual(self.api("POST", QUOTE, minimal), (200, saved), "같은 견적 재전송")
+        st, items = self.api("GET", filtered(QTN + "/A_SupplierQuotationItem", SupplierQuotation=saved["SupplierQuotation"]))
+        self.assertEqual((st, items["d"]["results"][0]["NetPriceAmount"], items["d"]["results"][0]["ScheduleLineDeliveryDate"]), (200, None, None))
+        st, err = staff("POST", path + "/award", {"offer_id": int(saved["SnapshotKey"])})
+        self.assertEqual((st, "단가와 납기일" in err["error"]["message"]), (409, True), err)
+        st, fixed = staff("POST", path + "/offers", {"external_number": "V01-Q1", "valid_till": later(30), "lines": [
+            {"order_line": n, "offered_qty": 10, "unit_minor": 120000, "delivery_on": later(10)} for n in (1, 2)]})
+        self.assertEqual(st, 201, fixed)
+        st, po = staff("POST", path + "/award", {"offer_id": fixed["offer_id"]})
+        self.assertEqual((st, po["state"], po["total"]["net_minor"]), (200, "purchase", 2400000), po)
+
+        pr = self.create_pr("sap-quote-only-pr")
+        rfq = self.sent_rfq(pr, "sap-quote-only-mail")
+        quote = self.api("POST", QUOTE, self.quote(pr, rfq, "sap-quote-only"))[1]
+        st, po = staff("POST", f"/purchase/purchase-orders/{doc_id('RFQ', rfq)}/award", {"offer_id": int(quote["SnapshotKey"])})
+        self.assertEqual((st, po["state"], po["total"]["net_minor"]), (200, "purchase", 2400000), po)
+
     def test_absent_rfq_and_atomic_rejection(self):
         pr = self.create_pr("sap-reject-pr")
         absent = self.quote(pr, "9999999999", "sap-rfq-absent")

@@ -143,6 +143,12 @@ class DodamSelectionTest(unittest.TestCase):
         self.assertEqual((st, order["lines"][0]["unit_price_minor"], order["lines"][0]["quote"]["selection_no"]), (201, 8_800, fixed["erp_registration_no"]), order)
         self.assertEqual([x["remaining"] for x in self.api("GET", path)[1]["lines"]], [0, 0])
 
+    def test_order_from_quote_without_selection(self):
+        """단가확정을 기록하지 않아도 연동으로 받은 견적으로 직원이 발주한다."""
+        path = self.request("t4q")
+        st, order = self.po("V200", path.rsplit("/", 1)[1], (1, 10, {"quote_response": self.responses(path)["V200"], "quote_line": 1}))
+        self.assertEqual((st, order["supply_amount_minor"], self.current(path)), (201, 88_000, []), order)
+
     def test_staff_price_fix(self):
         """직원 단가확정: 직원이 받은 견적 응답 품목행을 직접 골라 저장한다. 외부 참조·접수 기록 없이 같은 규칙(행마다 하나, 409, 정정, 불러오기)."""
         path = self.request("t5", quotes=False)
