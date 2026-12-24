@@ -11,7 +11,7 @@
      견적접수비교의 단가확정과 발주등록의 확정 건 불러오기는 이카운트 단가요청 흐름([확정단가선택/수정] → [단가확정/저장] → 발주서입력 [단가요청])을 따른다.
      제품 이름·로고는 쓰지 않고 배치만 따른다. 근거와 화면 대응은 mock_companies/README.md "직원용 화면". -->
 <style>
-  :root { --blue: #2f6db5; --navy: #2d3e50; --line: #c5cfdb; --head: #e4ecf5; --sel: #cfe2fa; --muted: #5a6575; --ok: #1d7a4c; --bad: #b42318; }
+  :root { --blue: #2f6db5; --navy: #2d3e50; --line: #c5cfdb; --head: #e4ecf5; --sel: #cfe2fa; --muted: #4f5a69; --ok: #16683f; --bad: #b42318; }
   * { box-sizing: border-box; }
   html, body { height: 100%; }
   body { margin: 0; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; font: 12.5px/1.45 "Malgun Gothic", system-ui, sans-serif; color: #1c2430; }
@@ -33,7 +33,8 @@
   .tools button:disabled { opacity: .35; cursor: default; }
   .period { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 4px 10px; border-bottom: 1px solid var(--line); background: #f1f3f6; }
   .period b { color: var(--navy); }
-  #fn { display: flex; gap: 4px; margin-left: auto; }
+  #fn { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  #fn:empty { display: none; }
   .btn { padding: 2px 10px; border: 1px solid #9aa9bb; background: linear-gradient(#fff, #e7ecf2); cursor: pointer; white-space: nowrap; }
   .btn:hover { border-color: var(--blue); }
   .wrap { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 0; }
@@ -53,10 +54,13 @@
   th, td { padding: 3px 6px; border: 1px solid var(--line); text-align: left; white-space: nowrap; }
   th { background: var(--head); font-weight: 600; text-align: center; }
   td.num { text-align: right; font-variant-numeric: tabular-nums; } td.no { width: 34px; text-align: center; color: var(--muted); } td.fix { min-width: 200px; }
+  .clip { display: block; max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
   table.cmp :is(th, td) { white-space: normal; word-break: keep-all; overflow-wrap: anywhere; vertical-align: top; }  /* 견적 비교는 열이 많아 줄바꿈으로 폭 안에 맞춘다 */
+  tr.total :is(th, td) { font-weight: 700; }
   tr[data-pick] { cursor: pointer; } tr[data-pick]:hover td { background: #eef5fd; }
   tr[aria-selected="true"] td { background: var(--sel); }
   .grid-wrap { max-height: calc(100vh - 220px); overflow: auto; }
+  .rcv-top .grid-wrap { max-height: 45vh; }
   .fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
   .fields div { display: flex; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
   .fields b { flex: 0 0 90px; padding: 3px 6px; background: var(--head); font-weight: 600; } .fields span { padding: 3px 6px; }
@@ -69,6 +73,12 @@
   form.card label { display: grid; gap: 2px; min-width: 0; } form.card .wide { grid-column: 1 / -1; } form.card :is(input, select) { min-width: 0; max-width: 100%; }
   fieldset { border: 1px solid var(--line); }
   form.card fieldset { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px 14px; min-width: 0; }
+  form.card details.sub { padding: 4px 8px; border: 1px solid var(--line); background: #fff; }
+  form.card details.sub > summary { cursor: pointer; font-weight: 600; color: var(--navy); }
+  form.card .sub-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px 14px; padding-top: 6px; }
+  #rfq-form fieldset:disabled { padding-top: 2px; padding-bottom: 2px; }
+  #rfq-form fieldset:disabled > :not(legend) { display: none; }
+  form[data-saving] { opacity: .6; cursor: wait; }
   .muted { color: var(--muted); }
   .badge { display: inline-block; padding: 0 6px; border: 1px solid var(--line); border-radius: 3px; background: #f4f6f9; }
   .badge.approved, .badge.issued { background: #ddf3e6; } .badge.submitted { background: #e3eefc; } .badge.rejected, .badge.cancelled { background: #f3e3e3; }
@@ -76,8 +86,9 @@
   .home .flow button { min-width: 120px; padding: 10px 14px; border: 1px solid var(--blue); background: #fff; color: var(--blue); font-weight: 700; cursor: pointer; }
   .home .flow button:disabled { border-color: var(--line); color: var(--muted); cursor: default; }
   .status { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--line); background: #e9edf2; }
-  .status b { padding: 3px 10px; background: var(--navy); color: #fff; font-weight: 400; }
+  .status b { display: inline-block; padding: 3px 10px; background: var(--navy); color: #fff; font-weight: 400; }
   #msg { margin-left: 8px; } #msg.ok { color: var(--ok); } #msg.bad { color: var(--bad); font-weight: 700; }
+  .status.bad { background: var(--bad); color: #fff; } .status.bad #msg { color: #fff; font-weight: 700; }
   #me { padding: 3px 10px; color: var(--muted); }
   dialog { width: 380px; padding: 0; border: 1px solid var(--navy); }
   dialog header { display: flex; justify-content: space-between; padding: 5px 8px; background: var(--navy); color: #fff; font-weight: 700; }
@@ -157,6 +168,9 @@ const won = n => (n ?? 0).toLocaleString("ko-KR");
 const quoteAmount = (n, currency) => n == null ? "미확인" : currency === "KRW" ? won(n) + "원" : `${won(n)} ${esc(currency)} (최소 단위)`;
 const today = () => new Date().toISOString().slice(0, 10);
 const btn = (act, label, data = "") => `<button type="button" class="btn" data-act="${act}" ${data}>${label}</button>`;
+const clip = s => `<span class="clip" title="${esc(s)}">${esc(s)}</span>`;
+const hasReq = html => /\srequired(?=>|\s)/.test(html);
+const fnEl = $("#fn"), fnHome = fnEl.parentElement;
 let accounts = { sites: [], employees: [] }, session, me = { permissions: [] }, opened = [], cur = "home", st = {}, cache = {}, fixing = false;
 
 const S = () => `/sites/${$("#site").value}`;
@@ -173,7 +187,7 @@ async function api(method, path, body) {
   if (!r.ok) throw Object.assign(new Error(data.error?.message || `요청 실패 (${r.status})`), { status: r.status });
   return data;
 }
-function say(text, bad) { $("#msg").textContent = text; $("#msg").className = bad ? "bad" : "ok"; }
+function say(text, bad) { $("#msg").textContent = text; $("#msg").className = bad ? "bad" : "ok"; $(".status").classList.toggle("bad", !!(bad && text)); }
 const fail = e => say(e.message, true);
 
 // ---------- 조각 ----------
@@ -191,8 +205,10 @@ function dtabs(list, s) {  // 상세 탭(기본정보·품목 등)
     + list.map(([, h], i) => `<div role="tabpanel" class="dtp" ${i === at ? "" : "hidden"}>${h}</div>`).join("");
 }
 function layout(cond, left, right, stack) {
+  if ($("#screen").contains(fnEl)) fnHome.append(fnEl);
   $("#screen").innerHTML = (cond ? `<div class="cond" aria-label="조회조건">${cond}</div>` : "")
     + `<div class="split${stack ? " stack" : ""}"><section class="pane">${left}</section><section class="pane">${right}</section></div>`;
+  if (fnEl.childNodes.length) $("#screen .split > .pane:last-child")?.prepend(fnEl);
 }
 const qCond = (s, label) => `<label>${label} <input data-q type="search" value="${esc(s.q || "")}" placeholder="일부만 입력 후 Enter"></label>`;
 const qf = (rows, s, f) => { const q = (s.q || "").trim().toUpperCase(); return q ? rows.filter(r => f(r).toUpperCase().includes(q)) : rows; };
@@ -229,25 +245,79 @@ function profile() {
 }
 
 // ---------- 화면 열기·그리기 ----------
-function openScreen(id) { if (id !== "home" && !opened.includes(id)) opened.push(id); cur = id; say(""); return draw(); }
-function closeScreen(id) { opened = opened.filter(x => x !== id); if (cur === id) cur = opened.at(-1) || "home"; return draw(); }
-const NEW = { reqReg: () => has("PUR_REQ", "create"), rfqReg: () => has("RFQ", "create"), ordReg: () => has("PUR_ORD", "create") };
-async function draw() {
+const visibleSaveForm = () => [...document.querySelectorAll("#screen form.save")].find(f => !f.closest("[hidden]"));
+const hasDraft = () => !!$("#screen form[data-dirty], #screen form[data-saving]");
+const isSameForm = (id, f) => !f || (cur === id ? $("#screen").contains(f) : !!S_(id).snap?.nodes.contains(f));
+function syncTools() {
+  const t = n => $(`.tools [data-tool=${n}]`), f = visibleSaveForm();
+  t("search").disabled = t("close").disabled = cur === "home";
+  t("new").disabled = !((cur.startsWith("m-") && cur !== "m-rfqpol") || NEW[cur]?.());
+  t("save").disabled = !f || !!f.inert;
+  t("print").disabled = !(cur === "ordReg" && cache.order);
+}
+function syncChrome() {
   $("#tabs").innerHTML = ["home", ...opened].map(id => `<span class="tab${id === cur ? " on" : ""}"><button type="button" role="tab" aria-selected="${id === cur}" data-open="${id}">${nameOf(id)}</button>${
     id === "home" ? "" : `<button type="button" class="x" data-close-tab="${id}" aria-label="${nameOf(id)} 닫기">×</button>`}</span>`).join("");
   document.querySelectorAll("#tree button[data-open]").forEach(b => b.setAttribute("aria-current", b.dataset.open === cur));
-  $("#fn").innerHTML = "";
+  syncTools();
+}
+function stash(id) {
+  if (!id || id === "home" || !hasDraft()) return;
+  fnHome.append(fnEl);
+  const nodes = document.createDocumentFragment();
+  nodes.append(...$("#screen").childNodes);
+  S_(id).snap = { nodes, cache: { ...cache } };
+}
+function restore(id) {
+  const s = S_(id), snap = s.snap;
+  if (!snap) return false;
+  delete s.snap;
+  fnHome.append(fnEl); fnEl.innerHTML = "";
+  $("#screen").replaceChildren(snap.nodes);
+  cache = { ...snap.cache };
+  syncChrome();
+  return true;
+}
+function openScreen(id) {
+  if (id === cur && hasDraft()) return Promise.resolve();
+  if (id !== cur) stash(cur);
+  if (id !== "home" && !opened.includes(id)) opened.push(id);
+  cur = id; say("");
+  return restore(id) ? Promise.resolve() : draw();
+}
+function closeScreen(id) {
+  delete S_(id).snap;
+  opened = opened.filter(x => x !== id);
+  if (cur !== id) { syncChrome(); return Promise.resolve(); }
+  cur = opened.at(-1) || "home"; say("");
+  return restore(cur) ? Promise.resolve() : draw();
+}
+const NEW = { reqReg: () => has("PUR_REQ", "create"), rfqReg: () => has("RFQ", "create"), ordReg: () => has("PUR_ORD", "create") };
+async function draw() {
+  fnHome.append(fnEl); fnEl.innerHTML = "";
+  syncChrome();
   try {
     await (cur === "home" ? scrHome() : cur === "m-rfqpol" ? scrRfqPolicy() : cur.startsWith("m-") ? scrMaster(cur.slice(2)) : { reqReg: scrReq, reqApv: scrReq, rfqReg: scrRfq, rfqCmp: scrRfq, ordReg: scrOrd, rcv: scrRcv }[cur](cur));
-  } catch (e) { $("#screen").innerHTML = ""; fail(e); }
-  const t = n => $(`.tools [data-tool=${n}]`);
-  t("search").disabled = t("close").disabled = cur === "home";
-  t("new").disabled = !((cur.startsWith("m-") && cur !== "m-rfqpol") || NEW[cur]?.());
-  t("save").disabled = !$("#screen form.save");
-  t("print").disabled = !(cur === "ordReg" && cache.order);
+  } catch (e) { fnHome.append(fnEl); $("#screen").innerHTML = ""; fail(e); }
+  syncTools();
 }
-async function run(fn, done) {
-  try { const r = await fn(); say(typeof done === "function" ? done(r) : done); await draw(); setTimeout(() => draw().catch(() => {}), 800); } catch (e) { fail(e); }
+async function run(fn, done, { form, after } = {}) {
+  if (form?.inert) return;
+  const id = cur, s = S_(id);
+  if (form) { form.inert = true; form.dataset.saving = "1"; syncTools(); }
+  try {
+    const r = await fn();
+    const same = isSameForm(id, form);
+    if (same) { if (form) delete s.snap; after?.(r, s); }
+    say(typeof done === "function" ? done(r) : done);
+    if (same && cur === id && (form || !hasDraft())) {
+      await draw();
+      setTimeout(() => { if (cur === id && !hasDraft()) draw().catch(() => {}); }, 800);
+    }
+  } catch (e) {
+    if (form) { form.inert = false; delete form.dataset.saving; syncTools(); }
+    fail(e);
+  }
 }
 
 function scrHome() {
@@ -268,9 +338,9 @@ async function scrReq(id) {
     `<option value="${k}" ${s.state === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>`);
   const right = s.sel === "new" ? newRequestForm(await api("GET", `/master${S()}/items`)) : s.sel ? await reqDetail(s, apv)
     : hint(apv ? "상신된 품의를 고르면 승인하거나 반려할 수 있습니다." : "왼쪽 목록에서 품의를 고르거나 툴바의 [신규]로 등록합니다.");
-  layout(cond, `<h2>${apv ? "승인 대기 품의" : "청구품의"} (${rows.length}건)</h2>` + grid([["품의번호", r => esc(r.request_no)], ["요청일", r => esc(r.requested_on)],
+  layout(cond, `<h2>${apv ? "승인 대기 품의" : "청구품의"} (${rows.length}건)</h2>` + grid([["품의번호", r => esc(r.request_no)], ["요청 제목", r => clip(r.title)],
     ["결재", r => `<span class="badge ${r.approval_state}">${STATE[r.approval_state] || r.approval_state}</span>${r.closed ? " 종결" : ""}${r.deleted ? " 삭제" : r.lines.some(l => l.deleted) ? " 일부 삭제" : ""}`],
-    ["문서유형", r => esc(r.doc_type.code)], ["잔량/요청", r => `${r.lines.reduce((a, l) => a + l.remaining, 0)} / ${r.lines.reduce((a, l) => a + l.requested, 0)}`, "num"], ["요청 제목", r => esc(r.title)]],
+    ["요청일", r => esc(r.requested_on)], ["잔량/요청", r => `${r.lines.reduce((a, l) => a + l.remaining, 0)} / ${r.lines.reduce((a, l) => a + l.requested, 0)}`, "num"], ["문서유형", r => esc(r.doc_type.code)]],
     rows, r => r.request_no, true, s.sel, apv ? "승인할 품의가 없습니다." : "청구품의가 없습니다."), right);
 }
 function newRequestForm(items) {
@@ -286,7 +356,7 @@ function newRequestForm(items) {
     <div class="wide" id="req-lines">${cache.line}</div>
     <label class="wide">비고 <textarea name="remark" rows="3"></textarea></label><label>첨부 <input name="files" type="file" multiple></label>
     <label><span><input type="checkbox" name="submit" checked> 저장하고 바로 상신</span></label>
-    <div class="wide">${btn("add-line", "품목 추가")} <button class="btn" type="submit">저장</button></div></form>`;
+    <div class="wide">${btn("add-line", "품목 추가")}</div></form>`;
 }
 function reqNext(r) {
   if (r.deleted) return "모든 품목이 삭제되었습니다.";
@@ -306,12 +376,14 @@ async function reqDetail(s, apv) {
   if (!apv && !r.closed && !r.deleted && has("PUR_REQ", "close")) fn.push(btn("close-req", "종결처리"));
   if (!apv && !r.closed && r.requested_by === session.emp_no && has("PUR_REQ", "create") && deletableReqLines(r).length) fn.push(btn("delete-req", "품목 삭제"));
   $("#fn").innerHTML = fn.join("");
+  const overdue = r.need_by && r.need_by < today() && r.lines.some(l => l.remaining > 0) && !r.closed && !r.deleted && r.approval_state !== "rejected";
+  const hasDel = r.lines.some(l => l.deleted);
   return `<h2>청구품의 ${esc(r.request_no)}</h2>` + fields([["문서유형", `${esc(r.doc_type.code)} ${esc(r.doc_type.label)}`], ["요청 제목", esc(r.title)], ["구매 목적", esc(r.reason)],
     ["요청 부서", esc(r.dept)], ["요청자", esc(empName(r.requested_by))], ["구매 조직", esc(r.purchasing_org)], ["요청일", esc(r.requested_on)],
-    ["희망일", esc(r.need_by)], ["결재상태", STATE[r.approval_state]], ["승인", r.approved_by ? `${esc(empName(r.approved_by))} ${esc(r.approved_at)}` : ""]])
+    ["희망일", overdue ? `<span class="req">${esc(r.need_by)}</span>` : esc(r.need_by)], ["결재상태", STATE[r.approval_state]], ["승인", r.approved_by ? `${esc(empName(r.approved_by))} ${esc(r.approved_at)}` : ""]])
     + (r.remark ? `<p class="pre muted">비고: ${esc(r.remark)}</p>` : "") + `<p class="next">${reqNext(r)}</p>` + dtabs([
       ["품목", grid([["라인", l => l.line_no, "num"], ["품목코드", l => l.item_code ? esc(l.item_code) : '<span class="badge">미등록</span>'], ["품명", l => esc(l.item_name)], ["규격", l => esc(l.spec)],
-        ["삭제 사유", l => l.deleted ? `삭제 · ${esc(l.deleted.reason)}` : ""],
+        ...(hasDel ? [["삭제 사유", l => l.deleted ? `삭제 · ${esc(l.deleted.reason)}` : ""]] : []),
         ["단위", l => esc(l.uom_code)], ["요청", l => l.requested, "num"], ["요구납기", l => esc(l.need_by)], ["대상설비", l => esc(l.equipment)], ["비고", l => esc(l.note)],
         ["발주", l => l.ordered, "num"], ["잔량", l => `<b>${l.remaining}</b>`, "num"]], r.lines, l => l.line_no)],
       [`결재이력 (${r.history.length})`, grid([["구분", h => `<span class="badge ${{ approve: "approved", reject: "rejected", submit: "submitted" }[h.action] || ""}">${esc(h.label)}</span>`],
@@ -431,8 +503,9 @@ async function scrRfq(id) {
   const right = s.sel === "new" ? await rfqForm(s, p) : s.sel ? await rfqDetail(s, p, cmp)
     : hint(cmp ? "견적요청서를 고르면 공급사 응답을 등록하고 품목별로 비교해 단가확정합니다." : "왼쪽 목록에서 견적요청서를 고르거나 툴바의 [신규]로 승인된 청구품의 품목을 견적요청합니다.");
   layout(qCond(s, "RFQ번호·제목"), `<h2>견적요청서 (${rows.length}건)</h2>` + grid([["RFQ번호", r => esc(r.rfq_no) + (r.urgent ? ' <span class="badge rejected">긴급</span>' : "")],
-    ["유형", r => esc(r.type_label)], ["제목", r => esc(r.title)], ["제출기한", r => esc(r.due_at)], ["청구품의", r => esc(r.request_nos.join(", "))],
-    ["발송/응답", r => `${r.vendors.filter(v => v.sent_at).length}/${r.vendors.filter(v => v.revision).length} (${r.vendors.length}곳)`, "num"]],
+    ["제목", r => clip(r.title)], ["제출기한", r => esc(r.due_at)],
+    ["발송/응답", r => `${r.vendors.filter(v => v.sent_at).length}/${r.vendors.filter(v => v.revision).length} (${r.vendors.length}곳)`, "num"],
+    ["유형", r => esc(r.type_label)], ["청구품의", r => esc(r.request_nos.join(", "))]],
     rows, r => r.rfq_no, true, s.sel, "견적요청서가 없습니다."), right);
 }
 async function rfqForm(s, p) {
@@ -450,24 +523,24 @@ async function rfqForm(s, p) {
     <label>통화 <input name="currency" value="KRW" maxlength="3" required></label><label>지급 조건 <input name="payment_terms" value="납품 및 검수 완료 후 30일"></label>
     <label>요구 견적 유효기간(일) <input name="valid_days" type="number" min="1" value="30"></label><label>납품 조건 <input name="delivery_terms"></label>
     <label><span><input type="checkbox" name="partial_ok" checked> 부분 견적 허용</span></label>
-    ${head ? `<fieldset class="wide"><legend>${esc(p.types[t])} 추가 항목</legend>${head}</fieldset>` : ""}
+    ${head ? `<details class="wide sub" ${hasReq(head) ? "open" : ""}><summary>${esc(p.types[t])} 추가 항목</summary><div class="sub-grid">${head}</div></details>` : ""}
     <p class="wide muted">품목: 체크한 품목만 담깁니다(체크하지 않은 칸은 잠김). 여러 청구품의의 품목을 한 견적요청서에 묶을 수 있고, 청구품의 번호는 공급사에게 보내지 않습니다.</p>
-    ${cand.map(({ r, l, it }, i) => `<fieldset class="wide" ${r.request_no === first ? "" : "disabled"}><legend><label><span><input type="checkbox" name="pick" value="${i}" ${r.request_no === first ? "checked" : ""}>
+    ${cand.map(({ r, l, it }, i) => { const extra = `<label>품목 분류 <input name="l${i}_category"></label><label>제조사 <input name="l${i}_maker"></label><label>모델·부품번호 <input name="l${i}_model_no"></label>
+      <label>납품 장소 <input name="l${i}_ship_to" placeholder="비우면 사업장"></label><label><span><input type="checkbox" name="l${i}_substitute_ok" checked> 대체품 허용</span></label>
+      <label>품질 요구사항 <input name="l${i}_quality"></label><label>품목별 비고 <input name="l${i}_note" value="${esc(l.note)}"></label>${typeFields(p, t, "require", "line", `l${i}_`)}`;
+      return `<fieldset class="wide" ${r.request_no === first ? "" : "disabled"}><legend><label><span><input type="checkbox" name="pick" value="${i}" ${r.request_no === first ? "checked" : ""}>
         ${esc(r.request_no)}/${l.line_no} ${esc(it.name)} (잔량 ${l.remaining})</span></label></legend>
       <label>수량 <input name="l${i}_qty" type="number" min="0.001" max="${l.remaining}" step="any" value="${l.remaining}"></label>
       <label>품목명 <input name="l${i}_item_name" value="${esc(it.name)}"></label><label>품목 설명·규격 <input name="l${i}_spec" value="${esc(it.spec)}"></label>
-      <label>품목 분류 <input name="l${i}_category"></label><label>제조사 <input name="l${i}_maker"></label><label>모델·부품번호 <input name="l${i}_model_no"></label>
-      <label>요구 납기 <input name="l${i}_need_by" type="date" value="${esc(l.need_by)}"></label><label>납품 장소 <input name="l${i}_ship_to" placeholder="비우면 사업장"></label>
-      <label><span><input type="checkbox" name="l${i}_substitute_ok" checked> 대체품 허용</span></label><label>품질 요구사항 <input name="l${i}_quality"></label>
-      <label>품목별 비고 <input name="l${i}_note" value="${esc(l.note)}"></label>${typeFields(p, t, "require", "line", `l${i}_`)}</fieldset>`).join("")}
+      <label>요구 납기 <input name="l${i}_need_by" type="date" value="${esc(l.need_by)}"></label>
+      <details class="wide sub" ${hasReq(extra) ? "open" : ""}><summary>세부 항목</summary><div class="sub-grid">${extra}</div></details></fieldset>`; }).join("")}
     <label class="wide">기타 견적 조건 (한 줄에 하나) <textarea name="remark" rows="4">배송비 및 부가가치세 포함 여부 명시
 대체품 제안 시 제품 사양서 첨부
 요청 수량 전체를 공급하기 어려운 경우 공급 가능 수량 명시
 견적 유효기간 및 지급 조건 명시</textarea></label>
     <label>공통 첨부 <input name="files" type="file" multiple></label>
     <fieldset class="wide"><legend>발송 대상 거래처</legend>${cache.vendors.map(v => `<label><span><input type="checkbox" name="vendor" value="${esc(v.vendor_code)}"> ${esc(v.vendor_code)} ${esc(v.name)}</span></label>`).join("")
-      || '<p class="muted">거래처 목록을 볼 권한이 없습니다.</p>'}</fieldset>
-    <div class="wide"><button class="btn" type="submit">저장</button></div></form>`;
+      || '<p class="muted">거래처 목록을 볼 권한이 없습니다.</p>'}</fieldset></form>`;
 }
 async function rfqDetail(s, p, cmp) {
   const r = await api("GET", `/purchase${S()}/rfqs/${s.sel}`), mine = has("RFQ", "create");
@@ -503,8 +576,8 @@ async function rfqDetail(s, p, cmp) {
     : r.vendors.find(v => v.vendor_code === d.vendor)?.response?.response_id !== d.response ? "견적이 새 회차로 바뀌었습니다. 최신 견적을 확인하고 [확정단가 수정]으로 다시 고르세요." : ""; };
   // 외부 연계 견적 등록만 원본 위치(source_ref)와 원 요청 수량(basis_qty_milli)을 남긴다. 직원 응답 등록은 둘 다 비어 있다
   const linked = q => q.source_ref != null || q.lines.some(l => l.basis_qty_milli != null);
-  const cell = (ln, v) => { const x = v.response.lines.find(y => y.line_no === ln.line_no), cur = fixed[key(ln)];
-    return x ? `${x.offered} × ${quoteAmount(x.unit_price_minor, v.response.currency)}<br><small>납기 ${x.delivery_on ? esc(x.delivery_on) : x.lead_days != null ? `${x.lead_days}일` : "미확인"}${x.moq_milli ? ` · MOQ ${x.moq_milli / 1000}` : ""}${x.maker || x.model_no ? ` · ${esc([x.maker, x.model_no].filter(Boolean).join(" "))}` : ""}</small>`
+  const cell = (ln, v) => { const x = v.response.lines.find(y => y.line_no === ln.line_no), cur = fixed[key(ln)], late = x?.delivery_on && ln.need_by && x.delivery_on > ln.need_by;
+    return x ? `${x.offered} × ${quoteAmount(x.unit_price_minor, v.response.currency)}<br><small>납기 ${x.delivery_on ? esc(x.delivery_on) : x.lead_days != null ? `${x.lead_days}일` : "미확인"}${late ? ' <span class="req">납기 초과</span>' : ""}${x.moq_milli ? ` · MOQ ${x.moq_milli / 1000}` : ""}${x.maker || x.model_no ? ` · ${esc([x.maker, x.model_no].filter(Boolean).join(" "))}` : ""}</small>`
       + (x.is_substitute ? `<br><span class="badge submitted">대체품</span> ${esc(x.offered_product)}` : "") + (Object.keys(x.attrs).length ? `<br><small>${at(x.attrs)}</small>` : "")
       + (cur?.quote_response === v.response.response_id && cur.quote_line === ln.line_no ? '<br><span class="badge approved">확정</span>' : "")
       + (fixer ? `<br><label ${shut(ln)} data-edit><input type="radio" name="fix_${ln.line_no}" value="${esc(v.vendor_code)}" ${dr(ln)?.vendor === v.vendor_code ? "checked" : ""} ${moved(ln) ? "disabled" : ""}> 확정 선택</label>` : "") : '<span class="muted">공급 불가</span>'; };
@@ -522,6 +595,7 @@ async function rfqDetail(s, p, cmp) {
     ${r.lines.map(ln => `<tr><th scope="row">${ln.line_no}. ${esc(ln.item_name)} <small>${ln.qty} ${esc(ln.uom_code)}</small></th>${got.map(v => `<td>${cell(ln, v)}</td>`).join("")}${pad && `<td class="fix">${fixCell(ln)}</td>`}</tr>`).join("")}
     <tr><th scope="row">공급가액</th>${got.map(v => `<td class="num">${quoteAmount(v.response.supply_amount_minor, v.response.currency)}</td>`).join("")}${pad}</tr>
     <tr><th scope="row">배송비·부대비용</th>${got.map(v => `<td class="num">${won(v.response.charges_minor)}</td>`).join("")}${pad}</tr>
+    <tr class="total"><th scope="row">배송비 포함 금액(부가세 별도)</th>${got.map(v => `<td class="num">${quoteAmount(v.response.supply_amount_minor == null ? null : v.response.supply_amount_minor + (v.response.charges_minor || 0), v.response.currency)}</td>`).join("")}${pad}</tr>
     <tr><th scope="row">조건</th>${got.map(v => `<td><small>유효 ${esc(v.response.valid_till)}${v.response.payment_terms ? ` · ${esc(v.response.payment_terms)}` : ""}${v.response.tax_included ? " · 세금 포함으로 받음" : ""}</small>`
       + (v.response.meets ? "" : `<br><span class="badge rejected">요구조건 미충족</span> ${esc(v.response.exceptions)}`) + (Object.keys(v.response.attrs).length ? `<br><small>${at(v.response.attrs)}</small>` : "") + "</td>").join("")}${pad}</tr></tbody></table></div>
     ${fixer ? `<p><button class="btn" type="submit" ${fixing ? "disabled" : ""}>단가확정/저장</button> <small class="muted">품목마다 거래처 한 곳을 고르고 선정 사유를 적습니다.${blind || " 확정된 품목은 [확정단가 수정]으로 정정합니다."}</small></p>` : ""}</form>`
@@ -548,8 +622,9 @@ const responseForm = (r, p) => `<form class="card save" id="resp-form"><label>�
 // 고른 칸을 품의·거래처·정정 대상별로 묶어 차례로 저장한다(서버는 한 번에 품의 하나, 거래처 하나). 409·422 는 서버 메시지를 그대로 보인다
 // 저장을 시작할 때 사업장을 고정하고, 끝날 때까지 사업장 선택·로그아웃을 잠근다. 한 묶음이 실패하면 뒤 묶음은 보내지 않는다
 async function savePriceFix(f) {
-  if (fixing) return;
-  const r = cache.rfq, s = S_(cur), groups = {}, draft = {}, held = {};
+  if (fixing || f.inert) return;
+  const id = cur, r = cache.rfq, s = S_(id), vendors = cache.vendors || [], groups = {}, draft = {}, held = {};
+  const vname = c => vendors.find(v => v.vendor_code === c)?.name || "";
   for (const ln of r.lines) {
     const box = f.querySelector(`input[name=fix_${ln.line_no}]:checked`);
     // 재조회에서 확정·견적이 바뀌어 잠근 행은 [확정단가 수정]을 직접 열기 전에는 보내지 않고, 처음 작업과 입력을 그대로 들고 간다
@@ -562,10 +637,11 @@ async function savePriceFix(f) {
     (groups[[ln.source_request, vendor, corrects]] ||= { no: ln.source_request, vendor, corrects, lines: [] }).lines.push(
       { request_line: ln.source_line, quote_response: response, quote_line: ln.line_no, reason });
   }
-  const list = Object.values(groups), site = $("#site").value, lock = [$("#site"), $("#logout"), f.querySelector("button[type=submit]")];
+  const list = Object.values(groups), site = $("#site").value, lock = [$("#site"), $("#logout")];
   const skip = Object.keys(held).length ? ` ${Object.keys(held).join(", ")}번 품목은 확정이나 견적이 바뀌어 저장하지 않았습니다. 최신 내용을 확인하고 [확정단가 수정]으로 직접 정정하세요.` : "";
   if (!list.length) return say(skip.trim() || "단가확정할 품목의 거래처를 고르세요.", true);
-  fixing = true; lock.forEach(x => x.disabled = true); say(`단가확정 ${list.length}건을 저장하는 중입니다.`);
+  fixing = true; f.inert = true; f.dataset.saving = "1"; lock.forEach(x => x.disabled = true); syncTools();
+  say(`단가확정 ${list.length}건을 저장하는 중입니다.`);
   try {
     for (const g of list) {
       try { g.saved = (await api("POST", `/purchase/sites/${site}/approval-requests/${g.no}/price-fixes${g.corrects ? `/${g.corrects}/corrections` : ""}`, { vendor_code: g.vendor, lines: g.lines })).selection_no; }
@@ -573,10 +649,15 @@ async function savePriceFix(f) {
     }
   } finally { fixing = false; lock.forEach(x => x.disabled = false); }
   const saved = list.filter(g => g.saved).map(g => g.saved), bad = list.find(g => g.error);
-  const label = g => `${g.no} · ${g.vendor} ${vendorName(g.vendor)}${g.corrects ? ` · ${g.corrects} 정정` : ""} · 품목 ${g.lines.map(x => x.quote_line).join(", ")}`;
-  s.fixDraft = (bad || skip) && { rfq: r.rfq_no, lines: { ...held, ...Object.fromEntries(list.filter(g => !g.saved).flatMap(g => g.lines.map(x => [x.quote_line, draft[x.quote_line]]))) },
-    notes: list.map(g => `${label(g)}: ${g.saved ? `저장됨 (${g.saved})` : g.error ? `실패 (${g.error})` : "보내지 않음"}`) };
-  await draw();
+  const label = g => `${g.no} · ${g.vendor} ${vname(g.vendor)}${g.corrects ? ` · ${g.corrects} 정정` : ""} · 품목 ${g.lines.map(x => x.quote_line).join(", ")}`;
+  if (!saved.length && bad) { f.inert = false; delete f.dataset.saving; syncTools(); return say(bad.error + skip, true); }
+  const same = isSameForm(id, f);
+  if (same) {
+    delete s.snap;
+    s.fixDraft = (bad || skip) && { rfq: r.rfq_no, lines: { ...held, ...Object.fromEntries(list.filter(g => !g.saved).flatMap(g => g.lines.map(x => [x.quote_line, draft[x.quote_line]]))) },
+      notes: list.map(g => `${label(g)}: ${g.saved ? `저장됨 (${g.saved})` : g.error ? `실패 (${g.error})` : "보내지 않음"}`) };
+    if (cur === id) await draw();
+  } else { f.inert = false; delete f.dataset.saving; }
   if (!bad) return say(`단가확정 ${saved.join(", ")}을(를) 저장했습니다. 확정 건은 [발주등록]에서 불러와 발주합니다.${skip}`);
   say((list.length > 1 ? `${saved.length ? `${saved.join(", ")}은(는) 저장했습니다. ` : ""}${bad.no} ${bad.vendor}: ${bad.error} 저장하지 못한 묶음의 선택과 사유는 그대로 두었습니다.` : bad.error) + skip, true);
 }
@@ -626,9 +707,9 @@ async function scrRcv(id) {
         <label>입고의뢰번호 <input name="advice" placeholder="구매단계설정이 필수일 때만" value="${esc(cache.advice || "")}"></label>
         <div class="wide"><button class="btn" type="submit">입고 등록</button> ${btn("advice", "입고의뢰 등록 (같은 수량)")}</div></form>` : "");
   }
-  layout(qCond(s, "발주번호"), `<h2>발주 라인별 입고 현황 (${lines.length}건)</h2>` + grid([["발주/라인", l => esc(key(l))], ["거래처", l => esc(l.vendor)], ["품목", l => esc(l.item_code)],
+  layout(qCond(s, "발주번호"), `<div class="rcv-top"><h2>발주 라인별 입고 현황 (${lines.length}건)</h2>` + grid([["발주/라인", l => esc(key(l))], ["거래처", l => esc(l.vendor)], ["품목", l => esc(l.item_code)],
     ["발주", l => l.ordered, "num"], ["입고의뢰", l => l.advised, "num"], ["입고", l => l.received, "num"], ["합격", l => l.accepted, "num"], ["불합격", l => l.rejected, "num"],
-    ["재고반영", l => l.posted, "num"], ["미도착", l => `<b>${l.not_arrived}</b>`, "num"]], lines, key, true, s.sel, "입고할 발주가 없습니다."), right, true);
+    ["재고반영", l => l.posted, "num"], ["미도착", l => `<b>${l.not_arrived}</b>`, "num"]], lines, key, true, s.sel, "입고할 발주가 없습니다.") + `</div>`, right, true);
 }
 
 // ---------- 기준정보관리 ----------
@@ -660,7 +741,7 @@ async function scrMaster(ent) {
   layout("", `<h2>${label} (${rows.length}건)</h2>` + grid([...flds.filter(f => f[2]?.type !== "password").map(f => [f[1], r => esc(shown(f, r)), f[2]?.type === "number" ? "num" : ""]),
     ...(mode === "grant" ? [["", r => btn("revoke", "회수", `data-row="${rows.indexOf(r)}"`)]] : [])], rows, r => rowKey(ent, r), !mode, s.sel, "아직 없습니다. 오른쪽에서 등록하세요."),
     `<h2>${sel ? `${label} 수정 (키는 바꿀 수 없음)` : mode === "grant" ? "권한 부여" : mode === "append" ? "새 버전 등록" : `${label} 신규`}</h2><p class="next">${note}</p>
-    <form class="card save" id="m-form">${flds.map(input).join("")}<div class="wide"><button class="btn" type="submit">저장</button></div></form>`);
+    <form class="card save" id="m-form">${flds.map(input).join("")}</form>`);
 }
 
 // ---------- 견적요청정책: RFQ 유형별 항목 수준(회사 전체 하나). 구매단계설정처럼 고치지 않고 새 버전을 만든다 ----------
@@ -699,33 +780,33 @@ document.addEventListener("click", e => {
   if (t.closest("button[data-file]")) return download(t.closest("button[data-file]").dataset.file).catch(fail);
   const tool = t.closest("button[data-tool]");
   if (tool) return ({
-    search: () => draw(),
-    new: () => { s.sel = cur.startsWith("m-") ? null : "new"; s.prefill = null; say(""); return draw(); },
-    save: () => $("#screen form.save")?.requestSubmit(),
+    search: () => { delete s.snap; return draw(); },
+    new: () => { delete s.snap; s.sel = cur.startsWith("m-") ? null : "new"; s.prefill = null; say(""); return draw(); },
+    save: () => { const f = visibleSaveForm(); if (f && !f.inert) f.requestSubmit(); },
     print: () => { printPO(cache.order); window.print(); },
     close: () => closeScreen(cur),
   })[tool.dataset.tool]();
   const tab = t.closest("button[data-dtab]");
   if (tab) { s.tab = +tab.dataset.dtab; tab.parentElement.querySelectorAll("[role=tab]").forEach(b => b.setAttribute("aria-selected", b === tab));
-    document.querySelectorAll(".dtp").forEach((p, i) => p.hidden = i !== s.tab); return; }
+    document.querySelectorAll(".dtp").forEach((p, i) => p.hidden = i !== s.tab); syncTools(); return; }
   const b = t.closest("button[data-act]"), pick = t.closest("tr[data-pick]");
-  if (pick && !b && !t.closest("input")) { s.sel = pick.dataset.pick; s.tab = 0; say(""); return draw(); }
+  if (pick && !b && !t.closest("input")) { delete s.snap; s.sel = pick.dataset.pick; s.tab = 0; say(""); return draw(); }
   if (!b) return;
   const d = b.dataset, rq = `/purchase${S()}/approval-requests/${s.sel}`;
   const [no, line] = (s.sel || "/").split("/"), row = b.closest("[data-rno-row]");
   ({
-    "add-line": () => $("#req-lines").insertAdjacentHTML("beforeend", cache.line),
+    "add-line": () => { $("#req-lines").insertAdjacentHTML("beforeend", cache.line); $("#req-form").dataset.dirty = "1"; },
     submit: () => run(() => api("POST", rq + "/submit", {}), "상신했습니다. 승인자의 결재를 기다립니다."),
     approve: () => run(() => api("POST", rq + "/approve", { comment: $("#apv-comment")?.value || "" }), "승인했습니다. 이제 견적요청하거나 [발주등록]에서 발주할 수 있습니다."),
     reject: () => run(() => api("POST", rq + "/reject", { comment: $("#apv-comment")?.value || "" }), "반려했습니다."),
-    "to-rfq": () => { Object.assign(S_("rfqReg"), { sel: "new", prefill: { request: s.sel } }); openScreen("rfqReg").catch(fail); },
+    "to-rfq": () => { Object.assign(S_("rfqReg"), { sel: "new", prefill: { request: s.sel }, snap: null }); openScreen("rfqReg").catch(fail); },
     "rfq-vendors": () => vendorDialog(),
     "rfq-sent": () => run(() => api("POST", `/purchase${S()}/rfqs/${s.sel}/vendors/${d.vendor}/sent`, {}), `${d.vendor} 발송 처리했습니다.`),
-    "fix-edit": () => { const tr = b.closest("tr"); tr.querySelectorAll("[data-edit]").forEach(x => x.hidden = false); tr.querySelectorAll("input:disabled").forEach(x => x.disabled = false); b.hidden = true; },
+    "fix-edit": () => { const tr = b.closest("tr"); tr.querySelectorAll("[data-edit]").forEach(x => x.hidden = false); tr.querySelectorAll("input:disabled").forEach(x => x.disabled = false); b.hidden = true; b.closest("form").dataset.dirty = "1"; },
     "close-req": () => closeDialog("req", s.sel),
     "delete-req": deleteReqDialog,
     "close-ord": () => closeDialog("ord", s.sel),
-    "to-order": () => { Object.assign(S_("ordReg"), { sel: "new", prefill: { request: s.sel } }); openScreen("ordReg").catch(fail); },
+    "to-order": () => { Object.assign(S_("ordReg"), { sel: "new", prefill: { request: s.sel }, snap: null }); openScreen("ordReg").catch(fail); },
     "po-print": () => { printPO(cache.order); window.print(); },
     inspect: () => run(() => api("POST", `/receiving${S()}/receipts/${no}/${line}/${d.rno}/inspection`,
       { accepted: +row.querySelector("[name=acc]").value, rejected: +row.querySelector("[name=rej]").value, reject_reason: row.querySelector("[name=why]").value }), "검사 결과를 등록했습니다."),
@@ -738,14 +819,40 @@ document.addEventListener("click", e => {
     },
   })[d.act]?.();
 });
+document.addEventListener("input", e => { const f = e.target.closest("#screen form"); if (f) f.dataset.dirty = "1"; });
+const reopen = new WeakSet();
+document.addEventListener("invalid", e => {
+  const d = e.target.closest("details:not([open])"), f = e.target.form;
+  if (!d) return;
+  d.open = true;
+  if (f && !reopen.has(f)) { reopen.add(f); requestAnimationFrame(() => { reopen.delete(f); f.reportValidity(); }); }
+}, true);
 document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.matches("tr[data-pick]")) e.target.click(); });
 document.addEventListener("change", e => {
-  const s = S_(cur), t = e.target;
-  if (t.matches("[data-q]")) { s.q = t.value; draw(); }
-  if (t.matches("[data-state]")) { s.state = t.value; draw(); }
-  if (t.matches("[data-req-pick]")) { s.prefill = { request: t.value }; draw(); }
-  if (t.matches("[data-fix-pick]")) { s.prefill = { request: t.form.request.value, fix: t.value }; draw(); }
-  if (t.matches("[data-rtype]")) { s.type = t.value; draw(); }
+  const s = S_(cur), t = e.target, cf = t.closest("#screen form");
+  if (cf && !t.matches("[data-req-pick], [data-fix-pick], [data-rtype]")) cf.dataset.dirty = "1";
+  if (t.matches("[data-q]")) { delete s.snap; s.q = t.value; draw(); }
+  if (t.matches("[data-state]")) { delete s.snap; s.state = t.value; draw(); }
+  if (t.matches("[data-req-pick]")) { delete s.snap; s.prefill = { request: t.value }; draw(); }
+  if (t.matches("[data-fix-pick]")) { delete s.snap; s.prefill = { request: t.form.request.value, fix: t.value }; draw(); }
+  if (t.matches("[data-rtype]")) {
+    const f = t.form, saved = [...f.elements].filter(el => el.name && el.name !== "rfq_type").map(el => ({
+      name: el.name, type: el.type, value: el.value, checked: el.checked, files: el.type === "file" ? el.files : null }));
+    delete s.snap; s.type = t.value;
+    draw().then(() => {
+      const nf = $("#rfq-form"); if (!nf) return;
+      for (const x of saved) {
+        const el = x.type === "checkbox" || x.type === "radio"
+          ? [...nf.querySelectorAll(`[name="${CSS.escape(x.name)}"]`)].find(e => e.value === x.value)
+          : nf.elements[x.name];
+        if (!el) continue;
+        if (x.type === "file") { if (x.files?.length) el.files = x.files; }
+        else if (x.type === "checkbox" || x.type === "radio") { el.checked = x.checked; if (x.name === "pick") el.closest("fieldset").disabled = !el.checked; }
+        else el.value = x.value;
+      }
+      nf.dataset.dirty = "1";
+    });
+  }
   if (t.matches("input[name=pick]")) t.closest("fieldset").disabled = !t.checked;  // 잠긴 칸은 필수 검사도 빠진다
   if (t.matches("[data-item-pick]")) t.closest("fieldset").querySelector(".loose").hidden = !!t.value;
 });
@@ -762,33 +869,38 @@ document.addEventListener("submit", e => {
     return run(() => api("POST", `/purchase${S()}/approval-requests/${s.sel}/delete`, { line_nos, reason }), "선택한 품목을 삭제했습니다.");
   }
   if (f.id === "req-form") {
+    if (f.inert) return;
+    const site = S(), isSubmit = f.submit.checked, fileList = [...(f.files?.files || [])];
     const lines = [...f.querySelectorAll("fieldset")].map((fs, i) => { const g = n => fs.querySelector(`[name=${n}]`).value, code = g("item");
       return { line_no: i + 1, qty: +g("qty"), need_by: g("line_need_by") || null, equipment: g("equipment"), note: g("note"),
         ...(code ? { item_code: code } : { item_name: g("item_name"), spec: g("spec"), uom_code: g("uom_code") }) }; });
-    run(async () => {
-      const r = await api("POST", `/purchase${S()}/approval-requests`, { doc_type: f.doc_type.value, title: f.title.value, need_by: f.need_by.value, reason: f.reason.value,
-        remark: f.remark.value, lines, attachments: await readFiles(f.files), submit: f.submit.checked });
-      s.sel = r.request_no; return r;
-    }, r => `${r.request_no}을(를) ${f.submit.checked ? "상신" : "저장"}했습니다.`);
+    const body = { doc_type: f.doc_type.value, title: f.title.value, need_by: f.need_by.value, reason: f.reason.value,
+      remark: f.remark.value, lines, submit: isSubmit };
+    run(async () => api("POST", `/purchase${site}/approval-requests`, { ...body, attachments: await readFiles({ files: fileList }) }),
+      r => `${r.request_no}을(를) ${isSubmit ? "상신" : "저장"}했습니다.`, { form: f, after: (r, s) => { s.sel = r.request_no; } });
   }
   if (f.id === "rfq-form") {
-    run(async () => {
-      const p = await pol(), t = f.rfq_type.value, val = n => f.elements[n]?.value ?? "", picks = [...f.querySelectorAll("input[name=pick]:checked")].map(i => +i.value);
-      if (!picks.length) throw new Error("견적요청할 품목을 하나 이상 고르세요.");
-      const lines = picks.map(i => { const { r, l } = cache.cand[i], g = n => val(`l${i}_${n}`);
+    if (f.inert) return;
+    const site = S(), t = f.rfq_type.value, val = n => f.elements[n]?.value ?? "", picks = [...f.querySelectorAll("input[name=pick]:checked")].map(i => +i.value);
+    if (!picks.length) return say("견적요청할 품목을 하나 이상 고르세요.", true);
+    const cand = cache.cand, fileList = [...(f.files?.files || [])];
+    const build = p => ({ rfq_type: t, title: val("title"), urgent: f.urgent.checked, due_at: val("due_at").replace("T", " "), currency: val("currency"),
+      payment_terms: val("payment_terms"), valid_days: val("valid_days") ? +val("valid_days") : null, delivery_terms: val("delivery_terms"), partial_ok: f.partial_ok.checked,
+      remark: val("remark"), attrs: typeValues(f, p, t, "require", "header"),
+      lines: picks.map(i => { const { r, l } = cand[i], g = n => val(`l${i}_${n}`);
         return { source_request: r.request_no, source_line: l.line_no, qty: +g("qty"), item_name: g("item_name"), spec: g("spec"), category: g("category"), maker: g("maker"),
           model_no: g("model_no"), need_by: g("need_by"), ship_to: g("ship_to"), substitute_ok: f.elements[`l${i}_substitute_ok`].checked, quality: g("quality"), note: g("note"),
-          attrs: typeValues(f, p, t, "require", "line", `l${i}_`) }; });
-      const r = await api("POST", `/purchase${S()}/rfqs`, { rfq_type: t, title: val("title"), urgent: f.urgent.checked, due_at: val("due_at").replace("T", " "), currency: val("currency"),
-        payment_terms: val("payment_terms"), valid_days: val("valid_days") ? +val("valid_days") : null, delivery_terms: val("delivery_terms"), partial_ok: f.partial_ok.checked,
-        remark: val("remark"), attrs: typeValues(f, p, t, "require", "header"), lines, attachments: await readFiles(f.files),
-        vendors: [...f.querySelectorAll("input[name=vendor]:checked")].map(i => i.value) });
-      s.sel = r.rfq_no; s.prefill = null; s.tab = 1; return r;
-    }, r => `${r.rfq_no}을(를) 만들었습니다. 거래처에 보낸 뒤 [발송 처리]로 기록합니다.`);
+          attrs: typeValues(f, p, t, "require", "line", `l${i}_`) }; }),
+      vendors: [...f.querySelectorAll("input[name=vendor]:checked")].map(i => i.value) });
+    const body = cache.pol?.[""] ? build(cache.pol[""]) : null;
+    run(async () => api("POST", `/purchase${site}/rfqs`, { ...(body || build(await pol())), attachments: await readFiles({ files: fileList }) }),
+      r => `${r.rfq_no}을(를) 만들었습니다. 거래처에 보낸 뒤 [발송 처리]로 기록합니다.`, { form: f, after: (r, s) => { s.sel = r.rfq_no; s.prefill = null; s.tab = 1; } });
   }
   if (f.id === "resp-form") {
-    run(async () => {
-      const r = cache.rfq, p = await pol(r.policy_version), val = n => f.elements[n]?.value ?? "", lines = [];
+    if (f.inert) return;
+    const site = S(), r = cache.rfq, val = n => f.elements[n]?.value ?? "", vendor = val("vendor");
+    const build = p => {
+      const lines = [];
       for (const fs of f.querySelectorAll("fieldset[data-line]")) {
         const n = +fs.dataset.line, g = k => val(`${k}_${n}`);
         if (!(+g("qty") > 0)) continue;
@@ -797,29 +909,37 @@ document.addEventListener("submit", e => {
           is_substitute: !!f.elements[`sub_${n}`]?.checked, offered_product: g("prod"), maker: g("maker"), model_no: g("model"), note: g("note"),
           attrs: typeValues(f, p, r.rfq_type, "respond", "line", `r${n}_`) });
       }
-      return api("POST", `/purchase${S()}/rfqs/${r.rfq_no}/vendors/${val("vendor")}/responses`, { quote_no: val("quote_no"), valid_till: val("valid_till"), currency: val("currency"),
+      return { quote_no: val("quote_no"), valid_till: val("valid_till"), currency: val("currency"),
         payment_terms: val("payment_terms"), shipping_minor: +val("shipping_minor") || 0, tax_included: f.tax_included.checked, meets: f.meets.checked, exceptions: val("exceptions"),
-        attrs: typeValues(f, p, r.rfq_type, "respond", "header"), lines }).then(x => { s.tab = 0; return x; });
-    }, x => `${x.vendor_code} 응답(${x.revision}회차)을 등록했습니다.`);
+        attrs: typeValues(f, p, r.rfq_type, "respond", "header"), lines };
+    };
+    let body;
+    try { if (cache.pol?.[r.policy_version]) body = build(cache.pol[r.policy_version]); } catch (e) { return fail(e); }
+    run(async () => api("POST", `/purchase${site}/rfqs/${r.rfq_no}/vendors/${vendor}/responses`, body || build(await pol(r.policy_version))),
+      x => `${x.vendor_code} 응답(${x.revision}회차)을 등록했습니다.`, { form: f, after: (_, s) => { s.tab = 0; } });
   }
   if (f.id === "ord-form") {
+    if (f.inert) return;
+    const site = S(), vendor_code = f.vendor.value;
     const lines = [...f.querySelectorAll("fieldset")].map(fs => { const p = fs.querySelector("[name=price]"), code = fs.querySelector("[name=item_code]");
       return { source_request: f.dataset.req, source_line: +fs.dataset.line, qty: +fs.querySelector("[name=qty]").value,
         ...(fs.dataset.fix ? { price_basis: "quote", selection_no: fs.dataset.fix, ...(code ? { item_code: code.value } : {}) }
           : { price_id: p.value, price_basis: p.selectedOptions[0]?.dataset.vendor ? "vendor" : "item" }) }; }).filter(l => l.qty > 0);
-    run(async () => { const o = await api("POST", `/purchase${S()}/purchase-orders`, { vendor_code: f.vendor.value, lines }); s.sel = o.order_no; s.prefill = null; return o; },
-      o => `${o.order_no}로 발주했습니다. [발주서 인쇄]로 거래처에 보내고, 입고는 [입고처리]에서 합니다.`);
+    run(() => api("POST", `/purchase${site}/purchase-orders`, { vendor_code, lines }),
+      o => `${o.order_no}로 발주했습니다. [발주서 인쇄]로 거래처에 보내고, 입고는 [입고처리]에서 합니다.`, { form: f, after: (o, s) => { s.sel = o.order_no; s.prefill = null; } });
   }
   if (f.id === "rcv-form") {
-    const [no, line] = s.sel.split("/");
-    run(() => api("POST", `/receiving${S()}/receipts`, { order_no: no, order_line: +line, qty: +f.qty.value, ...(f.advice.value ? { advice_no: f.advice.value } : {}) }),
-      r => { cache.advice = ""; return `${r.receipt_no} 입고를 등록했습니다. ${r.inspection_required ? "이 사업장은 품질 검사 뒤 재고에 반영합니다." : "바로 재고에 반영할 수 있습니다."}`; });
+    if (f.inert) return;
+    const site = S(), [no, line] = s.sel.split("/"), qty = +f.qty.value, advice = f.advice.value;
+    run(() => api("POST", `/receiving${site}/receipts`, { order_no: no, order_line: +line, qty, ...(advice ? { advice_no: advice } : {}) }),
+      r => `${r.receipt_no} 입고를 등록했습니다. ${r.inspection_required ? "이 사업장은 품질 검사 뒤 재고에 반영합니다." : "바로 재고에 반영할 수 있습니다."}`,
+      { form: f, after: () => { cache.advice = ""; } });
   }
   if (f.id === "dlg-form" && f.dataset.kind === "vend") {
     const vendors = [...f.querySelectorAll("input[name=vendor]:checked")].map(i => i.value);
     if (!vendors.length) return say("거래처를 하나 이상 고르세요.", true);
-    $("#dlg").close(); s.tab = 1;
-    return run(() => api("POST", `/purchase${S()}/rfqs/${s.sel}/vendors`, { vendors }), `거래처 ${vendors.length}곳을 발송 대상에 더했습니다.`);
+    $("#dlg").close();
+    return run(() => api("POST", `/purchase${S()}/rfqs/${s.sel}/vendors`, { vendors }), `거래처 ${vendors.length}곳을 발송 대상에 더했습니다.`, { after: (_, s) => { s.tab = 1; } });
   }
   if (f.id === "fix-form") return savePriceFix(f).catch(fail);
   if (f.id === "dlg-form") {
@@ -828,13 +948,15 @@ document.addEventListener("submit", e => {
     run(() => api("POST", `/purchase${S()}/${path}/${f.dataset.no}/close`, { reason: f.reason.value }), `${f.dataset.no}을(를) 종결했습니다.`);
   }
   if (f.id === "pol-form") {
-    const p = cache.polAdmin, types = Object.keys(p.types), body = { note: f.note.value };
+    if (f.inert) return;
+    const site = S(), p = cache.polAdmin, types = Object.keys(p.types), body = { note: f.note.value };
     for (const side of ["require", "respond"]) body[side] = Object.fromEntries(p[side].map(x => [x.key, types.map(t => f.elements[`${side}.${x.key}.${t}`].value).join("")]));
-    run(async () => { const r = await api("PUT", `/purchase${S()}/admin/rfq-policy`, body); cache.pol = {}; return r; },
-      r => `견적요청정책 v${r.version}을(를) 저장했습니다. 새 견적요청서부터 씁니다.`);
+    run(async () => { const r = await api("PUT", `/purchase${site}/admin/rfq-policy`, body); cache.pol = {}; return r; },
+      r => `견적요청정책 v${r.version}을(를) 저장했습니다. 새 견적요청서부터 씁니다.`, { form: f });
   }
   if (f.id === "m-form") {
-    const ent = cur.slice(2), [label, flds, mode] = MASTER[ent], body = {}, sel = !mode && s.sel ? cache[ent].find(r => rowKey(ent, r) === s.sel) : null;
+    if (f.inert) return;
+    const site = S(), ent = cur.slice(2), [label, flds, mode] = MASTER[ent], body = {}, sel = !mode && s.sel ? cache[ent].find(r => rowKey(ent, r) === s.sel) : null;
     for (const [col, , o = {}] of flds) {
       if (o.key && sel) { body[col] = sel[col]; continue; }
       const el = f.elements[col];
@@ -844,10 +966,10 @@ document.addEventListener("submit", e => {
     if (ent === "policies" && body.policy_version == null)
       body.policy_version = Math.max(0, ...cache.policies.filter(p => p.site_code === body.site_code).map(p => p.policy_version)) + 1;
     run(async () => {
-      const row = await api("PUT", `/master${S()}/admin/${ent}`, body);
-      if (!mode) s.sel = rowKey(ent, row);
+      const row = await api("PUT", `/master${site}/admin/${ent}`, body);
       if (["employees", "permissions", "sites"].includes(ent)) await loadAccounts();
-    }, `${label}을(를) 저장했습니다.`);
+      return row;
+    }, `${label}을(를) 저장했습니다.`, { form: f, after: (row, s) => { if (!mode) s.sel = rowKey(ent, row); } });
   }
 });
 api("GET", "/session").then(user => {
