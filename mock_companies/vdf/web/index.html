@@ -17,6 +17,7 @@
   * { box-sizing: border-box; }
   body { margin: 0; font: 14px/1.5 "72", "72full", Arial, Helvetica, "Malgun Gothic", sans-serif; color: var(--ink); background: var(--bg); word-break: keep-all; }
   button, input, select, textarea { font: inherit; color: inherit; }
+  input, select, textarea { scroll-margin-top: 72px; }  /* 누락 칸으로 옮길 때 이름표까지 보이게 */
   input, select, textarea { min-height: 36px; padding: 5px 9px; border: 1px solid var(--field); border-radius: 4px; background: #fff; }
   input:hover, select:hover, textarea:hover { border-color: var(--p); }
   input[type=checkbox], input[type=radio] { min-height: 0; width: 16px; height: 16px; accent-color: var(--p); }
