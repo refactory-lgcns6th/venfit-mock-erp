@@ -251,7 +251,7 @@ const prStep = pr => pr.status.code === "30" && pr.lines.every(l => l.remaining 
 const prBadge = pr => {
   const st = prStep(pr);
   if (pr.deleted) return '<span class="badge bad">삭제</span>';
-  return badge(ST.pr[st], st !== "done", Object.fromEntries(PR_FLOW)[st]) + (pr.lines.some(l => l.deleted) ? " 일부 삭제" : "");
+  return badge(ST.pr[st], st !== "done", Object.fromEntries(PR_FLOW)[st]) + (pr.lines.some(l => l.deleted) ? ' <span class="badge bad">일부 삭제</span>' : "");
 };
 const docBadge = st => badge(ST.rfq[st], ["draft", "sent"].includes(st));  // 발송 건의 RFQ 상태. 발송 전·발송됨은 진행 중
 // 구매 오더 상태: 발주서 메일이 발송됐으면 Sent, 아니면 Not Yet Sent
@@ -490,8 +490,8 @@ const offerCell = o => o.lines.map(l => `${esc(l.item_code || l.item_name)} ${l.
 const deletablePrLines = pr => pr.lines.filter(l => !l.deleted && !l.ordered_milli);
 const deletePrDialog = () => dialog("delete-pr", "구매요청 품목 삭제",
   `<fieldset><legend>삭제할 품목</legend>${deletablePrLines(cache.pr).map(l =>
-    `<div><label><input type="checkbox" name="line" value="${l.line_no}"> ${l.line_no} · ${esc(l.item_name || l.item_code)}</label></div>`).join("")}</fieldset>
-  <label>삭제 사유 <textarea name="reason" required></textarea></label><p role="alert"></p>`,
+    `<label class="chk"><input type="checkbox" name="line" value="${l.line_no}"> ${l.line_no} · ${esc(l.item_name || l.item_code)}</label>`).join("")}</fieldset>
+  <label>삭제 사유 <textarea name="reason" style="min-height:70px" required></textarea></label><p role="alert"></p>`,
   '<button class="btn primary" type="submit">선택 품목 삭제</button>');
 async function prForm(v) {
   const pr = cache.pr = await api("GET", `/purchase/purchase-requests/${v.pr}`), isBuyer = me.role === "buyer", open = pr.lines.some(l => l.remaining > 0);
