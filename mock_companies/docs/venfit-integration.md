@@ -2,7 +2,7 @@
 
 Ven:Fit ERP 어댑터가 두 mock 고객사 ERP에 붙을 때 지키는 계약이다. 연동 계약은 이 문서에만 적는다. 실행·계정·직원 화면은 [mock_companies/README.md](../README.md)에 있다.
 
-- 기준: `feature/keycloak-erp-token`(49fe31c) 코드와 `mock_companies/tests/`.
+- 기준: `feature/pr-delete-status`(71a8f5d) 코드와 `mock_companies/tests/`.
 - 예시 값(`M20101`, `E2001`, `0010001042`, `QP20261201001`)은 시연 데이터다. `python -B run.py --reset --demo`로 넣는다. 시연 데이터 없이 띄우면 회사와 관리자 계정만 있다.
 
 ## 1. 접속
@@ -16,7 +16,7 @@ Ven:Fit ERP 어댑터가 두 mock 고객사 ERP에 붙을 때 지키는 계약�
 | 권한 단위 | 역할(requester·buyer·approver·admin·reader) × 회사·사업장 | 사번 × 사업장 × 메뉴 × 행위 |
 | 본문 | JSON. 조회는 OData V2 `{"d": ...}` | JSON |
 
-- gateway는 3·4절 표의 경로만 연다. 승인, 발주, 입고 처리, 기준정보 관리, `/internal/...`은 404다.
+- gateway는 3·4절 표의 경로만 연다. 승인, 품목 삭제, 발주, 입고 처리, 기준정보 관리, `/internal/...`은 404다.
 - 직원 화면(8100, 8200)과 gateway는 같은 계정·권한·잠금을 쓴다. 직원 화면 경로와 직원 세션은 gateway에서 404다.
 - `run.py`, `docker compose`, kind(`deploy/local-up.ps1`) 어느 쪽으로 띄워도 주소가 같다.
 
@@ -136,6 +136,7 @@ curl -s -H "Authorization: Bearer $DODAM_TOKEN" 'http://127.0.0.1:8201/erp/purch
 - `A_PurchaseOrderHistory` 행마다 약속 납기 `AgreedDeliveryDate`와 입고 이력 `GoodsReceipts[]`(`PostingDate`, `Quantity`, `GoodsMovementType` 101·102, `IsReversal`)가 있다. 확정된 구매 오더만 나온다.
 - 사업자등록번호로 거래처를 찾으려면 `A_BusinessPartnerTaxNumber?$filter=BPTaxNumber eq '0000001001'`을 부른다. 하이픈 없는 10자리이고, `BusinessPartner`가 거래처 코드(`Supplier`)다. 번호가 없는 거래처는 행이 없다. 도담 `biz_no`는 하이픈이 있으므로 숫자만 남겨 비교한다.
 - `A_SupplierQuotationItem.AwardedQuantity`는 낙찰 수량이다. 낙찰 전에는 `"0"`이다.
+- `A_PurchaseRequisitionItem.IsDeleted`는 품목이 삭제되면 `"X"`, 아니면 `""`다. 삭제된 행도 목록·상세에 계속 나온다(404로 바꾸지 않음). `RequestedQuantity`는 원래 수량 그대로이므로 `"X"`면 남은 수량을 0으로 본다. 모든 행이 삭제되면 구매요청 전체가 삭제된 것이다(`tests/test_pr_delete.py` `test_vdf_delete_access_and_transitions`).
 
 메일(쓰기 buyer, GET buyer·reader)
 
@@ -156,13 +157,14 @@ curl -s -H "Authorization: Bearer $DODAM_TOKEN" 'http://127.0.0.1:8201/erp/purch
 | `purchase_requisition`(10자리), `items`(5자리 품목 번호 배열), `supplier`, `contact_code`, `currency`, `submission_deadline`(ISO, 미래) | 필수 | — |
 | `request_for_quotation`(10자리, 발행된 RFQ) | — | 필수 |
 
-- RFQ 초안 조건: 구매요청 2차 승인, 품목 잔량 있음, 기한이 미래, 거래처 담당자가 사용 중, 구매조직 차단 없음, `recipient`가 담당자 이메일. 어긋나면 422 `RFQ_INPUT_INVALID`다.
+- RFQ 초안 조건: 구매요청 2차 승인, 품목 잔량 있음(삭제된 행은 잔량 0), 기한이 미래, 거래처 담당자가 사용 중, 구매조직 차단 없음, `recipient`가 담당자 이메일. 어긋나면 422 `RFQ_INPUT_INVALID`다.
 - 처음 발송에 성공하면 ERP가 RFQ와 입찰 공급사를 만들고 발행한다(`RFQLifecycleStatus: "Published"`). 응답 `request_for_quotation`에 RFQ 번호가 온다. 발송이 실패하면 RFQ는 `InPreparation`이고 그 RFQ로 견적을 기록하면 422다.
+- 아직 발송하지 않은 `RFQ` 메일은 포함된 품목이 삭제되면 발송(`dispatch`) 때 422 `RFQ_INPUT_INVALID`가 난다. 이미 발행된 RFQ의 `INQUIRY` 메일은 삭제 뒤에도 보낼 수 있다.
 - dispatch 응답은 200(`delivery_status` `accepted`·`failed`) 또는 202(`pending`·`unknown`)다. 202면 같은 키로 dispatch를 다시 부른다. ERP가 Mailpit(`VDF_MAILPIT_URL`)에서 발송을 확인한다. SMTP는 `VDF_SMTP_HOST`·`VDF_SMTP_PORT`(기본 127.0.0.1:1025)다.
 - 초안 수정(`PUT`), 읽음 표시, 발주서(`PO`) 메일은 직원 화면만 한다. 연동에서 `kind`나 `template`이 `PO`면 403이다. 직원 화면에서 만든 메일은 연동 approve가 409다.
 - 낙찰이나 발주가 생기면 그 RFQ에 걸린 보내지 않은 메일은 닫힌다(409 `MAIL_CLOSED`).
 - 받은 메일은 사용자 사업장 것을 모두 준다(통신 사용자는 회사 전체). RFQ 회신을 고르는 일은 Ven:Fit Mail 어댑터가 한다. `request_for_quotation`은 회신이 이어진 RFQ 번호이고, 발주서 회신이나 미연결이면 `null`이다.
-- 근거 테스트: `test_vdf_sap` `test_mail_only_publishes_after_confirmed_delivery`, `test_staff_mail_cannot_be_approved_through_external_api`, `test_vdf_mail_inbound`.
+- 근거 테스트: `test_vdf_sap` `test_mail_only_publishes_after_confirmed_delivery`, `test_staff_mail_cannot_be_approved_through_external_api`, `test_vdf_mail_inbound`, `test_pr_delete` `test_vdf_inquiry_and_pending_rfq_mail`.
 
 ## 4. 도담 허용 경로
 
@@ -186,10 +188,11 @@ curl -s -H "Authorization: Bearer $DODAM_TOKEN" 'http://127.0.0.1:8201/erp/purch
 | GET | `/purchase/sites/{site}/purchase-history?item=&vendor=` | PUR_ORD/read | 발주 이력, 입고 반영 `received_qty_milli`·`last_received_at` |
 | GET | `/receiving/sites/{site}/receipts?order_no=` | RCV/read | 입고 행: 입고·검사·재고 반영 |
 
-- 상신(`/submit`), 승인·반려·종결, 견적요청서, 발주 등록, 입고 처리는 직원 화면만 한다.
+- 상신(`/submit`), 승인·반려·종결, 품목 삭제(`/delete`), 견적요청서, 발주 등록, 입고 처리는 직원 화면만 한다.
 - 페이지가 없다. 목록은 조건에 맞는 전부를 준다.
 - 수량은 `*_milli`(1/1000 정수), 금액은 `*_minor`(통화 최소 단위 정수)다. 사람이 읽는 수량(`requested`, `remaining`)도 함께 온다.
 - 발주 행의 `quote: {response_id, line, rfq_no, selection_no}`는 그 발주가 쓴 견적·단가확정이다.
+- 청구품의의 `lines[].deleted`와 최상위 `deleted`는 `{at, by, reason}` 또는 `null`이다(모든 행이 삭제되면 최상위 `deleted`에 값이 들어감). 삭제된 행도 목록·상세에 계속 나오고 잔량은 0이다. 목록의 `open=1`은 종결되지 않은 품의를 뜻하므로 모두 삭제된 품의도 나온다(`tests/test_pr_delete.py` `test_dodam_delete_access_and_transitions`).
 
 ## 5. 문서번호
 
@@ -295,6 +298,7 @@ dispatch {"approval_key": "vf-appr-0001", "revision": 1} → 200 {"request_for_q
 - 단가나 납기일이 없는 견적도 기록된다. 직원이 견적 수정으로 채우기 전에는 발주가 409다.
 - 낙찰(6.4)을 기록하지 않아도 직원은 최신 견적으로 발주할 수 있다.
 - 수정은 `SupplierQuotation`과 헤더 `If-Match: "rev-N"`을 함께 보낸다. 같은 견적 번호, 200, `ETag: "rev-N+1"`이다. 이전 판은 `A_SupplierQuotationHistory`로 본다. 신규 견적에 `If-Match`를 주면 400이다.
+- 삭제된 구매요청 품목행이 하나라도 있으면 문서 전체가 422 `PR_ITEM_DELETED`로 거절된다(행 번호는 오류 메시지). 삭제된 행을 빼고 새 `ExternalReference`로 다시 보낸다. 이미 접수된 `ExternalReference`의 재전송은 삭제 뒤에도 처음 결과를 준다(`tests/test_pr_delete.py` `test_vdf_replays_quote_and_award_after_delete`).
 
 ### 6.4 VDF 낙찰(업체 선정)
 
@@ -315,6 +319,7 @@ dispatch {"approval_key": "vf-appr-0001", "revision": 1} → 200 {"request_for_q
 - 견적은 `QTNLifecycleStatus: "Awarded"`가 되고 구매 오더는 생기지 않는다. 구매 오더는 ERP 구매 담당자가 직원 화면에서 만든다.
 - 낙찰 뒤에는 그 견적을 고치거나 다시 낙찰할 수 없다(409 `QUOTE_CLOSED`).
 - `AwardedQuantity`는 견적 수량과 구매요청 잔량을 넘을 수 없다(422 `AWARD_INVALID`).
+- 삭제된 구매요청 품목행이 하나라도 있으면 문서 전체가 422 `PR_ITEM_DELETED`로 거절된다(행 번호는 오류 메시지). 삭제된 행을 빼고 새 `ExternalReference`로 다시 보내며, 이미 접수된 `ExternalReference`의 재전송은 처음 결과를 준다.
 
 ### 6.5 도담 청구품의 등록
 
@@ -354,6 +359,7 @@ dispatch {"approval_key": "vf-appr-0001", "revision": 1} → 200 {"request_for_q
 - 승인되고 종결되지 않은 품의만 받는다.
 - 행마다 `delivery_on`(YYYY-MM-DD)이나 `lead_days` 중 하나 이상이 필요하다. `currency` 기본값은 `KRW`다. `quote_no`·`valid_till`·`source_ref`·`unit_price_minor`는 확인된 경우 보낸다.
 - 수정 견적은 새 `external_ref`와 `previous_external_ref`(최신 판)를 보낸다. 새 `erp_registration_no`와 다음 `revision`이 나온다. 최신 판이 아니면 409 `QUOTE_VERSION_CONFLICT`다.
+- 삭제된 품목행이 하나라도 있으면 문서 전체가 422 `PR_ITEM_DELETED`로 거절된다(행 번호는 `error.request_line`). 삭제된 행을 빼고 새 `external_ref`로 다시 보낸다. 이미 접수된 `external_ref`의 재전송은 삭제 뒤에도 처음 결과를 준다(`tests/test_pr_delete.py` `test_dodam_replays_quote_selection_and_correction_after_delete`).
 
 ### 6.7 도담 단가확정(업체 선정)
 
@@ -375,6 +381,7 @@ dispatch {"approval_key": "vf-appr-0001", "revision": 1} → 200 {"request_for_q
 - 바꾸려면 `.../selections/{selection_no}/corrections`에 같은 본문 형식을 보낸다. 대상이 이미 바뀌었으면 409 `SELECTION_SUPERSEDED`다. 이전 확정은 원래 `external_ref`로 계속 조회된다(`superseded_at`).
 - 견적행에 단가나 유효기한이 없으면 422 `QUOTE_NOT_ORDERABLE`다.
 - 발주는 생기지 않는다. 직원이 [발주등록]에서 확정 건을 불러온다.
+- 선정과 선정 정정 모두 삭제된 품목행이 하나라도 있으면 문서 전체가 422 `PR_ITEM_DELETED`로 거절된다(행 번호는 `error.request_line`). 삭제된 행을 빼고 새 `external_ref`로 다시 보내며, 이미 접수된 `external_ref`의 재전송은 처음 결과를 준다.
 
 ## 7. 멱등·재시도
 
@@ -433,6 +440,7 @@ VDF OData:
 | `RFQ_NOT_PUBLISHED`·`SUPPLIER_UNAVAILABLE`·`RFQ_ITEM_MISMATCH`·`PR_NOT_APPROVED`·`QUOTE_INVALID`·`AWARD_INVALID` | VDF | 422 | 업무 검증 실패 | 기록 |
 | `EXTERNAL_REF_CONFLICT` | 도담 | 409 | 같은 키에 다른 내용 | — |
 | `REQUEST_NOT_APPROVED`·`REQUEST_CLOSED`·`REQUEST_LINE_NOT_FOUND`·`QUOTE_LINE_NOT_FOUND`·`QUOTE_REJECTED`·`INVALID_PREVIOUS_QUOTE`·`QUOTE_NOT_ORDERABLE` | 도담 | 422 | 업무 검증 실패 | 기록 |
+| `PR_ITEM_DELETED` | VDF·도담 | 422 | 삭제된 구매요청·청구품의 품목행 포함(VDF는 메시지, 도담은 `error.request_line`에 행 번호) | 기록 |
 | `QUOTE_VERSION_CONFLICT`·`SELECTION_EXISTS`·`SELECTION_SUPERSEDED` | 도담 | 409 | 판·확정 충돌 | 기록 |
 
 ## 9. mock 가정
@@ -445,8 +453,10 @@ VDF OData:
 | VDF 사업자등록번호 | `A_BusinessPartnerTaxNumber`의 `BPTaxType`은 `KR2`, `BusinessPartner`는 거래처 코드와 같음 | 한국 사업자등록번호의 세금번호 유형 코드, 비즈니스 파트너 번호와 공급업체 번호의 관계 |
 | VDF CSRF 서명 키 | `VDF_CSRF_KEY`를 정하지 않으면 기동마다 새로 만듦 | — |
 | VDF `ZMOCK_PROCUREMENT_SRV` | 견적 기록·낙찰·접수 조회·견적 이력·발주 이력·담당자·단가 조건 | SAP 표준 OData에 없는 자리(10절) |
+| VDF 구매요청 품목 삭제 | `A_PurchaseRequisitionItem.IsDeleted`에 삭제 시 `"X"`, 아니면 `""` | 필드는 SAP API에 있으나 삭제 표시 값 `"X"` 여부 |
 | 도담 연동 권한 | 토큰 사번의 메뉴×행위 권한을 검사 | 실제 이카운트 API가 사용자 권한을 그대로 검사하는지 |
 | 도담 번호 | 5절 표 | 발주요청·수취 견적 번호 형식 |
+| 도담 청구품의 삭제 | `lines[].deleted`와 최상위 `deleted`를 `closed`와 같은 `{at, by, reason}` 또는 `null`로 반환 | 실제 이카운트 API의 삭제 표시 필드와 구조 |
 
 ## 10. 실제 ERP와 다른 점
 
@@ -470,3 +480,4 @@ VDF OData:
   - 부르는 곳: `server/actions.ts`(`createPr`·`handoff`·`pr`·`prices`), `server/agent.ts`(`pr`·`items`·`prs`·`prices`·`suppliers`), `server/api.ts`(`prs`), `server/recommendations.ts`(`pr`). 도담 호출은 없다.
 - VDF 메일 회신은 실제로 받지 않는다. 시연 데이터와 메일 서버 자리의 내부 경로(`POST /internal/inbox/{회사}/{사업장}`)로만 들어온다.
 - 도담 접수 시각 `processed_at`은 UTC, 단가확정 `selected_at`은 서버 현지 시각이다.
+- 직원이 VDF 화면에서 직접 쓰는 견적요청 메일은 삭제된 구매요청 품목행을 막지 않는다.
