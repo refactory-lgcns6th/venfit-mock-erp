@@ -462,13 +462,20 @@ function searchBox(v, placeholder, extra = "") {  // List Report 필터 바. ext
   $("#cp-search").innerHTML = `<form id="fbar" class="search" role="search" aria-label="필터"><label>검색 <input id="q" data-f="q" type="search" placeholder="${placeholder}" value="${esc(v.q || "")}"></label>${extra}
     <button class="btn primary" type="submit">실행</button></form>`;
 }
-async function act(fn, done, refreshMail = false) {
+const HANDLED = Symbol();
+async function act(fn, done, refreshMail = false, renderOnFail = false) {
   try {
-    const r = await fn(); say(typeof done === "function" ? done(r) : done); await render();
-    if (!refreshMail) return;
-    const view = trail.at(-1);
-    setTimeout(() => { if (view === trail.at(-1) && !$("#offer-form")) render(); }, 800);  // 다른 서비스가 이벤트(Kafka)로 반영하는 결과(메일 닫힘, 발송됨)를 한 번 더 읽는다
-  } catch (e) { fail(e); }
+    const r = await fn();
+    const msg = typeof done === "function" ? done(r) : done;
+    if (Array.isArray(msg)) say(...msg); else say(msg);
+  } catch (e) {
+    if (e !== HANDLED) fail(e);
+    if (!renderOnFail) return;
+  }
+  await render();
+  if (!refreshMail) return;
+  const view = trail.at(-1);
+  setTimeout(() => { if (view === trail.at(-1) && !$("#offer-form")) render(); }, 800);  // 다른 서비스가 이벤트(Kafka)로 반영하는 결과(메일 닫힘, 발송됨)를 한 번 더 읽는다
 }
 
 // ---------- 구매요청 ----------
@@ -1002,18 +1009,22 @@ async function sendMail(f) {
 }
 async function dlgAct(f, fn, done, refreshMail = false) {
   const btns = [...f.querySelectorAll("button[type=submit]")], alert = f.querySelector("[role=alert]");
+  const same = () => f.isConnected && $("#dlg").open;
   if (btns.some(b => b.disabled)) return;
   alert.textContent = ""; btns.forEach(b => b.disabled = true);
-  try {
-    const r = await fn();
-    $("#dlg").close();
-    say(typeof done === "function" ? done(r) : done);
-    await render();
-    if (refreshMail) { const view = trail.at(-1); setTimeout(() => { if (view === trail.at(-1) && !$("#offer-form")) render(); }, 800); }
-    return r;
-  } catch (e) {
-    alert.textContent = e.message; btns.forEach(b => b.disabled = false);
-  }
+  let ok;
+  await act(async () => {
+    try {
+      const r = await fn(); ok = true;
+      if (same()) $("#dlg").close();
+      return r;
+    } catch (e) {
+      if (!same()) throw e;
+      alert.textContent = e.message; btns.forEach(b => b.disabled = false);
+      throw HANDLED;  // 창 안에 오류를 보였으므로 act 의 토스트는 건너뛴다
+    }
+  }, done, refreshMail);
+  return ok;
 }
 
 // ---------- 기준정보 (관리자) ----------
@@ -1199,41 +1210,28 @@ document.addEventListener("submit", e => {
     const sups = checked(f, "input[name=sup]").map(i => ({ supplier: i.value }));
     v.tab = 1;
     dlgAct(f, () => api("POST", `/purchase/rfqs/${v.rfq}/suppliers`, { suppliers: sups }), `공급사 ${sups.length}곳을 추가했습니다.`)
-      .then(ok => ok && mailAllDialog(`공급사 ${sups.length}곳 추가 · 지금 메일을 보낼까요?`));  // 추가한 뒤 바로 보낼지 묻는다
+      .then(ok => ok && !$("#dlg").open && mailAllDialog(`공급사 ${sups.length}곳 추가 · 지금 메일을 보낼까요?`));  // 추가한 뒤 바로 보낼지 묻는다
   }
   if (f.id === "dlg-form" && kind === "award") {
     // 낙찰은 품목별 수량을 보낸다. 외부 낙찰 견적의 발주는 수량을 안 보내면 서버가 낙찰 수량으로 만든다. 409(잔량 초과 등)는 서버 문구 그대로 보인다
     const { order, offerId, mode, lines, loose, alts } = cache.awarding, drop = e.submitter?.value === "cancel" ? alts : [];
     const sent = lines.map(l => ({ order_line: l.order_line, ...(mode === "award" ? { qty: +val(`qty_${l.order_line}`) } : {}), ...(l.item_code ? {} : { item_code: val(`code_${l.order_line}`) || undefined }) }));
-    const btns = [...f.querySelectorAll("button[type=submit]")], alert = f.querySelector("[role=alert]");
-    if (btns.some(b => b.disabled)) return;
-    alert.textContent = ""; btns.forEach(b => b.disabled = true);
-    (async () => {
-      try {
-        await (mode === "price" ? api("POST", `/purchase/purchase-orders/${order}/confirm`, {})
-          : api("POST", `/purchase/purchase-orders/${order}/award`, { offer_id: offerId, ...(mode === "award" || loose.length ? { lines: sent } : {}) }));
-      } catch (err) {
-        alert.textContent = err.message; btns.forEach(b => b.disabled = false); return;
-      }
-      $("#dlg").close();
+    dlgAct(f, async () => {
+      await (mode === "price" ? api("POST", `/purchase/purchase-orders/${order}/confirm`, {})
+        : api("POST", `/purchase/purchase-orders/${order}/award`, { offer_id: offerId, ...(mode === "award" || loose.length ? { lines: sent } : {}) }));
       const failed = [];
       for (const s of drop) {
         try { await api("POST", `/purchase/purchase-orders/${s.order_id}/cancel`, { reason: "다른 공급사로 낙찰해 취소" }); }
         catch { failed.push(supName(s.supplier)); }
       }
-      if (failed.length) say(`발주는 만들었지만 ${failed.join(", ")}의 견적요청은 취소하지 못했습니다.`, true);
-      else say(`${{ award: "낙찰했습니다. 낙찰 수량으로 발주가 만들어졌습니다.", po: "낙찰 견적으로 발주를 만들었습니다.", price: "거래처 단가표의 단가로 발주를 확정했습니다." }[mode]}`
-        + `${drop.length ? ` 다른 공급사 ${drop.length}곳의 견적요청은 취소했습니다.` : ""} [발주서 이메일 보내기]로 공급사에 알리세요.`);
-      await render();
-      const view = trail.at(-1);
-      setTimeout(() => { if (view === trail.at(-1) && !$("#offer-form")) render(); }, 800);
-    })();
+      return failed;
+    }, failed => failed.length ? [`발주는 만들었지만 ${failed.join(", ")}의 견적요청은 취소하지 못했습니다.`, true]
+      : `${{ award: "낙찰했습니다. 낙찰 수량으로 발주가 만들어졌습니다.", po: "낙찰 견적으로 발주를 만들었습니다.", price: "거래처 단가표의 단가로 발주를 확정했습니다." }[mode]}`
+        + `${drop.length ? ` 다른 공급사 ${drop.length}곳의 견적요청은 취소했습니다.` : ""} [발주서 이메일 보내기]로 공급사에 알리세요.`, true);
   }
   if (f.id === "dlg-form" && kind === "mail-all") {
     $("#dlg").close();
-    sendAll().then(() => say("견적요청 메일을 보냈습니다. 발송 건이 '발송됨'으로 바뀝니다."), fail).then(() => render()).then(() => {
-      const view = trail.at(-1); setTimeout(() => { if (view === trail.at(-1) && !$("#offer-form")) render(); }, 800);
-    });
+    act(sendAll, "견적요청 메일을 보냈습니다. 발송 건이 '발송됨'으로 바뀝니다.", true, true);
   }
   if (f.id === "dlg-form" && kind === "mail")
     dlgAct(f, () => sendMail(f), cache.mail.template === "PO" ? "발주서 메일을 보냈습니다." : "견적요청 메일을 보냈습니다. 발송 건이 '발송됨'으로 바뀝니다.", true);
