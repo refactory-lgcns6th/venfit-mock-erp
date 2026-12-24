@@ -381,7 +381,7 @@ dispatch {"approval_key": "vf-appr-0001", "revision": 1} → 200 {"request_for_q
 - 바꾸려면 `.../selections/{selection_no}/corrections`에 같은 본문 형식을 보낸다. 대상이 이미 바뀌었으면 409 `SELECTION_SUPERSEDED`다. 이전 확정은 원래 `external_ref`로 계속 조회된다(`superseded_at`).
 - 견적행에 단가나 유효기한이 없으면 422 `QUOTE_NOT_ORDERABLE`다.
 - 발주는 생기지 않는다. 직원이 [발주등록]에서 확정 건을 불러온다.
-- 선정과 선정 정정 모두 삭제된 품목행이 하나라도 있으면 문서 전체가 422 `PR_ITEM_DELETED`로 거절된다(행 번호는 `error.request_line`). 삭제된 행을 빼고 새 `external_ref`로 다시 보내며, 이미 접수된 `external_ref`의 재전송은 처음 결과를 준다.
+- 선정과 선정 정정 모두 삭제된 품목행이 하나라도 있으면 문서 전체가 422 `PR_ITEM_DELETED`로 거절된다(행 번호는 `error.request_line`). 삭제된 행을 빼고 새 `external_ref`로 다시 보내며, 이미 접수된 `external_ref`의 재전송은 삭제 뒤에도 200과 같은 번호를 준다(본문은 현재 상태, §7).
 
 ## 7. 멱등·재시도
 
