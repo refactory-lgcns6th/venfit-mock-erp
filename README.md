@@ -227,7 +227,7 @@ python -B -m unittest discover -s ERP_second/tests -v
 | `ERP_first/` | yhi9839 |
 | `ERP_second/` | kmg8187 |
 
-- `feature/*` → `develop` → `main` 순서로 PR로만 합칩니다. 이슈·PR은 [org `.github` 레포](https://github.com/refactory-lgcns6th/.github)의 템플릿을 따릅니다.
+- `종류/이슈번호/내용`(예: `feat/12/login-api`) → `develop` → `main` 순서로 PR로만 합칩니다. 이슈·PR은 [org `.github` 레포](https://github.com/refactory-lgcns6th/.github)의 템플릿을 따릅니다.
 - 다른 사람 폴더를 고쳐야 하면 먼저 담당자에게 알립니다.
 - AI가 한 작업은 [docs/agent-log.md](docs/agent-log.md)에 남깁니다.
 
