@@ -225,7 +225,7 @@ def quote_items(c, order, offer, awarded=None):
                "PurchaseRequisition": doc_no("PR", origin["request_id"]),
                "PurchaseRequisitionItem": number(origin["request_idx"], 5),
                "ScheduleLineOrderQuantity": units(ln["offered_milli"]), "OrderQuantityUnit": origin["uom_code"],
-               "NetPriceQuantity": units(ln["basis_qty_milli"] if sap_pricing else 1000),
+               "NetPriceQuantity": units(purchase.price_basis(ln, sap_pricing)),
                "NetPriceAmount": units(ln["unit_minor"], money_scale(offer["currency"])),
                "DocumentCurrency": offer["currency"], "ScheduleLineDeliveryDate": odata_date(ln["delivery_on"]),
                "AwardedQuantity": units(amounts.get(no, 0))}
