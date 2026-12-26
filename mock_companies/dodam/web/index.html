@@ -613,7 +613,8 @@ async function scrRfq(id) {
 }
 async function rfqForm(s, p) {
   const reqs = await orderable();
-  const cand = reqs.flatMap(r => r.lines.filter(l => l.remaining > 0).map(l => ({ r, l, it: l.item_code ? cache.items.find(i => i.item_code === l.item_code) || { name: l.item_code, spec: "" } : { name: l.item_name, spec: l.spec } })));
+  // 칸 이름이 품목 순번이라, 유형만 바꿀 때 목록이 달라지면 입력값이 다른 품목에 붙음. 그때는 쓰던 목록을 그대로 씀(s.cand)
+  const cand = s.cand || reqs.flatMap(r => r.lines.filter(l => l.remaining > 0).map(l => ({ r, l, it: l.item_code ? cache.items.find(i => i.item_code === l.item_code) || { name: l.item_code, spec: "" } : { name: l.item_name, spec: l.spec } })));
   if (!cand.length) return `<h2>견적요청서 신규</h2>${hint("견적요청할 품목이 없습니다. 승인되고 종결되지 않았으며 잔량이 남은 청구품의 품목만 고를 수 있습니다.")}`;
   const t = s.type ||= "STANDARD", first = s.prefill?.request || cand[0].r.request_no, head = typeFields(p, t, "require", "header"), due = new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10);
   cand.sort((x, y) => (y.r.request_no === first) - (x.r.request_no === first));  // 연 청구품의의 품목이 맨 위
@@ -1059,8 +1060,8 @@ document.addEventListener("change", e => {
     const f = t.form, saved = [...(f.offType || []), ...[...f.elements].filter(el => el.name && el.name !== "rfq_type").map(el => ({
       name: el.name, type: el.type, value: el.value, checked: el.checked, files: el.type === "file" ? el.files : null }))];
     queue(async () => {
-      delete s.snap; s.type = t.value;
-      await render();
+      delete s.snap; s.type = t.value; s.cand = cache.cand;
+      try { await render(); } finally { delete s.cand; }
       const nf = $("#rfq-form"); if (!nf) return;
       nf.offType = [];
       for (const x of saved) {
