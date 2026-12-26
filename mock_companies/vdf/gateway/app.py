@@ -66,6 +66,7 @@ ERROR_CODES = {400: "INVALID_REQUEST", 401: "UNAUTHENTICATED", 403: "FORBIDDEN",
 
 app = App("vdf-gateway", extra_methods=True)
 verify = TokenVerifier("erp-vdf")
+READER = "VENFIT_COMM"  # 연동 조회 전용 계정. 관리자가 역할을 바꿔도 연동으로는 조회만 함
 
 
 def error_response(status, error):
@@ -172,7 +173,7 @@ def external(req):
             raise HttpError(403, "사용자가 없거나 잠겼습니다.")
         if status != 200:
             raise HttpError(502, "기준정보 서비스 응답 오류")
-        if req.method != "GET" and user["role"] == "reader":
+        if req.method != "GET" and (login == READER or user["role"] == "reader"):
             raise HttpError(403, "통신 사용자는 조회만 할 수 있습니다.")
         headers = {"X-Erp-User": "{company}/{plant}/{login}".format_map(user)}
         if root:

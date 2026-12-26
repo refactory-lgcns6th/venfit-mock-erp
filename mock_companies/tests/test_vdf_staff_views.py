@@ -183,6 +183,27 @@ assert.deepEqual(text.slice(1).split("\r\n"), ["공급사,금액", '"한결 ""�
 """
         subprocess.run(["node", "-"], input=screen[screen.index("const csvCell = "):screen.index("const plain = ")] + run, text=True, encoding="utf-8", check=True)
 
+    @unittest.skipUnless(shutil.which("node"), "화면 스크립트를 실행할 Node.js 필요")
+    def test_send_all_skips_old_draft_when_line_deleted(self):
+        screen = (Path(__file__).resolve().parents[1] / "vdf/web/index.html").read_text(encoding="utf-8")
+        start_at = screen.index("async function sendAll(")
+        run = r"""
+const assert = require("node:assert/strict");
+let calls;
+const cache = {}, staffDraft = () => true;
+const api = async (method, path) => { calls.push(`${method} ${path}`); return method === "GET" ? [{ id: "old", revision: 2 }] : { id: "new", revision: 1 }; };
+const send = async deleted => {
+  calls = []; cache.rfq = { lines: [{ deleted }, { deleted: false }], suppliers: [{ state: "draft", order_id: 1 }, { state: "sent", order_id: 2 }] };
+  await sendAll(); return calls;
+};
+(async () => {
+  assert.deepEqual(await send(false), ["GET /mail/documents?order_id=1", "POST /mail/documents/old/approve", "POST /mail/documents/old/dispatch"]);
+  assert.deepEqual(await send(true), ["POST /mail/documents", "POST /mail/documents/new/approve", "POST /mail/documents/new/dispatch"]);
+})().catch(e => { console.error(e); process.exit(1); });
+"""
+        subprocess.run(["node", "-"], input=screen[start_at:screen.index("async function supDialog(", start_at)] + run,
+                       text=True, encoding="utf-8", check=True)
+
     def create_pr(self, ref):
         from vdf.common import doc_id  # 서비스 주소를 읽는 모듈이라 start() 뒤에 가져온다
         status, body = vdf_client(self.api.base, "M20101")("POST", PR_HEADER, pr_body(ref))

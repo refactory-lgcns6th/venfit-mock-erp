@@ -996,14 +996,15 @@ async function approveDialog(kind, key) {
 const mailAllDialog = (title = "견적요청 메일 한 번에 보내기") => { const drafts = cache.rfq.suppliers.filter(s => s.state === "draft");
   if (drafts.length) dialog("mail-all", title, `<p>아래 ${drafts.length}곳에 견적요청서 내용으로 견적요청 메일을 보냅니다.</p>
     <ul>${drafts.map(s => `<li>${esc(supName(s.supplier))} · RFQ ${sapNo("rfq", s.order_id)}</li>`).join("")}</ul>
-    <p class="muted">받는 사람은 거래처 담당자 이메일입니다. 본문을 고쳐 보내려면 [취소] 후 공급사 줄의 [메일 보내기]를 누르세요.</p>`,
+    <p class="muted">받는 사람은 거래처 담당자 이메일입니다. 본문을 고쳐 보내려면 [취소] 후 공급사 줄의 [메일 보내기]를 누르세요.${cache.rfq.lines.some(l => l.deleted) ? " 삭제된 품목이 있어 저장해 둔 초안 대신 새 본문으로 보냅니다." : ""}</p>`,
     `<button class="btn primary" type="submit">${drafts.length}곳에 보내기</button>`); };
 // 발송 건 하나의 메일 초안(없으면 새로)을 연다
 const openMail = async (order, tpl = "RFQ") => compose((await api("GET", `/mail/documents?order_id=${order}`)).find(m => staffDraft(m, tpl))
   || await api("POST", "/mail/documents", { order_id: order, template: tpl }));
 async function sendAll() {
+  const gone = cache.rfq.lines.some(l => l.deleted);  // 삭제 전에 쓴 초안에는 삭제된 품목이 남아 있을 수 있어 새 본문으로 보냄
   for (const s of cache.rfq.suppliers.filter(x => x.state === "draft")) {
-    const m = (await api("GET", `/mail/documents?order_id=${s.order_id}`)).find(x => staffDraft(x, "RFQ")) || await api("POST", "/mail/documents", { order_id: s.order_id });
+    const m = (!gone && (await api("GET", `/mail/documents?order_id=${s.order_id}`)).find(x => staffDraft(x, "RFQ"))) || await api("POST", "/mail/documents", { order_id: s.order_id });
     await api("POST", `/mail/documents/${m.id}/approve`, { approval_key: crypto.randomUUID(), revision: m.revision });
     await api("POST", `/mail/documents/${m.id}/dispatch`, { outcome: "accepted" });
   }

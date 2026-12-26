@@ -61,7 +61,7 @@ curl -s -H "Authorization: Bearer $DODAM_TOKEN" 'http://127.0.0.1:8201/erp/purch
 
 ### 2.3 조회 전용 계정
 
-- `erp.write`가 있는 토큰으로 호출해도 VDF `VENFIT_COMM`은 역할이 `reader`라 쓰기(POST)가 403으로 막히고, 도담 `E0900`은 관리자가 쓰기 권한을 더 줘도 gateway가 쓰기(POST)를 403으로 막는다.
+- `erp.write`가 있는 토큰으로 호출해도 VDF `VENFIT_COMM`과 도담 `E0900`은 gateway가 쓰기(POST)를 403으로 막는다. 관리자가 VDF 역할을 바꾸거나 도담 쓰기 권한을 더 줘도 같다.
 - VDF `VENFIT_COMM`은 소속 사업장(`IC`)과 관계없이 회사 전체 사업장의 조회 허용 엔티티와 메일을 읽는다. 다른 회사 문서는 404다.
 - 두 계정 모두 직원 화면에는 로그인할 수 없다.
 - 근거 테스트: `tests/test_integration_auth.py`(`test_scope_and_account_problems_are_403`, `test_comm_reader_reads_every_plant_but_cannot_write`).
@@ -485,4 +485,4 @@ VDF OData:
   - 부르는 곳: `server/actions.ts`(`createPr`·`handoff`·`pr`·`prices`), `server/agent.ts`(`pr`·`items`·`prs`·`prices`·`suppliers`), `server/api.ts`(`prs`), `server/recommendations.ts`(`pr`). 도담 호출은 없다.
 - VDF 메일 회신은 실제로 받지 않는다. 시연 데이터와 메일 서버 자리의 내부 경로(`POST /internal/inbox/{회사}/{사업장}`)로만 들어온다.
 - 도담 접수 시각 `processed_at`은 UTC, 단가확정 `selected_at`은 서버 현지 시각이다.
-- 직원이 VDF 화면에서 새로 쓰는 견적요청 메일 본문에는 삭제된 구매요청 품목행이 들어가지 않고, 모두 삭제되었으면 409다. 삭제 전에 써 둔 초안은 고치거나 막지 않는다.
+- 직원이 VDF 화면에서 새로 쓰는 견적요청 메일 본문에는 삭제된 구매요청 품목행이 들어가지 않고, 모두 삭제되었으면 409다. 삭제 전에 써 둔 초안은 고치거나 막지 않지만, 여러 공급사에 한 번에 보내기는 그 초안 대신 새 본문으로 보낸다.
