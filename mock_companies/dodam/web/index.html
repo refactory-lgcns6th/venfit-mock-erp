@@ -601,7 +601,7 @@ async function scrRfq(id) {
   const s = S_(id), cmp = id === "rfqCmp";
   const [rfqs, vendors, items, p] = await Promise.all([api("GET", `/purchase${S()}/rfqs`), names("vendors"), names("items"), pol()]);
   Object.assign(cache, { vendors, items });
-  const days = period(rfqs.map(r => r.requested_on), s.c), vendor = hit(s, "vendor");
+  const days = period(rfqs.map(r => r.requested_on), s.c, cmp), vendor = hit(s, "vendor");
   const rows = qf(rfqs, s, r => r.rfq_no + r.title).filter(r => inPeriod(r.requested_on, days) && (!s.c?.vendor || r.vendors.some(v => vendor(v.vendor_code))));
   const right = s.sel === "new" ? await rfqForm(s, p) : s.sel ? await rfqDetail(s, p, cmp)
     : hint(cmp ? "견적요청서를 고르면 공급사 응답을 등록하고 품목별로 비교해 단가확정합니다." : "위 목록에서 견적요청서를 고르거나 툴바의 [신규]로 승인된 청구품의 품목을 견적요청합니다.");
