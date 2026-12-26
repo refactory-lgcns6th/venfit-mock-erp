@@ -1,6 +1,6 @@
 # 로고 이야기
 
-<img src="logo.svg" alt="test-repo 로고" width="96">
+<img src="logo.svg" alt="venfit-mock-erp 로고" width="96">
 
 - **마크**(`logo.svg`): 서로 모르는 두 ERP(VDF 청록, 도담 파랑)가 각자 통로 하나로 벤핏(검은 몸체)에 꽂히는 플러그입니다. 두 점은 Ven:Fit의 콜론(:)이기도 합니다.
 - **배너**(`banner.png`): 마크와 저장소 이름, 네 ERP의 색 표식. 배너 자체에 연둣빛 판이 있어 GitHub 라이트·다크 모드 모두에서 보입니다.

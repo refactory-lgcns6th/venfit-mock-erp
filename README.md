@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/images/brand/banner.png" alt="test-repo · Ven:Fit ERP 연동 테스트베드" width="100%">
+<img src="docs/images/brand/banner.png" alt="venfit-mock-erp · Ven:Fit ERP 연동 테스트베드" width="100%">
 
 <br>
 
@@ -182,7 +182,7 @@ Python 3.11 이상만 있으면 됩니다. 저장소 루트에서 실행합니�
 ## 저장소 구조
 
 ```text
-test-repo/
+venfit-mock-erp/
 ├── mock_companies/        VDF·도담 mock ERP (마이크로서비스, Kafka, kind·Argo CD)
 │   ├── vdf/ · dodam/    회사별 서비스: 기준정보 · 구매 · 메일|입고 · gateway · web
 │   ├── kit/               공통 HTTP 서버·DB·이벤트(아웃박스) 도구
@@ -227,7 +227,7 @@ python -B -m unittest discover -s ERP_second/tests -v
 | `ERP_first/` | yhi9839 |
 | `ERP_second/` | kmg8187 |
 
-- `feature/*` → `develop` → `main` 순서로 PR로만 합칩니다. 이슈·PR은 [org `.github` 레포](https://github.com/refactory-lgcns6th/.github)의 템플릿을 따릅니다.
+- `종류/이슈번호/내용`(예: `feat/12/login-api`) 브랜치에서 작업하고 `main`에 PR로만 합칩니다. 이슈·PR은 [org `.github` 레포](https://github.com/refactory-lgcns6th/.github)의 템플릿을 따릅니다.
 - 다른 사람 폴더를 고쳐야 하면 먼저 담당자에게 알립니다.
 - AI가 한 작업은 [docs/agent-log.md](docs/agent-log.md)에 남깁니다.
 
