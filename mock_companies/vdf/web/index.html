@@ -1138,7 +1138,7 @@ document.addEventListener("invalid", e => { const d = e.target.closest("details:
 $("#crumbs").addEventListener("click", e => { const b = e.target.closest("button[data-crumb]"); if (b) { trail = trail.slice(0, +b.dataset.crumb + 1); render(); } });
 // 조건을 고치고 바로 다른 곳을 누르면 클릭이 끝난 뒤에 다시 그린다. 누르는 도중에 그리면 누르던 단추가 없어져 클릭이 사라진다
 // 조건 칸 바깥(목록·저장·탭)의 클릭은 잡아 두었다가 다시 그린 화면의 같은 단추에 넘긴다. 그대로 두면 바뀌기 전 조건의 목록으로 실행된다
-let moving = "", waiting = null;
+let moving = "", waiting = null, passing = false;  // passing: 클릭을 넘기려고 다시 그리는 중. 이때 들어온 클릭은 무시해 두 번 실행되지 않게 한다
 const takeWaiting = () => { const fn = waiting; waiting = null; moving = ""; return fn; };
 const afterMove = fn => { if (moving === "pointer") waiting = fn; else if (moving === "tab") setTimeout(fn); else return fn(); };
 function twin(t) {  // 다시 그린 뒤 같은 단추를 찾는 함수. 목록이 달라져 어느 것인지 모르면 누르지 않는다
@@ -1151,11 +1151,12 @@ document.addEventListener("pointerdown", () => { moving = "pointer"; }, true);
 document.addEventListener("keydown", e => { moving = e.key === "Tab" ? "tab" : ""; }, true);
 for (const type of ["pointerup", "pointercancel"]) document.addEventListener(type, () => setTimeout(() => takeWaiting()?.()), true);
 document.addEventListener("click", async e => {
-  if (!waiting || e.target.closest("#fbar")) return;
+  if (!passing && (!waiting || e.target.closest("#fbar"))) return;
   e.preventDefault(); e.stopImmediatePropagation();
+  if (passing) return;
   const find = twin(e.target);
-  $("#main").inert = true;  // 다시 그리는 동안 이어지는 클릭이 밀려난 다른 줄에 닿지 않게 한다
-  try { await takeWaiting()(); } finally { $("#main").inert = false; }
+  passing = true;
+  try { await takeWaiting()(); } finally { passing = false; }
   const el = find(); el?.focus(); el?.click();
 }, true);
 let filtered = Promise.resolve();  // 바뀐 조건의 목록을 읽는 중이면 내보내기는 그 목록을 기다린다
