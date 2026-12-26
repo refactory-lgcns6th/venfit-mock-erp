@@ -1256,7 +1256,11 @@ document.addEventListener("submit", e => {
     $("#dlg").close();
     return render();
   }
-  if (f.id === "fbar") { f.querySelectorAll("[data-f]").forEach(x => v[x.dataset.f] = x.value); return refilter(); }  // 필터 바 [실행]
+  if (f.id === "fbar") {
+    takeWaiting();  // [실행]은 포커스를 옮길 때 예약한 조회도 함께 처리한다
+    f.querySelectorAll("[data-f]").forEach(x => v[x.dataset.f] = x.value);
+    return refilter();
+  }
   if (f.id === "pr-form") {
     const lines = [...f.querySelectorAll("#pr-lines tr")].map((tr, i) => { const g = n => tr.querySelector(`[name=${n}]`).value, code = g("item");
       return { line_no: (i + 1) * 10, qty: +g("qty"), need_by: g("line_need_by") || null, equipment: g("equipment"), note: g("note"),
