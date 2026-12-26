@@ -342,6 +342,8 @@ const closeScreen = id => queue(async () => {
 });
 const NEW = { reqReg: () => has("PUR_REQ", "create"), rfqReg: () => has("RFQ", "create"), ordReg: () => has("PUR_ORD", "create") };
 async function render() {
+  const on = document.activeElement?.closest(".cond :is(input, select, button)"), back = on && [...document.querySelectorAll(".cond :is(input, select, button)")].indexOf(on);
+  const from = layout.last;
   fnHome.append(fnEl); fnEl.innerHTML = "";
   syncChrome();
   $("#screen").inert = true; guide("");
@@ -349,6 +351,7 @@ async function render() {
     await (cur === "home" ? scrHome() : cur === "m-rfqpol" ? scrRfqPolicy() : cur.startsWith("m-") ? scrMaster(cur.slice(2)) : { reqReg: scrReq, reqApv: scrReq, rfqReg: scrRfq, rfqCmp: scrRfq, ordReg: scrOrd, rcv: scrRcv }[cur](cur));
   } catch (e) { fnHome.append(fnEl); $("#screen").innerHTML = ""; fail(e); }
   finally { $("#screen").inert = false; }
+  if (on && from === cur && document.activeElement === document.body) document.querySelectorAll(".cond :is(input, select, button)")[back]?.focus();  // 다시 그려도 쓰던 조건 칸에 초점을 둔다
   syncTools();
 }
 const draw = () => queue(render);
@@ -769,7 +772,8 @@ function rcvDialog() {
   const rows = cache.rcvLines.filter(l => l.not_arrived > 0), key = l => `${l.order_no}/${l.order_line}`;
   dialog("rcv", "발주적용 · 미도착 라인", grid([["선택", l => `<input type="checkbox" name="line" value="${esc(key(l))}" aria-label="${esc(key(l))} 고르기">`, "no"], ["발주/라인", l => esc(key(l))],
     ["거래처", l => esc(`${l.vendor} ${vendorName(l.vendor)}`)], ["품목코드", l => esc(l.item_code)], ...itemCols(), ["발주", l => l.ordered, "num"], ["미도착", l => l.not_arrived, "num"],
-    ["입고 수량", l => `<input name="qty" type="number" min="0.001" max="${l.not_arrived}" step="any" value="${l.not_arrived}" style="width:80px" aria-label="${esc(key(l))} 입고 수량">`]],
+    ["입고 수량", l => `<input name="qty" type="number" min="0.001" max="${l.not_arrived}" step="any" value="${l.not_arrived}" style="width:80px" aria-label="${esc(key(l))} 입고 수량">`],
+    ["입고의뢰번호", l => `<input name="advice" size="14" placeholder="필수인 사업장만" aria-label="${esc(key(l))} 입고의뢰번호">`]],
     rows, key, false, null, "미도착 라인이 없습니다.") + `<p role="alert" class="req"></p>`, rows.length ? `<button class="btn" type="submit">입고 등록</button>` : "");
 }
 // 청구적용: 발주할 잔량이 있는 품의와 그 단가확정 건. 고르면 발주 신규 화면이 그 건으로 열린다
@@ -925,7 +929,7 @@ document.addEventListener("click", e => {
     "req-apply": () => reqDialog().catch(fail),
     "req-pick": () => { $("#dlg").close(); delete s.snap; Object.assign(s, { sel: "new", prefill: { request: d.no, fix: d.fix } }); say(""); draw(); },
     look: () => lookDialog(d.look),
-    "look-pick": () => { $("#dlg").close(); (s.c ||= {})[d.look] = d.code; delete s.snap; draw(); },
+    "look-pick": () => { $("#dlg").close(); if (draftBlocks()) return; (s.c ||= {})[d.look] = d.code; delete s.snap; draw(); },
     "add-line": () => { $("#req-lines").insertAdjacentHTML("beforeend", cache.line); $("#req-form").dataset.dirty = "1"; },
     submit: () => run(() => api("POST", rq + "/submit", {}), "상신했습니다. 승인자의 결재를 기다립니다."),
     approve: () => run(() => api("POST", rq + "/approve", { comment: $("#apv-comment")?.value || "" }), "승인했습니다. 이제 견적요청하거나 [발주등록]에서 발주할 수 있습니다."),
@@ -978,12 +982,28 @@ document.addEventListener("keydown", e => {
   document.activeElement?.blur();  // 조회조건 칸에 쓰던 값을 먼저 반영한다
   b.click();
 });
+// 칸을 떠나며 다시 그리면 누르던 단추나 다음 칸이 없어진다. 초점이 옮겨지고 클릭이 끝난 뒤에 그린다
+let pressed = false, waiting = null;
+const settle = () => setTimeout(() => { pressed = false; const fn = waiting; waiting = null; fn?.(); });
+document.addEventListener("pointerdown", () => { pressed = true; }, true);
+for (const type of ["pointerup", "pointercancel", "dragend"]) document.addEventListener(type, settle, true);
+const afterMove = fn => { waiting = fn; if (!pressed) settle(); };
+// 조회조건을 바꾸면 화면을 다시 그리므로, 저장하지 않은 입력이 있으면 조건을 되돌리고 알린다
+function draftBlocks(t) {
+  if (!hasDraft()) return false;
+  if (t?.type === "checkbox") t.checked = t.defaultChecked;
+  else if (t?.options) t.value = ([...t.options].find(o => o.defaultSelected) || t.options[0]).value;
+  else if (t) t.value = t.defaultValue;
+  say("저장하지 않은 입력이 있습니다. 버리려면 툴바의 [조회]를 누른 뒤 조건을 바꾸세요.", true);
+  return true;
+}
 // 날짜는 숫자를 하나 칠 때마다 change 가 나므로 칸을 떠날 때 다시 조회한다
-document.addEventListener("focusout", e => { const s = S_(cur); if (s.dateDirty && e.target.matches("[type=date][data-c]")) { s.dateDirty = false; delete s.snap; draw(); } });
+document.addEventListener("focusout", e => { const s = S_(cur); if (s.dateDirty && e.target.matches("[type=date][data-c]")) { s.dateDirty = false; delete s.snap; afterMove(draw); } });
 document.addEventListener("change", e => {
   const s = S_(cur), t = e.target, cf = t.closest("#screen form");
   if (cf && !t.matches("[data-req-pick], [data-fix-pick], [data-rtype]")) cf.dataset.dirty = "1";
-  if (t.matches("[data-q]")) { delete s.snap; s.q = t.value; draw(); }
+  if (t.matches("[data-q], [data-c], [data-state]") && draftBlocks(t)) return;
+  if (t.matches("[data-q]")) { delete s.snap; s.q = t.value; afterMove(draw); }
   if (t.matches("[data-check], [data-checkall]")) {
     const all = [...document.querySelectorAll("[data-check]")], head = $("[data-checkall]");
     if (t === head) all.forEach(x => x.checked = t.checked);
@@ -993,9 +1013,9 @@ document.addEventListener("change", e => {
   }
   if (t.matches("[data-c]")) {
     (s.c ||= {})[t.dataset.c] = t.type === "checkbox" ? t.checked : t.value.trim();
-    if (t.type === "date") s.dateDirty = true; else { delete s.snap; draw(); }
+    if (t.type === "date") s.dateDirty = true; else { delete s.snap; afterMove(draw); }
   }
-  if (t.matches("[data-state]")) { delete s.snap; s.state = t.value; draw(); }
+  if (t.matches("[data-state]")) { delete s.snap; s.state = t.value; afterMove(draw); }
   if (t.matches("[data-req-pick]")) { delete s.snap; s.prefill = { request: t.value }; draw(); }
   if (t.matches("[data-fix-pick]")) { delete s.snap; s.prefill = { request: t.form.request.value, fix: t.value }; draw(); }
   if (t.matches("[data-rtype]")) {
@@ -1034,7 +1054,8 @@ document.addEventListener("submit", e => {
     return batch("일괄승인", [...s.checks], no => no, no => api("POST", `/purchase${site}/approval-requests/${no}/approve`, { comment }), refused).catch(fail);
   }
   if (f.id === "dlg-form" && f.dataset.kind === "rcv") {
-    const site = S(), list = [...f.querySelectorAll("input[name=line]:checked")].map(x => { const [order_no, line] = x.value.split("/"); return { order_no, order_line: +line, qty: +x.closest("tr").querySelector("[name=qty]").value }; });
+    const site = S(), list = [...f.querySelectorAll("input[name=line]:checked")].map(x => { const [order_no, line] = x.value.split("/"), tr = x.closest("tr"), advice_no = tr.querySelector("[name=advice]").value.trim();
+      return { order_no, order_line: +line, qty: +tr.querySelector("[name=qty]").value, ...(advice_no ? { advice_no } : {}) }; });
     if (!list.length || list.some(x => !(x.qty > 0))) return f.querySelector("[role=alert]").textContent = "입고할 라인을 고르고 수량을 적어 주세요.";
     $("#dlg").close();
     // 입고는 두 번 보내면 중복 등록되므로 실패하면 멈추고 다시 보내지 않는다

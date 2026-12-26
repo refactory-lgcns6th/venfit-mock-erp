@@ -467,7 +467,7 @@ async function openReply(order) {
   $("#offer-form input")?.focus();
 }
 async function render() {
-  const v = trail.at(-1);
+  const v = trail.at(-1), on = document.activeElement?.closest("#fbar [data-f], #fbar [type=submit]"), back = on && (on.dataset.f ? `#fbar [data-f="${on.dataset.f}"]` : "#fbar [type=submit]");
   const rfqs = me.role === "buyer" ? buyerRfqs(v) : null;
   const prs = me.role === "buyer" ? api("GET", "/purchase/purchase-requests") : null;
   refreshReplies(v, rfqs, prs);
@@ -482,6 +482,7 @@ async function render() {
     else if (v.sent) await sentForm(v);
     else await { home, pr: prList, rfq: rfqList, qt: qtList, po: orderList, inbox: inboxList, msg: msgList, cfg: cfgView }[v.menu](v, rfqs, prs);
   } catch (e) { fail(e); }
+  if (back && document.activeElement === document.body) $(back)?.focus();  // 필터 바를 다시 그려도 쓰던 칸에 초점을 둔다
   // 상세 화면은 제목이 머리에 있으므로 경로에는 상위 화면만 둔다
   $("#crumbs").innerHTML = trail.length === 1 ? `<span>${esc(MENUS[v.menu])}</span>` : trail.slice(0, -1).map((x, i) =>
     `<button type="button" data-crumb="${i}">${esc(x.label || MENUS[x.menu])}</button><span class="sep">/</span>`).join("");
@@ -817,7 +818,7 @@ async function orderForm(v) {
       ...(awarded ? [] : [btn("confirm", "단가표로 발주")]), btn("cancel", "취소")]
     : o.state === "purchase" ? [btn("mail", "발주서 이메일 보내기", !poSent(o, mails), 'data-tpl="PO"'), btn("print", "발주서 인쇄"), btn("cancel", "취소")] : [];
   const priced = o.lines.some(l => l.unit_minor != null);
-  const lines = o.state === "purchase" ? o.lines.filter(l => l.qty > 0) : o.lines;  // 다른 공급사에 낙찰된 품목은 수량 0으로 남는다
+  const lines = o.confirmed_at ? o.lines.filter(l => l.qty > 0) : o.lines;  // 다른 공급사에 낙찰된 품목은 수량 0으로 남는다
   $("#main").innerHTML = ohead(o.confirmed_at ? "구매 오더" : "견적 요청(RFQ)", `${ordNo(o)} ${o.confirmed_at ? poBadge(o, mails) : docBadge(o.state)}`, acts, [["공급사", esc(supName(o.supplier))], ["견적요청서", esc(r.title)],
       ["RFQ 번호", sapNo("rfq", o.order_id)], ["공급사 견적", mine.length ? sapNo("qt", o.order_id) : "-"], ["합계", priced ? won(o.total.gross_minor) : "-"]], o.state === "cancel" ? [["cancel", "취소"]] : DOC_STEPS, o.state)
     + `<div class="form"><div><div class="sheet">
@@ -1135,9 +1136,15 @@ async function retypeRfq(t) {
 }
 document.addEventListener("invalid", e => { const d = e.target.closest("details:not([open])"); if (d) d.open = true; }, true);
 $("#crumbs").addEventListener("click", e => { const b = e.target.closest("button[data-crumb]"); if (b) { trail = trail.slice(0, +b.dataset.crumb + 1); render(); } });
+// 칸을 떠나며 다시 그리면 누르던 단추나 다음 칸이 없어진다. 초점이 옮겨지고 클릭이 끝난 뒤에 그린다
+let pressed = false, waiting = null;
+const settle = () => setTimeout(() => { pressed = false; const fn = waiting; waiting = null; fn?.(); });
+document.addEventListener("pointerdown", () => { pressed = true; }, true);
+for (const type of ["pointerup", "pointercancel", "dragend"]) document.addEventListener(type, settle, true);
+const afterMove = fn => { waiting = fn; if (!pressed) settle(); };
 // 날짜는 숫자를 하나 칠 때마다 change 가 나므로 칸을 떠날 때 다시 조회한다
-$("#cp-search").addEventListener("change", e => { if (e.target.type === "date") return; const v = trail.at(-1); v[e.target.dataset.f] = e.target.value; render(); });
-$("#cp-search").addEventListener("focusout", e => { const t = e.target, v = trail.at(-1); if (t.type !== "date" || (v[t.dataset.f] || "") === t.value) return; v[t.dataset.f] = t.value; render(); });
+$("#cp-search").addEventListener("change", e => { if (e.target.type === "date") return; const v = trail.at(-1); v[e.target.dataset.f] = e.target.value; afterMove(render); });
+$("#cp-search").addEventListener("focusout", e => { const t = e.target, v = trail.at(-1); if (t.type !== "date" || (v[t.dataset.f] || "") === t.value) return; v[t.dataset.f] = t.value; afterMove(render); });
 document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.matches("tr[tabindex]")) e.target.click(); });
 document.addEventListener("change", e => {
   const t = e.target;
