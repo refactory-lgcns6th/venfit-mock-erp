@@ -13,6 +13,7 @@ from kit.oidc import TokenVerifier
 from kit.web import HttpError, make_gateway
 
 verify = TokenVerifier("erp-dodam")
+READER = "E0900"  # 연동 조회 전용 계정. 관리자가 쓰기 권한을 줘도 연동으로는 조회만 한다
 
 VENFIT_ROUTES = [(m, re.compile(p)) for m, p in (
     ("GET", r"/master/sites/[^/]+/(items|me|vendors|prices)"),
@@ -35,7 +36,12 @@ def authorize(req):
     if not any(m == req.method and p.fullmatch(path) for m, p in VENFIT_ROUTES):
         raise HttpError(404, "경로 없음")
     emp, _ = verify(req)
-    status, user = master(f"/internal/employees/{quote(emp, safe='')}")
+    if emp == READER and req.method != "GET":
+        raise HttpError(403, "조회 전용 계정은 조회만 할 수 있습니다.")
+    try:
+        status, user = master(f"/internal/employees/{quote(emp, safe='')}")
+    except (HttpError, ValueError):  # 연결 실패(503)와 깨진 응답도 아래에서 502 로 알린다
+        status = None
     if status == 404 or (status == 200 and user["locked"]):
         raise HttpError(403, "사용할 수 없는 사번입니다.")
     if status != 200:
