@@ -2,7 +2,7 @@
 
 Ven:Fit ERP 어댑터가 두 mock 고객사 ERP에 붙을 때 지키는 계약이다. 연동 계약은 이 문서에만 적는다. 실행·계정·직원 화면은 [mock_companies/README.md](../README.md)에 있다.
 
-- 기준: `feature/pr-delete-status`(71a8f5d) 코드와 `mock_companies/tests/`.
+- 기준: 이 문서와 같은 커밋의 코드와 `mock_companies/tests/`.
 - 예시 값(`M20101`, `E2001`, `0010001042`, `QP20261201001`)은 시연 데이터다. `python -B run.py --reset --demo`로 넣는다. 시연 데이터 없이 띄우면 회사와 관리자 계정만 있다.
 
 ## 1. 접속
@@ -61,7 +61,7 @@ curl -s -H "Authorization: Bearer $DODAM_TOKEN" 'http://127.0.0.1:8201/erp/purch
 
 ### 2.3 조회 전용 계정
 
-- `erp.write`가 있는 토큰으로 호출해도 VDF `VENFIT_COMM`은 역할이 `reader`라 쓰기(POST)가 403으로 막히고, 도담 `E0900`은 모든 사업장·메뉴 권한이 `read`뿐이라 쓰기(POST)가 403으로 막힌다.
+- `erp.write`가 있는 토큰으로 호출해도 VDF `VENFIT_COMM`은 역할이 `reader`라 쓰기(POST)가 403으로 막히고, 도담 `E0900`은 관리자가 쓰기 권한을 더 줘도 gateway가 쓰기(POST)를 403으로 막는다.
 - VDF `VENFIT_COMM`은 소속 사업장(`IC`)과 관계없이 회사 전체 사업장의 조회 허용 엔티티와 메일을 읽는다. 다른 회사 문서는 404다.
 - 두 계정 모두 직원 화면에는 로그인할 수 없다.
 - 근거 테스트: `tests/test_integration_auth.py`(`test_scope_and_account_problems_are_403`, `test_comm_reader_reads_every_plant_but_cannot_write`).
@@ -86,7 +86,7 @@ curl -s -H "Authorization: Bearer $DODAM_TOKEN" 'http://127.0.0.1:8201/erp/purch
 | 계정 없음·잠김, 업무 권한 없음, 조회 전용 계정으로 POST | 403 | VDF `FORBIDDEN`, 도담: 계정 없음·잠김은 `사용할 수 없는 사번입니다.`, 업무 권한 없음은 `권한이 없습니다: <사업장> / <메뉴> / <행위>` |
 | VDF CSRF 토큰 없음·불일치 | 403 | 헤더 `X-CSRF-Token: Required`, 본문 텍스트 `CSRF Token required` |
 | 다른 사업장·회사 문서 | 404 / 403 | VDF는 404(존재를 숨김, `VENFIT_COMM`은 다른 회사만 404). 도담은 그 사업장 권한이 없으면 403, 문서가 없으면 404 |
-| `ERP_TOKEN_ISSUER` 미설정, Keycloak 공개키 목록 조회 실패(5초 초과 포함), 기준정보 서비스 응답 오류 | 502 | 토큰 오류(401)로 보지 않음 |
+| `ERP_TOKEN_ISSUER` 미설정, Keycloak 공개키 목록 조회 실패(5초 초과 포함), 기준정보 서비스 연결 실패·응답 오류 | 502 | 토큰 오류(401)로 보지 않음 |
 
 - `X-Api-Key`, `X-Erp-User`, `X-Emp-No`, `Authorization: Basic`만 보내면 401이다(`tests/test_integration_auth.py` `test_token_problems_are_401`).
 - gateway는 거절을 다른 계정으로 바꿔 재시도하지 않는다. 토큰의 `empNo`로만 검사한다.
@@ -129,8 +129,9 @@ curl -s -H "Authorization: Bearer $DODAM_TOKEN" 'http://127.0.0.1:8201/erp/purch
 | | `A_IntegrationDocument` | GET | ExternalReference(필수) | — | buyer·reader |
 | | `A_SupplierQuotationHistory` | GET | ExternalReference, SupplierQuotation, Revision(앞 둘 중 하나 필수) | — | buyer·reader |
 | | `SupplierQuotationS4Request_In` | POST | — | — | buyer |
-| | `RecordAward` | POST | — | — | buyer |
+| | `RecordAward`(Ven:Fit 미사용) | POST | — | — | buyer |
 
+- Ven:Fit은 업체별 최종 유효 견적만 보내고 선정 결과는 보내지 않는다(API 명세 A-07).
 - "모두"는 잠기지 않은 사용자 전부다. reader는 통신 사용자다(2.3절).
 - 연결 확인은 `GET .../API_PRODUCT_SRV/A_Product?$top=1`로 한다. 현재 사용자 엔티티는 없다.
 - `A_PurchaseOrderHistory` 행마다 약속 납기 `AgreedDeliveryDate`와 입고 이력 `GoodsReceipts[]`(`PostingDate`, `Quantity`, `GoodsMovementType` 101·102, `IsReversal`)가 있다. 확정된 구매 오더만 나온다.
@@ -181,8 +182,8 @@ curl -s -H "Authorization: Bearer $DODAM_TOKEN" 'http://127.0.0.1:8201/erp/purch
 | POST | `/purchase/sites/{site}/approval-requests` | PUR_REQ/create | 청구품의 등록. `submit: true`면 상신까지 |
 | POST | `/purchase/sites/{site}/approval-requests/{no}/quotes` | RFQ/create | 공급사 견적 기록 |
 | GET | `/purchase/sites/{site}/integration-documents/quote/{external_ref}` | RFQ/read | 견적 접수 조회 |
-| POST | `/purchase/sites/{site}/approval-requests/{no}/selections` | PRC_FIX/create | 단가확정(업체 선정) 기록 |
-| POST | `/purchase/sites/{site}/approval-requests/{no}/selections/{selection_no}/corrections` | PRC_FIX/create | 단가확정 정정 |
+| POST | `/purchase/sites/{site}/approval-requests/{no}/selections` | PRC_FIX/create | 단가확정(업체 선정) 기록. Ven:Fit 미사용 |
+| POST | `/purchase/sites/{site}/approval-requests/{no}/selections/{selection_no}/corrections` | PRC_FIX/create | 단가확정 정정. Ven:Fit 미사용 |
 | GET | `/purchase/sites/{site}/integration-documents/selection/{external_ref}` | PRC_FIX/read | 단가확정 접수 조회 |
 | GET | `/purchase/sites/{site}/purchase-orders?request_no=` | PUR_ORD/read | 발주(직원이 등록) |
 | GET | `/purchase/sites/{site}/purchase-history?item=&vendor=` | PUR_ORD/read | 발주 이력, 입고 반영 `received_qty_milli`·`last_received_at` |
@@ -302,6 +303,8 @@ dispatch {"approval_key": "vf-appr-0001", "revision": 1} → 200 {"request_for_q
 
 ### 6.4 VDF 낙찰(업체 선정)
 
+Ven:Fit은 이 경로를 쓰지 않는다(3절).
+
 `POST .../ZMOCK_PROCUREMENT_SRV/RecordAward`, 헤더 `If-Match: "rev-N"`. 테스트 `test_quote_revision_replay_history_and_award_without_po`.
 
 ```json
@@ -362,6 +365,8 @@ dispatch {"approval_key": "vf-appr-0001", "revision": 1} → 200 {"request_for_q
 - 삭제된 품목행이 하나라도 있으면 문서 전체가 422 `PR_ITEM_DELETED`로 거절된다(행 번호는 `error.request_line`). 삭제된 행을 빼고 새 `external_ref`로 다시 보낸다. 이미 접수된 `external_ref`의 재전송은 삭제 뒤에도 처음 결과를 준다(`tests/test_pr_delete.py` `test_dodam_replays_quote_selection_and_correction_after_delete`).
 
 ### 6.7 도담 단가확정(업체 선정)
+
+Ven:Fit은 이 경로를 쓰지 않는다. 선정 결과는 ERP로 보내지 않는다(API 명세 A-07).
 
 `POST /erp/purchase/sites/IC/approval-requests/{no}/selections`. 테스트 `DodamSelectionTest.select`.
 

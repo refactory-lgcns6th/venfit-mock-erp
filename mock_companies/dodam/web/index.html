@@ -155,6 +155,8 @@ const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const won = n => (n ?? 0).toLocaleString("ko-KR");
 const quoteAmount = (n, currency) => n == null ? "미확인" : currency === "KRW" ? won(n) + "원" : `${won(n)} ${esc(currency)} (최소 단위)`;
+// 발주는 통화 하나로만 낸다. 통화가 섞인 예전 발주는 더한 값이 뜻이 없어 금액을 보이지 않는다
+const orderAmount = o => new Set(o.lines.map(l => l.currency)).size > 1 ? "통화 혼합" : quoteAmount(o.supply_amount_minor, o.lines[0]?.currency ?? "KRW");
 const today = () => new Date().toISOString().slice(0, 10);
 const btn = (act, label, data = "") => `<button type="button" class="btn" data-act="${act}" ${data}>${label}</button>`;
 let accounts = { sites: [], employees: [] }, session, me = { permissions: [] }, opened = [], cur = "home", st = {}, cache = {}, fixing = false;
@@ -335,18 +337,18 @@ async function scrOrd(id) {
   else if (o) {
     $("#fn").innerHTML = btn("po-print", "발주서 인쇄") + (o.order_state === "issued" && !o.closed && has("PUR_ORD", "close") ? btn("close-ord", "종결처리") : "");
     right = `<h2>발주 ${esc(o.order_no)}</h2>` + fields([["발주번호", esc(o.order_no)], ["발주일자", esc(o.ordered_on)], ["거래처", `${esc(o.vendor_code)} ${esc(vname(o.vendor_code))}`],
-      ["발주자", esc(o.ordered_by)], ["상태", ORD[o.order_state] || esc(o.order_state)], ["공급가액", won(o.supply_amount_minor) + "원"], ["구매단계설정", `v${o.policy_version}`],
+      ["발주자", esc(o.ordered_by)], ["상태", ORD[o.order_state] || esc(o.order_state)], ["공급가액", orderAmount(o)], ["구매단계설정", `v${o.policy_version}`],
       ["종결", o.closed ? `${esc(o.closed.at)} · ${esc(o.closed.reason)}` : ""]])
       + `<p class="next">${o.closed ? "종결된 발주입니다. 미입고 잔량은 조회로만 남고 더 입고할 수 없습니다." : o.order_state === "cancelled" ? "취소된 발주입니다."
         : "[발주서 인쇄]로 발주서를 뽑아 거래처에 보냅니다. 입고는 [입고처리]에서 하고, 남은 수량을 더 받지 않을 때는 [종결처리]합니다."}</p>`
       + dtabs([["품목", grid([["라인", l => l.line_no, "num"], ["청구품의", l => `${esc(l.source_request)}/${l.source_request_line}`], ["품목", l => esc(l.item_code)],
         ["발주수량", l => l.ordered, "num"], ["재고반영", l => l.posted, "num"], ["단가출처", l => (seeFix && l.quote?.selection_no ? "견적(단가확정)" : esc(BASIS[l.price_basis] || l.price_basis))
-          + (l.quote ? ` <small>${[seeFix && l.quote.selection_no, l.quote.rfq_no].filter(Boolean).map(esc).join(" · ")}</small>` : "")], ["단가", l => won(l.unit_price_minor), "num"],
-        ["금액", l => won(l.amount_minor), "num"]], o.lines, l => l.line_no) + `<p class="muted">재고반영 수량은 입고 서비스가 보내는 재고 반영 이벤트로 갱신됩니다.</p>`]], s);
+          + (l.quote ? ` <small>${[seeFix && l.quote.selection_no, l.quote.rfq_no].filter(Boolean).map(esc).join(" · ")}</small>` : "")], ["단가", l => quoteAmount(l.unit_price_minor, l.currency), "num"],
+        ["금액", l => quoteAmount(l.amount_minor, l.currency), "num"]], o.lines, l => l.line_no) + `<p class="muted">재고반영 수량은 입고 서비스가 보내는 재고 반영 이벤트로 갱신됩니다.</p>`]], s);
   }
   layout(qCond(s, "발주번호"), `<h2>발주 (${rows.length}건)</h2>` + grid([["발주번호", o => esc(o.order_no)], ["발주일자", o => esc(o.ordered_on)], ["거래처", o => esc(vname(o.vendor_code))],
     ["상태", o => `<span class="badge ${o.order_state}">${ORD[o.order_state] || esc(o.order_state)}</span>${o.closed ? " 종결" : ""}`],
-    ["공급가액", o => won(o.supply_amount_minor), "num"]], rows, o => o.order_no, true, s.sel, "발주가 없습니다."), right);
+    ["공급가액", orderAmount, "num"]], rows, o => o.order_no, true, s.sel, "발주가 없습니다."), right);
   const f = $("#ord-form");
   if (f) {  // 거래처를 바꾸면 그 거래처 단가부터 고른다
     const filter = () => f.querySelectorAll("select[name=price]").forEach(sel => {
@@ -378,7 +380,7 @@ async function orderForm(s, orders) {
       <label>수량 <input name="qty" type="number" min="0" max="${x ? q : l.remaining}" step="any" value="${x ? q : fix ? 0 : l.remaining}" required></label>
       ${x ? `<label>단가 <span>견적(단가확정) ${quoteAmount(x.unit_price_minor, x.currency)} <small>${esc(x.rfq_no)} ${x.revision}회차 · 견적 수량 ${x.offered_qty_milli / 1000} 중 남은 ${quoteLeft(x) / 1000}</small></span></label>`
         + (l.item_code ? "" : `<label>품목코드 지정 <select name="item_code" required><option value="">품목 선택</option>${cache.items.map(i => `<option value="${esc(i.item_code)}">${esc(i.item_code)} ${esc(i.name)} ${esc(i.spec)} (${esc(i.uom_code)})</option>`).join("")}</select></label>`)
-      : `<label>단가 <select name="price">${prices[i].map(x => `<option value="${esc(x.price_id)}" data-vendor="${esc(x.vendor_code ?? "")}">${x.vendor_code ? `${esc(x.vendor_code)} 거래처 단가` : "공통 품목 단가"} ${won(x.unit_price_minor)}원 (${esc(x.price_id)})</option>`).join("")
+      : `<label>단가 <select name="price">${prices[i].map(x => `<option value="${esc(x.price_id)}" data-vendor="${esc(x.vendor_code ?? "")}">${x.vendor_code ? `${esc(x.vendor_code)} 거래처 단가` : "공통 품목 단가"} ${quoteAmount(x.unit_price_minor, x.currency)} (${esc(x.price_id)})</option>`).join("")
         || `<option value="">오늘 유효한 단가 없음</option>`}</select></label>`}</fieldset>`; };
   return `<h2>발주 신규</h2><form class="card save" id="ord-form" data-req="${esc(no)}">
     <label>청구품의 <select name="request" data-req-pick>${reqs.map(x => `<option value="${esc(x.request_no)}" ${x.request_no === no ? "selected" : ""}>${esc(x.request_no)} ${esc(x.reason)}</option>`).join("")}</select></label>
@@ -400,8 +402,8 @@ function printPO(o) {  // K-ERP 구매 흐름의 발주서 출력. 화면에는 
     <p>아래와 같이 발주합니다.</p>
     <table><tr><th>No</th><th>품목코드</th><th>품명</th><th>규격</th><th>단위</th><th>수량</th><th>단가</th><th>금액</th></tr>
     ${o.lines.map((l, i) => { const it = item(l.item_code); return `<tr><td>${i + 1}</td><td>${esc(l.item_code)}</td><td>${esc(it.name)}</td><td>${esc(it.spec)}</td><td>${esc(it.uom_code)}</td>
-      <td class="num">${l.ordered}</td><td class="num">${won(l.unit_price_minor)}</td><td class="num">${won(l.amount_minor)}</td></tr>`; }).join("")}
-    <tr><th colspan="7">공급가액 합계 (부가세 별도)</th><td class="num"><b>${won(o.supply_amount_minor)}원</b></td></tr></table>`;
+      <td class="num">${l.ordered}</td><td class="num">${quoteAmount(l.unit_price_minor, l.currency)}</td><td class="num">${quoteAmount(l.amount_minor, l.currency)}</td></tr>`; }).join("")}
+    <tr><th colspan="7">공급가액 합계 (부가세 별도)</th><td class="num"><b>${orderAmount(o)}</b></td></tr></table>`;
 }
 
 // ---------- 견적요청등록 · 견적접수비교 (가상 고객사(도담) RFQ 작성 정책, 정책 표는 서버의 /rfq-policy) ----------

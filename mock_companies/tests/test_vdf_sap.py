@@ -160,6 +160,37 @@ class SapPurchaseTest(unittest.TestCase):
         for path in (RFQ + f"/A_RequestForQuotation('{old}')", QTN + f"/A_SupplierQuotation('{rfq}')"):
             self.assertEqual(self.api("GET", path)[0], 404, f"범위 밖 번호는 없음: {path}")
 
+    def test_staff_revision_keeps_price_basis(self):
+        """10개당 단가로 받은 견적을 직원이 고쳐 저장해도 합계·발주 금액이 열 배가 되지 않는다."""
+        from vdf.common import doc_id, doc_no
+        staff = self.staff["P20101"]
+        pr = self.create_pr("sap-basis-pr")
+        rfq = self.sent_rfq(pr, "sap-basis-mail")
+        order_id = doc_id("RFQ", rfq)
+        path = f"/purchase/purchase-orders/{order_id}"
+        quote = self.quote(pr, rfq, "sap-basis")
+        for item in quote["Items"]:
+            item.update(PriceBasisQuantity="10", NetPriceAmount="10000", QuotedTotalAmount="10000")
+        self.assertEqual(self.api("POST", QUOTE, quote)[0], 201)
+        st, offers = staff("GET", f"/purchase/purchase-requests/PR-{doc_id('PR', pr)}/offers")
+        self.assertEqual(st, 200, offers)
+
+        def body(**extra):
+            return {"external_number": "V01-Q1", "valid_till": later(30), "lines": [
+                {"order_line": n, "offered_qty": 10, "unit_minor": 10000, "delivery_on": later(10), **extra} for n in (1, 2)]}
+        for bad in (0, -1, 1_000_001, "x"):
+            with self.subTest(bad=bad):
+                self.assertEqual(staff("POST", path + "/offers", body(basis_qty=bad))[0], 400)
+        st, fixed = staff("POST", path + "/offers", body(basis_qty=10))
+        self.assertEqual((st, fixed["total"]["net_minor"], [ln["price_basis_milli"] for ln in fixed["lines"]]), (201, 20000, [10000, 10000]), fixed)
+        qtn = doc_no("QTN", order_id)
+        st, items = self.api("GET", filtered(QTN + "/A_SupplierQuotationItem", SupplierQuotation=qtn))
+        self.assertEqual((st, [(ln["NetPriceAmount"], ln["NetPriceQuantity"]) for ln in items["d"]["results"]]), (200, [("10000", "10")] * 2))
+        st, po = staff("POST", path + "/award", {"offer_id": fixed["offer_id"]})
+        self.assertEqual((st, po["total"]["net_minor"], [ln["basis_qty_milli"] for ln in po["lines"]]), (200, 20000, [10000, 10000]), po)
+        st, mail = staff("POST", "/mail/documents", {"order_id": order_id, "template": "PO"})
+        self.assertEqual((st, mail["body"].count("10,000원 / 10단위")), (201, 2), mail)
+
     def test_quote_only_award_and_missing_price_or_delivery(self):
         """낙찰 기록 없이 견적만으로 직원이 발주한다. 단가·납기일이 빠진 견적은 기록하되 직원이 채워야 발주된다."""
         from vdf.common import doc_id
