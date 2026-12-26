@@ -1,5 +1,7 @@
 """도담 직원 화면(#77): 추천견적 접수·직접 발주·외부 시스템 이름을 지우고(B3·B4·B6, D-01), 단가확정과 확정 건 불러오기 경로를 부른다. 서비스는 띄우지 않는다."""
 
+import shutil
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -17,7 +19,7 @@ class DodamWebTest(unittest.TestCase):
 
     def test_ux_structure_and_guards(self):
         for token in (
-            ".rcv-top .grid-wrap",
+            ".split.list > .pane:first-child .grid-wrap",
             ".status b { display: inline-block;",
             ".status.bad",
             "fnHome.append(fnEl)",
@@ -46,6 +48,42 @@ class DodamWebTest(unittest.TestCase):
         rfq_start = PAGE.index("견적요청서 (")
         rfq_cols = [PAGE.index(c, rfq_start) for c in ('["RFQ번호"', '["제목"', '["제출기한"', '["발송/응답"', '["유형"', '["청구품의"')]
         self.assertEqual(rfq_cols, sorted(rfq_cols))
+
+    def node(self, *parts):
+        """화면 스크립트 조각을 Node.js 로 실행한다. 조각은 (시작 표식, 끝 표식) 또는 코드 문자열."""
+        code = [p if isinstance(p, str) else PAGE[PAGE.index(p[0]):PAGE.index(p[1], PAGE.index(p[0]))] for p in parts]
+        subprocess.run(["node", "-"], input="\n".join(['const assert = require("node:assert/strict");', *code]), text=True, encoding="utf-8", check=True)
+
+    @unittest.skipUnless(shutil.which("node"), "화면 스크립트를 실행할 Node.js 필요")
+    def test_period_and_code_filters(self):
+        self.node(("const esc = ", "const won = "), 'let now = "2026-12-26"; const today = () => now, cache = {}, accounts = { employees: [] };',
+                  ("function period(", "const LOOK = "), """
+const docs = ["2026-06-01", "2026-09-20 10:00:00", "2026-12-13"];
+assert.deepEqual(period(docs), { from: "2026-09-13", to: "2026-12-26" });
+now = "2027-06-20";  // 시연 데이터보다 6개월 뒤에 띄워도 최근 문서가 나온다
+assert.deepEqual(docs.filter(d => inPeriod(d, period(docs))), docs.slice(1));
+now = "2026-07-01";  // 오늘보다 뒤 날짜의 문서도 나온다
+assert.deepEqual(docs.filter(d => inPeriod(d, period(docs))), docs);
+assert.equal(period(docs, {}, true).from, "2026-04-01");
+now = "2027-06-20";
+assert.equal(period(docs, {}, true).from, "2026-06-01");  // 승인 대기는 오래된 것도 빠지지 않는다
+assert.deepEqual(period(docs, { from: "2026-01-01", to: "2026-02-01" }), { from: "2026-01-01", to: "2026-02-01" });
+assert.deepEqual(period([]), { from: "2027-03-20", to: "2027-06-20" });
+const vendors = [{ vendor_code: "V10", name: "한길호스" }, { vendor_code: "V100", name: "동해포장" }], find = q => ["V10", "V100"].filter(codeHit(q, vendors, "vendor_code"));
+assert.deepEqual(find(""), ["V10", "V100"]);
+assert.deepEqual(find("v10"), ["V10"]);  // 등록된 코드와 같으면 그 코드만
+assert.deepEqual(find("V1"), ["V10", "V100"]);
+assert.deepEqual(find("동해"), ["V100"]);
+""")
+
+    @unittest.skipUnless(shutil.which("node"), "화면 스크립트를 실행할 Node.js 필요")
+    def test_grid_total_row(self):
+        self.node(("const esc = ", "const quoteAmount = "), ("function grid(", "const fields = "), r"""
+const rows = [{ n: 0.1 }, { n: 0.2 }, { n: 1200 }], cols = [["이름", () => "x"], ["수량", r => r.n, "num", r => r.n]];
+assert.match(grid(cols, rows, r => r.n), /<tfoot>.*<td class="num">1,200\.3<\/td>/);
+assert.doesNotMatch(grid(cols, [], r => r.n), /tfoot/);
+assert.doesNotMatch(grid(cols.slice(0, 1), rows, r => r.n), /tfoot/);
+""")
 
 
 if __name__ == "__main__":
