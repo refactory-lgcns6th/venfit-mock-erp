@@ -576,7 +576,7 @@ async function prForm(v) {
   v.label = prText(pr.request_key);
   // 이 요청 품목이 든 견적요청서의 공급사 견적(취소 건 제외)을 이 요청 품목만 남겨 본다
   const [rfqs, p] = await Promise.all([Promise.all(pr.rfqs.map(r => api("GET", `/purchase/rfqs/${r.id}`))), pol()]);
-  const quotes = rfqs.flatMap(r => r.suppliers.filter(s => s.offer && s.state !== "cancel").map(s => ({ ...s, rfq: r.title,
+  const quotes = rfqs.flatMap(r => r.suppliers.filter(s => s.offer && s.state !== "cancel").map(s => liveOffer(r, s)).map(s => ({ ...s, rfq: r.title,
     offer: { ...s.offer, lines: s.offer.lines.filter(l => l.request_line.startsWith(pr.request_key + "/")) } }))).filter(s => s.offer.lines.length);
   const docs = pr.documents, acts = [];
   if (myTurn(pr)) acts.push(btn(myTurn(pr), myTurn(pr) === "review" ? "1차 승인" : "2차 승인", 1));
@@ -711,7 +711,7 @@ const lowestNet = (ln, offers) => {
 // 견적 뒤에 삭제된 품목은 낙찰하지 않으므로 비교 합계에서 뺀다. 품목별 비용(attrs 의 _minor)도 합계에 들어 있어 같이 뺀다
 function liveOffer(r, s) {
   const gone = new Set(r.lines.filter(l => l.deleted).map(l => l.line_no)); if (!gone.size || !s.offer) return s;
-  const left = s.offer.lines.filter(x => !gone.has(x.order_line)), sum = k => left.some(x => x[k] == null) ? null : left.reduce((a, x) => a + x[k], 0);
+  const left = s.offer.lines.filter(x => !gone.has(x.order_line)), sum = k => !left.length || left.some(x => x[k] == null) ? null : left.reduce((a, x) => a + x[k], 0);
   const net_minor = sum("net_minor"), tax_minor = sum("tax_minor"), extra = s.offer.lines.filter(x => gone.has(x.order_line))
     .flatMap(x => Object.entries(x.attrs)).reduce((a, [k, v]) => a + (k.endsWith("_minor") ? v : 0), 0);
   return { ...s, offer: { ...s.offer, total: { net_minor, tax_minor, gross_minor: net_minor == null || tax_minor == null ? null : net_minor + tax_minor, charges_minor: s.offer.total.charges_minor - extra } } };
@@ -721,7 +721,7 @@ function compareSummary(r, offers) {
   const lines = r.lines.filter(l => !l.deleted), of = (s, ln) => s.offer.lines.find(y => y.order_line === ln.line_no);
   const per = offers.map(s => { const full = lines.filter(ln => eligibleLine(ln, s, of(s, ln))), t = s.offer.total;
     return { s, full: full.length, low: full.filter(ln => of(s, ln).net_minor === lowestNet(ln, offers)).length,
-      sum: full.length === lines.length && t.gross_minor != null ? t.gross_minor + (t.charges_minor || 0) : null }; });
+      sum: lines.length && full.length === lines.length && t.gross_minor != null ? t.gross_minor + (t.charges_minor || 0) : null }; });
   const sums = per.map(p => p.sum).filter(n => n != null);
   return { lines: lines.length, per, min: sums.length >= 2 ? Math.min(...sums) : null };
 }

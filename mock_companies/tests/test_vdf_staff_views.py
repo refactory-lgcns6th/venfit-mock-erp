@@ -164,6 +164,10 @@ const cheapGone = s([g(1, 1000, 1000), g(2, 2000, 2000), g(3, 1000, 100)], 3410,
 got = compareSummary(r, [cheapGone, dearGone].map(x => liveOffer(r, x)));
 assert.deepEqual([got.min, got.per.map(p => p.sum)], [3130, [3350, 3130]]);
 assert.equal(dearGone.offer.total.gross_minor, 12980);
+// 모두 삭제되면 배송비만으로 순위를 매기지 않고 금액은 미확인으로 둔다
+const none = { lines: r.lines.map(x => ({ ...x, deleted: { at: "x" } })) }, left0 = [cheapGone, dearGone].map(x => liveOffer(none, x));
+assert.deepEqual([compareSummary(none, left0).min, left0[0].offer.total.net_minor, left0[0].offer.total.gross_minor], [null, null, null]);
+assert.equal(compareSummary(none, [cheapGone, dearGone]).min, null);
 """
         subprocess.run(["node", "-"], input="\n".join((cut("const pendingReply = ", "const unreadMailCount"), cut("const within = ", "const supField"),
                        cut("const eligibleLine = ", "async function rfqForm("), run)), text=True, encoding="utf-8", check=True)
