@@ -143,9 +143,11 @@ cache.mail = { id: 7, recipient: "a@b.c", subject: "구제목", body: "본문", 
 const assert = require("node:assert/strict");
 let calls;
 const cache = {}, staffDraft = () => true;
-const api = async (method, path) => { calls.push(`${method} ${path}`); return method === "GET" ? [{ id: "old", revision: 2 }] : { id: "new", revision: 1 }; };
+let latest;
+const api = async (method, path) => { if (path === "/purchase/rfqs/9") return latest; calls.push(`${method} ${path}`); return method === "GET" ? [{ id: "old", revision: 2 }] : { id: "new", revision: 1 }; };
 const send = async deleted => {
-  calls = []; cache.rfq = { lines: [{ deleted }, { deleted: false }], suppliers: [{ state: "draft", order_id: 1 }, { state: "sent", order_id: 2 }] };
+  calls = []; cache.rfq = { id: 9, lines: [{ deleted: false }, { deleted: false }], suppliers: [{ state: "draft", order_id: 1 }, { state: "sent", order_id: 2 }] };
+  latest = { lines: [{ deleted }, { deleted: false }], suppliers: [...cache.rfq.suppliers, { state: "draft", order_id: 3 }] };  // 창을 연 뒤 삭제된 품목과 추가된 공급사
   await sendAll(); return calls;
 };
 (async () => {
