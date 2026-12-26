@@ -22,7 +22,7 @@ python -B mock_companies\run.py --reset --demo
 ```
 
 - 첫 줄은 의존성 설치, 둘째 줄은 빈 ERP(회사 + 본사 관리자 계정), 셋째 줄은 시연 데이터를 넣어 시작합니다.
-- `--reset`은 DB를 지우고 다시 만듭니다. `--demo`는 DB를 새로 만들 때만 시연 데이터를 넣습니다. 이어서 실행할 때는 `--reset`을 뺍니다. 기존 DB는 기동할 때 새 스키마로 갱신됩니다.
+- `--reset`은 DB를 지우고 다시 만듭니다. `--demo`는 DB를 새로 만들 때만 시연 데이터를 넣습니다. 이어서 실행할 때는 `--reset`을 뺍니다. 기존 DB는 기동할 때 새 스키마로 갱신됩니다. 폐지한 견적 접수함(`quote_inbox`·`quote_handoff`)의 기록은 옮기지 않고 지우므로, 필요하면 갱신 전에 DB 파일을 복사해 둡니다.
 - 한 회사만 띄우려면 `run.py vdf` 또는 `run.py dodam`, 서비스 하나만 띄우려면 `run.py vdf.purchase`를 씁니다(환경변수 `MOCK_ERP_SERVICE`로도 지정).
 - DB는 `mock_companies\data\`에 서비스마다 하나씩 생깁니다.
 - 연동 gateway 환경변수:
@@ -59,6 +59,7 @@ kind delete cluster --name mock-erp
 - 주소는 compose·`run.py`와 같습니다(8100/8101/8200/8201).
 - Argo CD는 이 저장소의 `develop` 브랜치에서 `mock_companies/deploy/k8s/{회사}`를 읽어 맞춥니다(자동 sync, prune, selfHeal). 다른 브랜치를 보게 하려면 `-Revision 브랜치이름`을 줍니다.
 - 코드를 고친 뒤에는 `-ImagesOnly`로 이미지만 다시 넣고 파드를 재시작합니다. 이미지는 저장소가 아니라 로컬에서 빌드하기 때문입니다.
+- 관리자 초기 비밀번호(`Demo!2026`)는 공개 저장소에 적힌 시연용 값입니다. 이 컴퓨터 밖에서 접속할 수 있게 띄우려면, 주소를 열기 전에 [관리자 비밀번호](#빈-erp의-관리자-비밀번호)와 시연 계정 비밀번호를 바꿉니다.
 - 시연 데이터는 서비스 PVC가 비어 있을 때만 들어갑니다. 빈 ERP로 되돌리려면 클러스터를 지우고 다시 띄웁니다.
 
 | 파일 | 내용 |

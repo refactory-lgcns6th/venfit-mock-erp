@@ -149,6 +149,34 @@ class DodamSelectionTest(unittest.TestCase):
         st, order = self.po("V200", path.rsplit("/", 1)[1], (1, 10, {"quote_response": self.responses(path)["V200"], "quote_line": 1}))
         self.assertEqual((st, order["supply_amount_minor"], self.current(path)), (201, 88_000, []), order)
 
+    def test_staff_web_hides_integration_routes(self):
+        """연동 전용 견적·선정 접수와 접수 조회는 권한이 있는 직원 세션에서도 404다."""
+        path = self.request("t4w")
+        buyer = self.staff["E2001"]
+        for method, target in (("POST", path + "/quotes"), ("POST", path + "/selections"), ("POST", path + "/selections/PF1/corrections"),
+                               ("GET", RESULTS + "t4w-s1"), ("GET", "/purchase/sites/IC/integration-documents/quote/t4w-q-V100"),
+                               ("POST", path.replace("/purchase/", "/purchase//", 1) + "/quotes")):
+            with self.subTest(method=method, target=target):
+                self.assertEqual(buyer(method, target, {} if method == "POST" else None)[0], 404)
+        self.assertEqual(self.api("GET", "/purchase/sites/IC/integration-documents/quote/t4w-q-V100")[0], 200)
+
+    def test_order_rejects_mixed_currencies(self):
+        """통화가 다른 단가를 한 발주에 더하지 않는다. 거절하면 발주가 남지 않고, 나누면 각각 발주된다."""
+        path = self.request("t4c", quotes=False)
+        no = path.rsplit("/", 1)[1]
+        st, q = self.api("POST", path + "/quotes", {"external_ref": "t4c-q", "vendor_code": "V100", "quote_no": "Q-USD", "currency": "USD", "valid_till": later(30), "lines": [
+            {"request_line": 1, "offered_qty_milli": 10_000, "quoted_total_minor": 5_000, "unit_price_minor": 500, "delivery_on": later(10)}]})
+        self.assertEqual(st, 201, q)
+        usd = (1, 10, {"quote_response": self.responses(path)["V100"], "quote_line": 1})
+        krw = (2, 1, {"price_basis": "vendor", "price_id": "P-FG50-V100"})
+        before = self.orders()
+        st, err = self.po("V100", no, usd, krw)
+        self.assertEqual((st, "KRW, USD" in err["error"]["message"]), (409, True), err)
+        self.assertEqual(self.orders(), before)
+        for line, currency in ((usd, "USD"), (krw, "KRW")):
+            st, order = self.po("V100", no, line)
+            self.assertEqual((st, order["lines"][0]["currency"]), (201, currency), order)
+
     def test_staff_price_fix(self):
         """직원 단가확정: 직원이 받은 견적 응답 품목행을 직접 골라 저장한다. 외부 참조·접수 기록 없이 같은 규칙(행마다 하나, 409, 정정, 불러오기)."""
         path = self.request("t5", quotes=False)

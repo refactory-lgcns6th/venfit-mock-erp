@@ -29,7 +29,7 @@ class DodamWebTest(unittest.TestCase):
             '$("#screen").inert = true',
             "form.inert = true",
             'details:not([open])',
-            "quoteAmount(v.response.charges_minor",
+            "liveSum(v, t => t.charges)",
             "배송비 포함 금액(부가세 별도)",
             "납기 초과",
             "단가확정/저장",
@@ -81,6 +81,7 @@ assert.deepEqual(find("동해"), ["V100"]);
         self.node(("const esc = ", "const quoteAmount = "), ("function grid(", "const fields = "), r"""
 const rows = [{ n: 0.1 }, { n: 0.2 }, { n: 1200 }], cols = [["이름", () => "x"], ["수량", r => r.n, "num", r => r.n]];
 assert.match(grid(cols, rows, r => r.n), /<tfoot>.*<td class="num">1,200\.3<\/td>/);
+assert.match(grid(cols, [...rows, { n: NaN }], r => r.n), /<tfoot>.*<td class="num"><\/td><\/tr><\/tfoot>/);  // 다른 통화가 섞이면 합계를 비운다
 assert.doesNotMatch(grid(cols, [], r => r.n), /tfoot/);
 assert.doesNotMatch(grid(cols.slice(0, 1), rows, r => r.n), /tfoot/);
 """)
@@ -100,6 +101,20 @@ const go = async (bad, goOn) => {
   for (const e of [err(502), err(401), new TypeError("연결 끊김")]) assert.deepEqual(await go(e, refused), { sent: ["A", "B"], done: ["A1"], failed: ["B"], left: ["C"] });
   assert.deepEqual((await go(err(409), () => false)).left, ["C"]);  // 입고는 어떤 오류든 멈춘다
 })().catch(e => { console.error(e); process.exit(1); });
+""")
+
+    @unittest.skipUnless(shutil.which("node"), "화면 스크립트를 실행할 Node.js 필요")
+    def test_quote_totals_skip_deleted_lines(self):
+        self.node(("const liveTotals =", "// 발주는 통화 하나로만"), """
+const quote = { shipping_minor: 5, lines: [
+  { line_no: 10, amount_minor: 100, attrs: { setup_minor: 7, lead_days: 3 } }, { line_no: 20, amount_minor: 200, attrs: {} }] };
+const rfq = (...deleted) => ({ lines: [10, 20].map((line_no, i) => ({ line_no, deleted: deleted[i] })) });
+assert.deepEqual(liveTotals(rfq(false, false), quote), { supply: 300, charges: 12 });
+assert.deepEqual(liveTotals(rfq(true, false), quote), { supply: 200, charges: 5 });
+assert.equal(liveTotals(rfq(true, true), quote), null);
+quote.lines[0].amount_minor = null;
+assert.equal(liveTotals(rfq(false, false), quote).supply, null);
+assert.equal(liveTotals(rfq(true, false), quote).supply, 200);
 """)
 
 

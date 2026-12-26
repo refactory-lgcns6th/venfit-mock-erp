@@ -480,9 +480,13 @@ def show(key: str, v) -> str:
 
 
 def rfq_text(c, order: dict) -> str:
-    """공급사에게 보내는 견적요청 본문(정책 §6~§9). PR 번호 같은 내부 연결은 넣지 않고, 번호는 이 발송 건의 SAP RFQ 번호."""
+    """공급사에게 보내는 견적요청 본문(정책 §6~§9). PR 번호 같은 내부 연결은 넣지 않고, 번호는 이 발송 건의 SAP RFQ 번호.
+    삭제된 품목은 빼고, 남은 품목이 없으면 빈 문자열을 준다."""
     company, rfq_id = order["company_id"], order["rfq_id"]
     r = one(c.execute("SELECT * FROM rfq WHERE company_id=? AND id=?", (company, rfq_id)))
+    lines = [ln for ln in rfq_lines(c, company, rfq_id) if not ln["deleted_at"]]
+    if not lines:
+        return ""
     attrs = attrs_of(c, "rfq_attr", "rfq_id", company, rfq_id)
     st, plant = master(f"/internal/plants/{company}/{r['plant_code']}")
     t, yn = r["rfq_type"], (lambda b: "허용" if b else "불가")
@@ -495,7 +499,7 @@ def rfq_text(c, order: dict) -> str:
     out += [f"납품 조건: {r['delivery_terms']}"] if r["delivery_terms"] else []
     out += [f"부분 견적: {yn(r['partial_ok'])}"] + [f"{policy.LABELS[k]}: {show(k, v)}" for k, v in attrs.get(0, {}).items()]
     out += ["", "[구매 요청 품목]"]
-    for ln in rfq_lines(c, company, rfq_id):
+    for ln in lines:
         out.append(" / ".join([f"{ln['line_no']}. {ln['item_name']}", ln["specification"], *([f"모델 {ln['model_no']}"] if ln["model_no"] else []),
                                *([f"제조사 {ln['maker']}"] if ln["maker"] else []), f"{qty(ln['qty_milli'])} {ln['uom_code']}",
                                f"요구 납기 {ln['need_by']}", f"납품 장소 {ln['ship_to']}", f"대체품 {yn(ln['substitute_ok'])}"]))
@@ -661,11 +665,14 @@ def record_offer(c, user: User, order_id, data: dict, *, external=False) -> int:
             raise HttpError(409, f"{n}번 품목은 대체품을 받지 않습니다.")
         unit = ln.get("unit_minor") if external else int(ln["unit_minor"])
         tax = None if external else int(ln.get("tax_bp", 1000))
+        basis = ln.get("basis_qty_milli") if external else to_milli(ln, "basis_qty", "basis_qty_milli", 1000)
+        if not external and not 1 <= basis <= 10**9:
+            raise HttpError(400, f"{n}번 품목의 단가 기준수량은 0보다 크고 1,000,000 이하여야 합니다.")
         got[n] = {"offered_milli": m,
                   "unit_minor": policy.excl_tax(unit, tax) if not external and data.get("tax_included") else unit, "tax_bp": tax,
                   "delivery_on": ln["delivery_on"], "lead_days": ln.get("lead_days") if external else None,
                   "quoted_total_minor": ln.get("quoted_total_minor") if external else None,
-                  "basis_qty_milli": ln.get("basis_qty_milli") if external else None,
+                  "basis_qty_milli": basis,
                   "is_substitute": int(bool(ln.get("is_substitute"))), "offered_product": ln.get("offered_product", ""), "maker": ln.get("maker", ""),
                   "model_no": ln.get("model_no", ""), "moq_milli": to_milli(ln, "moq", "moq_milli"), "note": ln.get("note", ""),
                   "attrs": policy.check(r["rfq_type"], policy.RESPOND, "line", ln.get("attrs"), basis=rattrs.get(n, {}))}
@@ -687,6 +694,13 @@ def record_offer(c, user: User, order_id, data: dict, *, external=False) -> int:
                   {"company": user.company, "offer": oid, "order": o["id"], "n": n, **g})
     audit(c, user, "vendor_offer", str(oid), None, f"rev{rev}", f"{doc_no('RFQ', o['id'])} 회신 견적 등록")
     return oid
+
+
+def price_basis(line: dict, sap_pricing) -> int:
+    """단가가 몇 개(1/1000)당 값인지. SAP 전환 전 외부 견적(세율 없음)의 basis_qty_milli 는 원 요청 수량이고 단가는 1개당이다."""
+    if not sap_pricing and line["tax_bp"] is None:
+        return 1000
+    return line["basis_qty_milli"] or 1000
 
 
 def offer_view(c, company: str, offer_id: int, request_id: int | None = None) -> dict:
@@ -712,7 +726,7 @@ def offer_view(c, company: str, offer_id: int, request_id: int | None = None) ->
     net = tax = charges = 0
     for ln in lines:
         ln["offered"] = qty(ln["offered_milli"])
-        basis = ln["basis_qty_milli"] if sap_pricing else 1000
+        basis = ln["price_basis_milli"] = price_basis(ln, sap_pricing)
         ln["net_minor"] = (ln["offered_milli"] * ln["unit_minor"] + basis // 2) // basis if ln["unit_minor"] is not None else None
         ln["awarded_milli"] = awarded.get(ln["order_line"], 0)
         ln["tax_minor"] = (ln["net_minor"] * ln["tax_bp"] + 5000) // 10000 if ln["net_minor"] is not None and ln["tax_bp"] is not None else None
@@ -799,7 +813,7 @@ def award(req):
                 raise HttpError(409, f"{n}번 라인은 미등록 자재입니다. 기준정보에 자재를 등록하고 lines[].item_code 로 지정해 발주하세요.")
         sap_pricing = c.execute("SELECT 1 FROM quotation_snapshot WHERE offer_id=?", (offer["id"],)).fetchone()
         place(c, user, o, {n: (m, olines[n]["unit_minor"], olines[n]["tax_bp"] if olines[n]["tax_bp"] is not None else 1000,
-                               olines[n]["delivery_on"], olines[n]["basis_qty_milli"] if sap_pricing else 1000)
+                               olines[n]["delivery_on"], price_basis(olines[n], sap_pricing))
                            for n, m in wanted.items() if m})
         c.execute("INSERT INTO award(company_id,order_id,offer_id,actor) VALUES (?,?,?,?)", (user.company, o["id"], offer["id"], user.login))
         audit(c, user, "purchase_order", str(o["id"]), o["state"], "purchase", f"견적 {offer['id']}로 발주 확정")

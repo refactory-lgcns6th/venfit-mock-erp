@@ -2,6 +2,7 @@
 import importlib
 import unittest
 from unittest.mock import patch
+from urllib.parse import urlencode
 
 import jwt
 
@@ -62,6 +63,13 @@ class TokenContract:
         with patch.object(verify.keys, "get_jwk_set", side_effect=jwt.PyJWKClientConnectionError):
             self.assertEqual(self.as_user(self.requester)("GET", self.read)[0], 502)
 
+    def test_unavailable_or_broken_master_is_502(self):
+        module = importlib.import_module(self.gateway)
+        with patch.dict(module.URLS, master="http://127.0.0.1:9"):
+            self.assertEqual(self.as_user(self.requester)("GET", self.read)[0], 502)
+        with patch.object(module, self.lookup, side_effect=ValueError("깨진 JSON")):
+            self.assertEqual(self.as_user(self.requester)("GET", self.read)[0], 502)
+
     def test_removed_and_staff_routes_are_closed(self):
         for base, method, path in self.closed:
             with self.subTest(base=base, path=path):
@@ -70,6 +78,7 @@ class TokenContract:
 
 class VdfTokenTest(TokenContract, unittest.TestCase):
     aud, other_aud, gateway, client = "erp-vdf", "erp-dodam", "vdf.gateway.app", VdfClient
+    lookup = "call"
     requester, buyer, reader = "M20101", "P20101", "VENFIT_COMM"
     read, write = PRODUCT, PR_HEADER
     locked = {"user": "M20201", "admin": "admin", "path": "/master/admin/members", "row": {"plant_code": "IC", "login": "M20201"}}
@@ -144,9 +153,20 @@ class VdfTokenTest(TokenContract, unittest.TestCase):
 
 class DodamTokenTest(TokenContract, unittest.TestCase):
     aud, other_aud, gateway, client = "erp-dodam", "erp-vdf", "dodam.gateway.app", Client
+    lookup = "master"
     requester, buyer, reader = "E1001", "E2001", "E0900"
     read, write = "/master/sites/IC/items", REQUESTS
     locked = {"user": "E1001", "admin": "E0001", "path": "/master/sites/HQ/admin/employees", "row": {"employee_id": "E1001"}}
+
+    def test_reader_cannot_write_even_with_permission(self):
+        admin, path = staff_client(self.web, "E0001"), "/master/sites/HQ/admin/permissions"
+        row = {"site_code": "IC", "employee_id": self.reader, "menu_code": "PUR_REQ", "action_code": "create"}
+        self.assertEqual(admin("PUT", path, row)[0], 200)
+        try:
+            self.assertEqual(self.as_user(self.reader)("POST", self.write, self.body("reader-granted"))[0], 403)
+            self.assertEqual(self.as_user(self.reader)("GET", self.read)[0], 200)
+        finally:
+            self.assertEqual(admin("DELETE", path + "?" + urlencode(row))[0], 200)
 
     @classmethod
     def setUpClass(cls):

@@ -564,7 +564,9 @@ function nextStep(pr, quotes) {
 }
 const quoteAmount = (n, currency) => n == null ? "미확인" : currency === "KRW" ? won(n) : `${n.toLocaleString("ko-KR")} ${esc(currency)} (최소 단위)`;
 const quoteDelivery = l => l.delivery_on ? esc(l.delivery_on) : l.lead_days != null ? `${l.lead_days}일` : "미확인";
-const offerCell = o => o.lines.map(l => `${esc(l.item_code || l.item_name)} ${l.offered} × ${quoteAmount(l.unit_minor, o.currency)}${l.unit_minor == null && l.quoted_total_minor != null ? ` (공급사 총액 ${quoteAmount(l.quoted_total_minor, o.currency)})` : ""} · ${quoteDelivery(l)}${l.is_substitute ? ` · 대체품 ${esc(l.offered_product)}` : ""}${l.awarded_milli ? ` · <b>낙찰 ${l.awarded_milli / 1000}</b>` : ""}`).join("<br>");
+// 단가가 1개당이 아니면 기준수량을 붙인다(예: 10,000 / 10단위)
+const perBasis = milli => milli && milli !== 1000 ? ` / ${milli / 1000}단위` : "";
+const offerCell = o => o.lines.map(l => `${esc(l.item_code || l.item_name)} ${l.offered} × ${quoteAmount(l.unit_minor, o.currency)}${l.unit_minor == null ? "" : perBasis(l.price_basis_milli)}${l.unit_minor == null && l.quoted_total_minor != null ? ` (공급사 총액 ${quoteAmount(l.quoted_total_minor, o.currency)})` : ""} · ${quoteDelivery(l)}${l.is_substitute ? ` · 대체품 ${esc(l.offered_product)}` : ""}${l.awarded_milli ? ` · <b>낙찰 ${l.awarded_milli / 1000}</b>` : ""}`).join("<br>");
 const deletablePrLines = pr => pr.lines.filter(l => !l.deleted && !l.ordered_milli);
 const deletePrDialog = () => dialog("delete-pr", "구매요청 품목 삭제",
   `<fieldset><legend>삭제할 품목</legend>${deletablePrLines(cache.pr).map(l =>
@@ -732,7 +734,7 @@ async function rfqForm(v) {
   const cell = (ln, s, min) => { const x = s.offer.lines.find(y => y.order_line === ln.line_no && y.offered_milli > 0);
     if (!x) return '<span class="muted">공급 불가</span>';
     const low = min != null && eligibleLine(ln, s, x) && x.net_minor === min, late = x.delivery_on && ln.need_by && x.delivery_on > ln.need_by;
-    return `${x.offered} × ${quoteAmount(x.unit_minor, s.offer.currency)}${low ? ' <span class="badge ok">최저가</span>' : ""}${x.awarded_milli ? `<br><b>낙찰 ${x.awarded_milli / 1000} ${esc(ln.uom_code)}</b>` : ""}<br><small>납기 ${quoteDelivery(x)}${late ? ' <span class="req">납기 초과</span>' : ""}${x.moq_milli ? ` · MOQ ${x.moq_milli / 1000}` : ""}${x.maker || x.model_no ? ` · ${esc([x.maker, x.model_no].filter(Boolean).join(" "))}` : ""}</small>`
+    return `${x.offered} × ${quoteAmount(x.unit_minor, s.offer.currency)}${x.unit_minor == null ? "" : perBasis(x.price_basis_milli)}${low ? ' <span class="badge ok">최저가</span>' : ""}${x.awarded_milli ? `<br><b>낙찰 ${x.awarded_milli / 1000} ${esc(ln.uom_code)}</b>` : ""}<br><small>납기 ${quoteDelivery(x)}${late ? ' <span class="req">납기 초과</span>' : ""}${x.moq_milli ? ` · MOQ ${x.moq_milli / 1000}` : ""}${x.maker || x.model_no ? ` · ${esc([x.maker, x.model_no].filter(Boolean).join(" "))}` : ""}</small>`
       + (x.is_substitute ? `<br><span class="badge draft">대체품</span> ${esc(x.offered_product)}` : "") + (Object.keys(x.attrs).length ? `<br><small>${at(x.attrs)}</small>` : ""); };
   const pending = r.suppliers.filter(pendingReply);
   const more = isBuyer && pending.length ? `<div class="alert">견적 미등록 ${pending.length}곳 · ${pending.map(s =>
@@ -838,7 +840,7 @@ async function orderForm(v) {
       ["참조", o.award ? `공급사 견적 ${sapNo("qt", o.order_id)}${mine[0] ? ` · 공급사 견적번호 ${esc(mine[0].external_number)}` : ""}` : o.state === "purchase" ? "거래처 단가표" : "-"]])}
     ${tabs([
       ["품목", table([["품목", l => `${esc(l.item_code || "")} ${esc(l.item_name)}`], ["구매요청 줄", l => esc(prText(l.request_line))], ["수량", l => `${l.qty} ${esc(l.uom_code)}`, "num"],
-        ["단가", l => l.unit_minor == null ? "-" : won(l.unit_minor), "num"], ["세율", l => l.tax_bp == null ? "" : `${l.tax_bp / 100}%`, "num"],
+        ["단가", l => l.unit_minor == null ? "-" : won(l.unit_minor) + perBasis(l.basis_qty_milli), "num"], ["세율", l => l.tax_bp == null ? "" : `${l.tax_bp / 100}%`, "num"],
         ["납기", l => esc(l.delivery_on)], ["금액", l => l.net_minor == null ? "" : won(l.net_minor), "num"]], lines)
         + (priced ? `<div class="totals"><div><span>공급가액</span><span>${won(o.total.net_minor)}</span></div><div><span>부가세</span><span>${won(o.total.tax_minor)}</span></div>
           <div class="grand"><span>합계</span><span>${won(o.total.gross_minor)}</span></div></div>`
@@ -865,6 +867,7 @@ const offerForm = (o, r, p, cur) => `<form class="fgrid" id="offer-form" data-or
     if (q.deleted) return "";
     return `<fieldset class="wide"><legend>${n}. ${esc(q.item_name)} (요청 ${q.qty} ${esc(q.uom_code)}, 납기 ${esc(q.need_by)}${q.substitute_ok ? "" : ", 대체품 불가"})</legend>
     <label>공급 가능 수량 <input name="qty_${n}" type="number" min="0" step="any" value="${cur ? x?.offered ?? 0 : l.qty}" required></label><label>${esc(r.unit_label)}(원) <input name="unit_${n}" type="number" min="0" value="${x?.unit_minor ?? ""}"></label>
+    <label>단가 기준수량 <small class="muted">단가가 몇 개 값인지</small> <input name="basis_${n}" type="number" min="0.001" step="any" value="${(x?.price_basis_milli ?? 1000) / 1000}" required></label>
     <label>공급 가능 납기 <input name="due_${n}" type="date" value="${esc(x?.delivery_on || "")}"></label><label>MOQ <input name="moq_${n}" type="number" min="0" step="any"></label>
     ${q.substitute_ok ? `<label class="chk"><input type="checkbox" name="sub_${n}"> 대체품 제안</label><label>제안 제품 <input name="prod_${n}"></label>` : ""}
     <label>제조사 <input name="maker_${n}"></label><label>모델·부품번호 <input name="model_${n}"></label><label>비고 <input name="note_${n}"></label>
@@ -1302,7 +1305,7 @@ document.addEventListener("submit", e => {
         const n = +fs.querySelector("[name^=qty_]").name.slice(4), g = k => val(`${k}_${n}`);
         if (!(+g("qty") > 0)) continue;
         if (g("unit") === "" || g("due") === "") throw new Error(`${n}번 품목: 공급할 품목은 단가와 납기를 적어 주세요.`);
-        lines.push({ order_line: n, offered_qty: +g("qty"), unit_minor: +g("unit"), tax_bp: 1000, delivery_on: g("due"), ...(g("moq") ? { moq: +g("moq") } : {}),
+        lines.push({ order_line: n, offered_qty: +g("qty"), unit_minor: +g("unit"), basis_qty: +g("basis"), tax_bp: 1000, delivery_on: g("due"), ...(g("moq") ? { moq: +g("moq") } : {}),
           is_substitute: !!f.elements[`sub_${n}`]?.checked, offered_product: g("prod"), maker: g("maker"), model_no: g("model"), note: g("note"),
           attrs: typeValues(f, p, t, "respond", "line", `r${n}_`) });
       }
