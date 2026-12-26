@@ -85,6 +85,23 @@ assert.doesNotMatch(grid(cols, [], r => r.n), /tfoot/);
 assert.doesNotMatch(grid(cols.slice(0, 1), rows, r => r.n), /tfoot/);
 """)
 
+    @unittest.skipUnless(shutil.which("node"), "화면 스크립트를 실행할 Node.js 필요")
+    def test_batch_runs_one_by_one(self):
+        self.node(("async function inOrder(", "// 처리하는 동안"), """
+const err = status => Object.assign(new Error("거절"), { status }), wait = () => new Promise(r => setTimeout(r, 5));
+const go = async (bad, goOn) => {
+  let busy = 0; const sent = [];
+  const r = await inOrder(["A", "B", "C"], async x => { assert.equal(busy++, 0, "앞 건이 끝나기 전에 보내지 않는다"); sent.push(x); await wait(); busy--; if (x === "B" && bad) throw bad; return x + "1"; }, goOn);
+  return { sent, done: r.done.map(d => d[1]), failed: r.failed.map(f => f[0]), left: r.left };
+};
+(async () => {
+  assert.deepEqual(await go(null, refused), { sent: ["A", "B", "C"], done: ["A1", "B1", "C1"], failed: [], left: [] });
+  assert.deepEqual(await go(err(409), refused), { sent: ["A", "B", "C"], done: ["A1", "C1"], failed: ["B"], left: [] });  // 업무 오류는 그 건만 실패
+  for (const e of [err(502), err(401), new TypeError("연결 끊김")]) assert.deepEqual(await go(e, refused), { sent: ["A", "B"], done: ["A1"], failed: ["B"], left: ["C"] });
+  assert.deepEqual((await go(err(409), () => false)).left, ["C"]);  // 입고는 어떤 오류든 멈춘다
+})().catch(e => { console.error(e); process.exit(1); });
+""")
+
 
 if __name__ == "__main__":
     unittest.main()
