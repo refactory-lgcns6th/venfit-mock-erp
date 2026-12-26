@@ -21,7 +21,7 @@ python -B mock_companies\run.py --reset --demo
 ```
 
 - 첫 줄은 빈 ERP(회사 + 본사 관리자 계정), 둘째 줄은 시연 데이터를 넣어 시작합니다.
-- `--reset`은 DB를 지우고 다시 만듭니다. `--demo`는 DB를 새로 만들 때만 시연 데이터를 넣습니다. 이어서 실행할 때는 `--reset`을 뺍니다. 기존 DB는 기동할 때 새 스키마로 갱신됩니다.
+- `--reset`은 DB를 지우고 다시 만듭니다. `--demo`는 DB를 새로 만들 때만 시연 데이터를 넣습니다. 이어서 실행할 때는 `--reset`을 뺍니다. 기존 DB는 기동할 때 새 스키마로 갱신됩니다. 폐지한 견적 접수함(`quote_inbox`·`quote_handoff`)의 기록은 옮기지 않고 지우므로, 필요하면 갱신 전에 DB 파일을 복사해 둡니다.
 - 한 회사만 띄우려면 `run.py vdf` 또는 `run.py dodam`, 서비스 하나만 띄우려면 `run.py vdf.purchase`를 씁니다(환경변수 `MOCK_ERP_SERVICE`로도 지정).
 - DB는 `mock_companies\data\`에 서비스마다 하나씩 생깁니다.
 - VDF 견적요청 메일 발송은 SMTP `127.0.0.1:1025`와 Mailpit API `http://127.0.0.1:8025`를 씁니다(`VDF_SMTP_HOST`·`VDF_SMTP_PORT`·`VDF_MAILPIT_URL`). 메일 서버를 띄우지 않으면 발송 결과가 `failed`입니다.

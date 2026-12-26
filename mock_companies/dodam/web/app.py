@@ -1,4 +1,5 @@
 """도담푸드 직원용 세션과 업무 게이트웨이."""
+import re
 from pathlib import Path
 from urllib.parse import quote
 
@@ -10,6 +11,8 @@ sessions = Sessions("DODAM_SID")
 HERE = Path(__file__).parent
 INDEX = (HERE / "index.html").read_bytes()
 LOGIN = (HERE / "login.html").read_bytes()
+# 연동 gateway 전용: 외부 견적·선정 접수와 접수 결과 조회. 직원은 견적요청 응답과 price-fixes 로 처리한다
+INTEGRATION_ONLY = re.compile(r"/*sites/[^/]+/(approval-requests/[^/]+/(quotes|selections(/[^/]+/corrections)?)|integration-documents(/.*)?)/*")
 
 
 def current(req):
@@ -28,6 +31,8 @@ def current(req):
 
 def authorize(req):
     if req.params["prefix"] != "erp":
+        raise HttpError(404, "경로 없음")
+    if req.params["svc"] == "purchase" and INTEGRATION_ONLY.fullmatch(req.params["rest"]):
         raise HttpError(404, "경로 없음")
     return {"X-Emp-No": current(req)["emp_no"]}
 
