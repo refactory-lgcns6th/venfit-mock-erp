@@ -290,7 +290,8 @@ function profile() {
 
 // ---------- 화면 열기·그리기 ----------
 const visibleSaveForm = () => [...document.querySelectorAll("#screen form.save")].find(f => !f.closest("[hidden]"));
-const hasDraft = () => !!$("#screen form[data-dirty], #screen form[data-saving]");
+const LOOSE = "#apv-comment, [data-rno-row] input";  // 양식(form) 밖에 있는 입력칸: 결재 의견, 입고 검사
+const hasDraft = () => !!$(`#screen form[data-dirty], #screen form[data-saving], #screen :is(${LOOSE})[data-dirty]`);
 const isSameForm = (id, f) => !f || (cur === id ? $("#screen").contains(f) : !!S_(id).snap?.nodes.contains(f));
 function syncTools() {
   const t = n => $(`.tools [data-tool=${n}]`), f = visibleSaveForm();
@@ -307,10 +308,11 @@ function syncChrome() {
 }
 function stash(id) {
   if (!id || id === "home" || !hasDraft()) return;
-  fnHome.append(fnEl);
+  const fn = [...fnEl.childNodes];  // 쓰던 결재 의견이 남도록 글자가 아니라 칸 자체를 옮겨 둔다
+  fnEl.replaceChildren(); fnHome.append(fnEl);
   const nodes = document.createDocumentFragment();
   nodes.append(...$("#screen").childNodes);
-  S_(id).snap = { nodes, cache: { ...cache }, fn: fnEl.innerHTML };
+  S_(id).snap = { nodes, cache: { ...cache }, fn };
 }
 function restore(id) {
   const s = S_(id), snap = s.snap;
@@ -318,7 +320,7 @@ function restore(id) {
   delete s.snap;
   fnHome.append(fnEl); fnEl.innerHTML = "";
   $("#screen").replaceChildren(snap.nodes);
-  if (snap.fn) { fnEl.innerHTML = snap.fn; $("#screen .split > .pane:last-child")?.prepend(fnEl); }
+  if (snap.fn.length) { fnEl.append(...snap.fn); $("#screen .split > .pane:last-child")?.prepend(fnEl); }
   cache = { ...snap.cache };
   guide(s.guide || "");
   syncChrome();
@@ -954,7 +956,7 @@ document.addEventListener("click", e => {
     },
   })[d.act]?.();
 });
-document.addEventListener("input", e => { const f = e.target.closest("#screen form"); if (f) f.dataset.dirty = "1"; });
+document.addEventListener("input", e => { const f = e.target.closest(`#screen form, ${LOOSE}`); if (f) f.dataset.dirty = "1"; });
 const reopen = new WeakSet();
 document.addEventListener("invalid", e => {
   const d = e.target.closest("details:not([open])"), f = e.target.form;

@@ -1154,7 +1154,8 @@ document.addEventListener("click", async e => {
   if (!waiting || e.target.closest("#fbar")) return;
   e.preventDefault(); e.stopImmediatePropagation();
   const find = twin(e.target);
-  await takeWaiting()();
+  $("#main").inert = true;  // 다시 그리는 동안 이어지는 클릭이 밀려난 다른 줄에 닿지 않게 한다
+  try { await takeWaiting()(); } finally { $("#main").inert = false; }
   const el = find(); el?.focus(); el?.click();
 }, true);
 let filtered = Promise.resolve();  // 바뀐 조건의 목록을 읽는 중이면 내보내기는 그 목록을 기다린다
@@ -1237,7 +1238,7 @@ document.addEventListener("submit", e => {
     $("#dlg").close();
     return render();
   }
-  if (f.id === "fbar") { f.querySelectorAll("[data-f]").forEach(x => v[x.dataset.f] = x.value); return render(); }  // 필터 바 [실행]
+  if (f.id === "fbar") { f.querySelectorAll("[data-f]").forEach(x => v[x.dataset.f] = x.value); return refilter(); }  // 필터 바 [실행]
   if (f.id === "pr-form") {
     const lines = [...f.querySelectorAll("#pr-lines tr")].map((tr, i) => { const g = n => tr.querySelector(`[name=${n}]`).value, code = g("item");
       return { line_no: (i + 1) * 10, qty: +g("qty"), need_by: g("line_need_by") || null, equipment: g("equipment"), note: g("note"),
