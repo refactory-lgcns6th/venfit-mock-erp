@@ -649,6 +649,8 @@ def view_prs(c, user, entity, single):
     if user.role == "requester":
         sql += " AND requested_by=?"
         args.append(user.login)
+    # 조건은 고정 문구만 붙이고 값은 바인딩
+    # nosemgrep: sqlalchemy-execute-raw-query
     for pr in rows(c.execute(sql + " ORDER BY id", args)):
         if entity == "A_PurchaseRequisitionHeader":
             header = pr_summary(pr)
