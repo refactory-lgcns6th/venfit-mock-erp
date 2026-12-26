@@ -15,7 +15,7 @@
     <div class="card"><b>VDF디스플레이</b><span>SAP S/4HANA형 · Fiori형 화면<br>직원 화면 :8100 · 연동 gateway :8101 (Keycloak 토큰)</span></div>
     <div class="card"><b>도담푸드</b><span>국산 ERP형 · 트리 메뉴 화면<br>직원 화면 :8200 · 연동 gateway :8201 (Keycloak 토큰)</span></div>
   </div>
-  <div class="meta">대상: 팀원 (처음 띄워 보는 사람 기준)<br>기준: venfit-mock-erp <code style="background:rgba(255,255,255,.15);color:#fff">develop</code> · 2026-12-26<br>모든 회사·사람·거래처·금액은 가상 데이터입니다.</div>
+  <div class="meta">대상: 팀원 (처음 띄워 보는 사람 기준)<br>기준: venfit-mock-erp <code style="background:rgba(255,255,255,.15);color:#fff">main</code> · 2026-12-26<br>모든 회사·사람·거래처·금액은 가상 데이터입니다.</div>
 </section>
 
 <section>
@@ -136,7 +136,7 @@ docker compose up --build</pre>
 kind delete cluster --name mock-erp  <span class="c"># 지우기 (DB도 같이 지워짐)</span></pre>
   <ul>
     <li>Docker Desktop, kind, kubectl, PowerShell 7이 필요합니다. 주소는 run.py와 같습니다.</li>
-    <li>Argo CD는 이 저장소의 <code>develop</code> 브랜치에서 <code>mock_companies/deploy/k8s/{회사}</code>를 읽어 맞춥니다. 다른 브랜치를 보려면 <code>-Revision 브랜치</code>.</li>
+    <li>Argo CD는 이 저장소의 <code>main</code> 브랜치에서 <code>mock_companies/deploy/k8s/{회사}</code>를 읽어 맞춥니다. 다른 브랜치를 보려면 <code>-Revision 브랜치</code>.</li>
     <li>시연 데이터는 PVC가 비어 있을 때만 들어갑니다. 빈 ERP로 되돌리려면 클러스터를 지우고 다시 띄웁니다.</li>
   </ul>
 </section>
