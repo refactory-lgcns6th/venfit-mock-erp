@@ -3,7 +3,6 @@ name: PR 규칙
 on:
   pull_request:
     types: [opened, edited, reopened, synchronize, ready_for_review]
-    branches: [develop]
 
 permissions: {}
 

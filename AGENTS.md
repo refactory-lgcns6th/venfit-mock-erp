@@ -6,7 +6,6 @@
 
 시연용 가상 고객사 ERP. VDF디스플레이(Odoo 18형)와 도담푸드(K-ERP형)를 띄워 벤핏의 ERP 연동을 시연·검증함. 벤핏 제품 코드가 아님.
 
-- 기본 작업 브랜치는 `develop`. 브랜치는 최신 `develop`에서 만들고 PR도 `develop`으로 보냄. `main`에는 `develop`을 합칠 때만 반영함. 아래 작업 순서 8번의 `main`은 이 레포에서 `develop`으로 읽음.
 - 회사·사람·거래처·금액은 모두 가상 데이터. 실제 회사명·제품명·로고를 쓰지 않음.
 - ERP 쪽 API(VDF `:8101/api`, 도담 `:8201/erp`)는 ERP 어댑터(`erp` 레포)가 부르는 계약. 바꾸려면 계약 변경 이슈로 ERP 어댑터 담당 OK를 받음.
 - 시연 Keycloak realm은 venfit-deploy `demo/keycloak/`이 기준이며 이 레포에서 바꾸지 않음.
