@@ -135,6 +135,44 @@ cache.mail = { id: 7, recipient: "a@b.c", subject: "구제목", body: "본문", 
         subprocess.run(["node", "-"], input="\n".join((slice_a, slice_b, slice_c, slice_d, slice_e, run)), text=True,
                        encoding="utf-8", check=True)
 
+    @unittest.skipUnless(shutil.which("node"), "화면 스크립트를 실행할 Node.js 필요")
+    def test_rfq_rows_counts_and_compare_summary(self):
+        screen = (Path(__file__).resolve().parents[1] / "vdf/web/index.html").read_text(encoding="utf-8")
+        cut = lambda a, b: screen[screen.index(a):screen.index(b, screen.index(a))]
+        run = r"""
+const assert = require("node:assert/strict");
+const offer = { currency: "KRW" }, rfqs = [
+  { id: 1, suppliers: [{ order_id: 1, state: "sent", offer }, { order_id: 2, state: "sent", offer }, { order_id: 3, state: "draft" }] },
+  { id: 2, suppliers: [{ order_id: 4, state: "sent" }, { order_id: 5, state: "purchase", offer }] }, { id: 3, suppliers: [] }];
+// 목록 한 줄 = RFQ 번호 하나, 타일 건수 = 그 타일로 거른 목록 건수
+assert.deepEqual(rfqRows(rfqs).map(x => [x.r.id, x.s?.order_id]), [[1, 1], [1, 2], [1, 3], [2, 4], [2, 5], [3, undefined]]);
+for (const [k, n] of [["draft", 1], ["sent", 1], ["compare", 2]]) assert.deepEqual([stageCount(rfqs, k), rfqRows(rfqs).filter(inStage(k)).length], [n, n]);
+assert.equal(within("2026-12-18 18:00", { from: "2026-12-18", to: "2026-12-18" }), true);
+assert.equal(within("2026-12-18", { from: "2026-12-19" }), false);
+assert.equal(within(null, { to: "2026-12-19" }), false);
+assert.equal(within(null, {}), true);
+const l = (order_line, offered_milli, net_minor) => ({ order_line, offered_milli, net_minor });
+const s = (lines, gross_minor, charges_minor = 0) => ({ state: "sent", offer: { currency: "KRW", lines, total: { gross_minor, charges_minor } } });
+const r = { lines: [{ line_no: 1, qty_milli: 1000 }, { line_no: 2, qty_milli: 2000 }, { line_no: 3, qty_milli: 1000, deleted: { at: "x" } }] };
+const a = s([l(1, 1000, 100), l(2, 2000, 300)], 440, 50), b = s([l(1, 1000, 120), l(2, 2000, 300)], 462), part = s([l(1, 1000, 10)], 11);
+let got = compareSummary(r, [a, b, part]);
+assert.deepEqual([got.lines, got.min, got.per.map(p => [p.full, p.low])], [2, 462, [[2, 1], [2, 1], [1, 1]]]);  // 일부만 견적한 곳은 최저 총액에서 뺀다
+assert.equal(compareSummary(r, [a, part]).min, null);
+"""
+        subprocess.run(["node", "-"], input="\n".join((cut("const pendingReply = ", "const unreadMailCount"), cut("const within = ", "const supField"),
+                       cut("const eligibleLine = ", "async function rfqForm("), run)), text=True, encoding="utf-8", check=True)
+
+    @unittest.skipUnless(shutil.which("node"), "화면 스크립트를 실행할 Node.js 필요")
+    def test_csv_for_excel(self):
+        screen = (Path(__file__).resolve().parents[1] / "vdf/web/index.html").read_text(encoding="utf-8")
+        run = r"""
+const assert = require("node:assert/strict");
+const text = csvText([["공급사", "금액"], ["한결 \"부품\", 1공장", "-500"], ["=1+1", "-1,200.5"], ["-1+1", "@SUM(A1)"], ["+82-2", "\tx"], ["두\n줄", null], ["-", "0"]]);
+assert.equal(text.charCodeAt(0), 0xFEFF);  // 엑셀이 한글을 UTF-8 로 읽게 하는 표시
+assert.deepEqual(text.slice(1).split("\r\n"), ["공급사,금액", '"한결 ""부품"", 1공장",-500', `'=1+1,"-1,200.5"`, "'-1+1,'@SUM(A1)", "'+82-2,'\tx", '"두\n줄",', "-,0"]);
+"""
+        subprocess.run(["node", "-"], input=screen[screen.index("const csvCell = "):screen.index("const plain = ")] + run, text=True, encoding="utf-8", check=True)
+
     def create_pr(self, ref):
         from vdf.common import doc_id  # 서비스 주소를 읽는 모듈이라 start() 뒤에 가져온다
         status, body = vdf_client(self.api.base, "M20101")("POST", PR_HEADER, pr_body(ref))
