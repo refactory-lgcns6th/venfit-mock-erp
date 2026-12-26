@@ -1022,6 +1022,9 @@ def create_order(req):
             built.append({"line_no": i, "source_request": src, "source_request_line": int(src_line), "ordered_qty_milli": m, "price_basis": ln["price_basis"],
                           "price_id": pid, "prior_order_site": prior[0], "prior_order_no": prior[1], "prior_order_line": prior[2],
                           "currency": cur, "unit_price_minor": unit, "quote_response": quote[0], "quote_line": quote[1], "selection_id": quote[2]})
+        currencies = sorted({b["currency"] for b in built})
+        if len(currencies) > 1:
+            raise HttpError(409, f"통화가 다른 단가({', '.join(currencies)})는 한 발주로 묶을 수 없습니다. 통화별로 나눠 발주하세요.")
         no = next_no(c, "purchase_order", "order_no", "PO", site, ordered_on)
         c.execute("INSERT INTO purchase_order(company_code,site_code,order_no,vendor_code,policy_version,ordered_on,ordered_by,order_state) VALUES (?,?,?,?,?,?,?,'issued')",
                   (COMPANY, site, no, vendor, stage["policy_version"], ordered_on, emp))
