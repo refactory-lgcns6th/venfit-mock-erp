@@ -772,6 +772,7 @@ async function orderForm(v) {
       ...(awarded ? [] : [btn("confirm", "단가표로 발주")]), btn("cancel", "취소")]
     : o.state === "purchase" ? [btn("mail", "발주서 이메일 보내기", !poSent(o, mails), 'data-tpl="PO"'), btn("print", "발주서 인쇄"), btn("cancel", "취소")] : [];
   const priced = o.lines.some(l => l.unit_minor != null);
+  const lines = o.state === "purchase" ? o.lines.filter(l => l.qty > 0) : o.lines;  // 다른 공급사에 낙찰된 품목은 수량 0으로 남는다
   $("#main").innerHTML = ohead(o.confirmed_at ? "구매 오더" : "견적 요청(RFQ)", `${ordNo(o)} ${o.confirmed_at ? poBadge(o, mails) : docBadge(o.state)}`, acts, [["공급사", esc(supName(o.supplier))], ["견적요청서", esc(r.title)],
       ["RFQ 번호", sapNo("rfq", o.order_id)], ["공급사 견적", mine.length ? sapNo("qt", o.order_id) : "-"], ["합계", priced ? won(o.total.gross_minor) : "-"]], o.state === "cancel" ? [["cancel", "취소"]] : DOC_STEPS, o.state)
     + `<div class="form"><div><div class="sheet">
@@ -781,7 +782,7 @@ async function orderForm(v) {
     ${tabs([
       ["품목", table([["품목", l => `${esc(l.item_code || "")} ${esc(l.item_name)}`], ["구매요청 줄", l => esc(prText(l.request_line))], ["수량", l => `${l.qty} ${esc(l.uom_code)}`, "num"],
         ["단가", l => l.unit_minor == null ? "-" : won(l.unit_minor), "num"], ["세율", l => l.tax_bp == null ? "" : `${l.tax_bp / 100}%`, "num"],
-        ["납기", l => esc(l.delivery_on)], ["금액", l => l.net_minor == null ? "" : won(l.net_minor), "num"]], o.lines)
+        ["납기", l => esc(l.delivery_on)], ["금액", l => l.net_minor == null ? "" : won(l.net_minor), "num"]], lines)
         + (priced ? `<div class="totals"><div><span>공급가액</span><span>${won(o.total.net_minor)}</span></div><div><span>부가세</span><span>${won(o.total.tax_minor)}</span></div>
           <div class="grand"><span>합계</span><span>${won(o.total.gross_minor)}</span></div></div>`
           : `<p class="muted noprint">단가는 [단가표로 발주] 때 거래처 단가표에서, 또는 공급사 견적을 낙찰할 때 채워집니다.</p>`)],
