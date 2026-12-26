@@ -59,6 +59,11 @@ class DemoSeed(unittest.TestCase):
                          "ON l.site_code=g.site_code AND l.order_no=g.order_no AND l.line_no=g.order_line GROUP BY 1, 2, 3 HAVING SUM(g.received_qty_milli) > MAX(l.ordered_qty_milli)",
             "검사 합격+불합격 = 입고": "SELECT i.receipt_no FROM o.receipt_inspection i JOIN o.receipt g USING (company_code, site_code, order_no, order_line, receipt_no) "
                                  "WHERE i.accepted_qty_milli + i.rejected_qty_milli <> g.received_qty_milli",
+            "낱개 품목에 소수 수량 없음": "SELECT order_no, ordered_qty_milli FROM purchase_order_line WHERE ordered_qty_milli % 1000 "
+                               "UNION ALL SELECT request_no, requested_qty_milli FROM approval_request_line WHERE requested_qty_milli % 1000 "
+                               "UNION ALL SELECT receipt_no, received_qty_milli FROM o.receipt WHERE received_qty_milli % 1000 "
+                               "UNION ALL SELECT receipt_no, accepted_qty_milli FROM o.receipt_inspection WHERE accepted_qty_milli % 1000 OR rejected_qty_milli % 1000 "
+                               "UNION ALL SELECT receipt_no, qty_milli FROM o.stock_in_event WHERE qty_milli % 1000",
             "재고 반영 = 합격(검사 없으면 입고)": "SELECT s.receipt_no FROM o.stock_in_event s JOIN o.receipt g USING (company_code, site_code, order_no, order_line, receipt_no) "
                                        "LEFT JOIN o.receipt_inspection i USING (company_code, site_code, order_no, order_line, receipt_no) "
                                        "WHERE s.qty_milli <> COALESCE(i.accepted_qty_milli, g.received_qty_milli)",

@@ -19,7 +19,7 @@ class DodamWebTest(unittest.TestCase):
 
     def test_ux_structure_and_guards(self):
         for token in (
-            ".rcv-top .grid-wrap",
+            ".split.list > .pane:first-child .grid-wrap",
             ".status b { display: inline-block;",
             ".status.bad",
             "fnHome.append(fnEl)",
@@ -49,11 +49,110 @@ class DodamWebTest(unittest.TestCase):
         rfq_cols = [PAGE.index(c, rfq_start) for c in ('["RFQ번호"', '["제목"', '["제출기한"', '["발송/응답"', '["유형"', '["청구품의"')]
         self.assertEqual(rfq_cols, sorted(rfq_cols))
 
+    def node(self, *parts):
+        """화면 스크립트 조각을 Node.js 로 실행한다. 조각은 (시작 표식, 끝 표식) 또는 코드 문자열."""
+        code = [p if isinstance(p, str) else PAGE[PAGE.index(p[0]):PAGE.index(p[1], PAGE.index(p[0]))] for p in parts]
+        subprocess.run(["node", "-"], input="\n".join(['const assert = require("node:assert/strict");', *code]), text=True, encoding="utf-8", check=True)
+
+    @unittest.skipUnless(shutil.which("node"), "화면 스크립트를 실행할 Node.js 필요")
+    def test_period_and_code_filters(self):
+        self.node(("const esc = ", "const won = "), 'let now = "2026-12-26"; const today = () => now, cache = {}, accounts = { employees: [] };',
+                  ("function period(", "const LOOK = "), """
+const docs = ["2026-06-01", "2026-09-20 10:00:00", "2026-12-13"];
+assert.deepEqual(period(docs), { from: "2026-09-13", to: "2026-12-26" });
+now = "2027-06-20";  // 시연 데이터보다 6개월 뒤에 띄워도 최근 문서가 나온다
+assert.deepEqual(docs.filter(d => inPeriod(d, period(docs))), docs.slice(1));
+now = "2026-07-01";  // 오늘보다 뒤 날짜의 문서도 나온다
+assert.deepEqual(docs.filter(d => inPeriod(d, period(docs))), docs);
+assert.equal(period(docs, {}, true).from, "2026-04-01");
+now = "2027-06-20";
+assert.equal(period(docs, {}, true).from, "2026-06-01");  // 승인 대기는 오래된 것도 빠지지 않는다
+assert.deepEqual(period(docs, { from: "2026-01-01", to: "2026-02-01" }), { from: "2026-01-01", to: "2026-02-01" });
+assert.deepEqual(period([]), { from: "2027-03-20", to: "2027-06-20" });
+const vendors = [{ vendor_code: "V10", name: "한길호스" }, { vendor_code: "V100", name: "동해포장" }], find = q => ["V10", "V100"].filter(codeHit(q, vendors, "vendor_code"));
+assert.deepEqual(find(""), ["V10", "V100"]);
+assert.deepEqual(find("v10"), ["V10"]);  // 등록된 코드와 같으면 그 코드만
+assert.deepEqual(find("V1"), ["V10", "V100"]);
+assert.deepEqual(find("동해"), ["V100"]);
+""")
+
+    @unittest.skipUnless(shutil.which("node"), "화면 스크립트를 실행할 Node.js 필요")
+    def test_grid_total_row(self):
+        self.node(("const esc = ", "const quoteAmount = "), ("function grid(", "const fields = "), r"""
+const rows = [{ n: 0.1 }, { n: 0.2 }, { n: 1200 }], cols = [["이름", () => "x"], ["수량", r => r.n, "num", r => r.n]];
+assert.match(grid(cols, rows, r => r.n), /<tfoot>.*<td class="num">1,200\.3<\/td>/);
+assert.match(grid(cols, [...rows, { n: NaN }], r => r.n), /<tfoot>.*<td class="num"><\/td><\/tr><\/tfoot>/);  // 다른 통화가 섞이면 합계를 비운다
+assert.doesNotMatch(grid(cols, [], r => r.n), /tfoot/);
+assert.doesNotMatch(grid(cols.slice(0, 1), rows, r => r.n), /tfoot/);
+""")
+
+    @unittest.skipUnless(shutil.which("node"), "화면 스크립트를 실행할 Node.js 필요")
+    def test_order_total_excludes_cancelled_orders(self):
+        self.node(("const orderTotal = ", ";"), """
+const order = (order_state, supply_amount_minor, currency) => ({ order_state, supply_amount_minor, lines: [{ currency }] });
+const active = order("open", 120000, "KRW"), cancelled = order("cancelled", 583600, "KRW");
+assert.equal([active, cancelled].reduce((sum, o) => sum + orderTotal(o), 0), 120000);
+assert.equal(orderTotal(order("cancelled", 42, "USD")), 0);
+assert.equal(orderTotal(order("open", 42, "USD")), NaN);
+""")
+
+    @unittest.skipUnless(shutil.which("node"), "화면 스크립트를 실행할 Node.js 필요")
+    def test_apply_and_bulk_preserve_drafts(self):
+        self.node("""
+let click, dirty, s;
+const events = [], cur = "test", S_ = () => s, S = () => "/AS";
+const document = { addEventListener: (_, fn) => { click = fn; } };
+const $ = selector => selector === "#dlg" ? { close: () => events.push("close") } : dirty;
+const say = (_, bad) => { if (bad) events.push("notice"); };
+const bulkDialog = nos => events.push(...nos), rcvDialog = () => events.push("rcv");
+const draw = () => events.push("draw");
+const lookDialog = () => {}, deleteReqDialog = () => {};
+""", ("const LOOSE = ", "const isSameForm"), ("function draftBlocks(", "// 날짜는"),
+                  ('document.addEventListener("click", e => {', 'document.addEventListener("input", e => {'), """
+const press = act => click({ target: { closest: selector => selector === "button[data-act]"
+  ? { dataset: { act, no: "QP2", fix: "V1" }, closest: () => null } : null } });
+
+for (const [act, blocked, allowed] of [
+  ["req-pick", ["close", "notice"], ["close", "draw"]],
+  ["bulk", ["notice"], ["QP1"]],
+  ["ord-apply", ["notice"], ["rcv"]],
+]) {
+  s = { sel: "QP1", checks: new Set(["QP1"]), snap: { qty: 7 } };
+  dirty = true;
+  press(act);
+  assert.deepEqual(events.splice(0), blocked);
+  assert.equal(s.sel, "QP1");
+  assert.deepEqual(s.snap, { qty: 7 });
+  dirty = false;
+  press(act);
+  assert.deepEqual(events.splice(0), allowed);
+  if (act === "req-pick") {
+    assert.equal(s.sel, "new");
+    assert.deepEqual(s.prefill, { request: "QP2", fix: "V1" });
+  }
+}
+""")
+
+    @unittest.skipUnless(shutil.which("node"), "화면 스크립트를 실행할 Node.js 필요")
+    def test_batch_runs_one_by_one(self):
+        self.node(("async function inOrder(", "// 처리하는 동안"), """
+const err = status => Object.assign(new Error("거절"), { status }), wait = () => new Promise(r => setTimeout(r, 5));
+const go = async (bad, goOn) => {
+  let busy = 0; const sent = [];
+  const r = await inOrder(["A", "B", "C"], async x => { assert.equal(busy++, 0, "앞 건이 끝나기 전에 보내지 않는다"); sent.push(x); await wait(); busy--; if (x === "B" && bad) throw bad; return x + "1"; }, goOn);
+  return { sent, done: r.done.map(d => d[1]), failed: r.failed.map(f => f[0]), left: r.left };
+};
+(async () => {
+  assert.deepEqual(await go(null, refused), { sent: ["A", "B", "C"], done: ["A1", "B1", "C1"], failed: [], left: [] });
+  assert.deepEqual(await go(err(409), refused), { sent: ["A", "B", "C"], done: ["A1", "C1"], failed: ["B"], left: [] });  // 업무 오류는 그 건만 실패
+  for (const e of [err(502), err(401), new TypeError("연결 끊김")]) assert.deepEqual(await go(e, refused), { sent: ["A", "B"], done: ["A1"], failed: ["B"], left: ["C"] });
+  assert.deepEqual((await go(err(409), () => false)).left, ["C"]);  // 입고는 어떤 오류든 멈춘다
+})().catch(e => { console.error(e); process.exit(1); });
+""")
+
     @unittest.skipUnless(shutil.which("node"), "화면 스크립트를 실행할 Node.js 필요")
     def test_quote_totals_skip_deleted_lines(self):
-        source = PAGE[PAGE.index("const liveTotals ="):PAGE.index("// 발주는 통화 하나로만")]
-        run = """
-const assert = require("node:assert/strict");
+        self.node(("const liveTotals =", "// 발주는 통화 하나로만"), """
 const quote = { shipping_minor: 5, lines: [
   { line_no: 10, amount_minor: 100, attrs: { setup_minor: 7, lead_days: 3 } }, { line_no: 20, amount_minor: 200, attrs: {} }] };
 const rfq = (...deleted) => ({ lines: [10, 20].map((line_no, i) => ({ line_no, deleted: deleted[i] })) });
@@ -63,8 +162,7 @@ assert.equal(liveTotals(rfq(true, true), quote), null);
 quote.lines[0].amount_minor = null;
 assert.equal(liveTotals(rfq(false, false), quote).supply, null);
 assert.equal(liveTotals(rfq(true, false), quote).supply, 200);
-"""
-        subprocess.run(["node", "-"], input=source + run, text=True, encoding="utf-8", check=True, timeout=10)
+""")
 
 
 if __name__ == "__main__":
