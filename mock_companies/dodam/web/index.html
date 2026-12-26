@@ -155,11 +155,11 @@ const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const won = n => (n ?? 0).toLocaleString("ko-KR");
 const quoteAmount = (n, currency) => n == null ? "미확인" : currency === "KRW" ? won(n) + "원" : `${won(n)} ${esc(currency)} (최소 단위)`;
-// 발주는 통화 하나로만 낸다. 통화가 섞인 예전 발주는 더한 값이 뜻이 없어 금액을 보이지 않는다
 // 견적 합계는 삭제된 품목을 빼고 다시 더한다. 남은 품목 견적이 없으면 null, 단가를 받지 못한 품목이 있으면 supply 만 null
 const liveTotals = (r, x) => { const lines = x.lines.filter(y => r.lines.some(l => l.line_no === y.line_no && !l.deleted)), sum = a => a.reduce((n, v) => n + v, 0);
   return lines.length ? { supply: lines.some(y => y.amount_minor == null) ? null : sum(lines.map(y => y.amount_minor)),
     charges: x.shipping_minor + sum(lines.flatMap(y => Object.entries(y.attrs).filter(([k]) => k.endsWith("_minor")).map(([, v]) => v))) } : null; };
+// 발주는 통화 하나로만 낸다. 통화가 섞인 예전 발주는 더한 값이 뜻이 없어 금액을 보이지 않는다
 const orderAmount = o => new Set(o.lines.map(l => l.currency)).size > 1 ? "통화 혼합" : quoteAmount(o.supply_amount_minor, o.lines[0]?.currency ?? "KRW");
 const today = () => new Date().toISOString().slice(0, 10);
 const btn = (act, label, data = "") => `<button type="button" class="btn" data-act="${act}" ${data}>${label}</button>`;
