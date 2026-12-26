@@ -3,12 +3,12 @@
 로컬 kind 클러스터 mock-erp 에 두 mock ERP 를 Argo CD 로 띄운다. mock_companies 어디서 실행해도 된다.
   .\deploy\local-up.ps1                       클러스터 + Argo CD + 앱 2개 (빈 ERP: 회사 + 관리자 계정)
   .\deploy\local-up.ps1 -Demo                 시연 데이터를 넣어 시작 (서비스 PVC 가 비어 있을 때만 들어감)
-  .\deploy\local-up.ps1 -Revision feature/x   Argo CD 가 볼 브랜치 (기본 develop)
+  .\deploy\local-up.ps1 -Revision feature/x   Argo CD 가 볼 브랜치 (기본 main)
   .\deploy\local-up.ps1 -ImagesOnly           코드를 고친 뒤: 이미지 다시 빌드·load, 파드 재시작
   지우기: kind delete cluster --name mock-erp
 주소는 compose·run.py 와 같다: VDF 8100(직원)/8101(Ven:Fit), 도담 8200/8201.
 #>
-param([switch]$Demo, [switch]$ImagesOnly, [string]$Revision = "develop")
+param([switch]$Demo, [switch]$ImagesOnly, [string]$Revision = "main")
 $ErrorActionPreference = "Stop"
 $PSNativeCommandUseErrorActionPreference = $true
 Set-Location (Split-Path $PSScriptRoot)

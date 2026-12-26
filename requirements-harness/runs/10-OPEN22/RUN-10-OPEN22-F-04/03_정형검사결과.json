@@ -1,0 +1,59 @@
+{
+  "status": "PASS",
+  "requirements": {
+    "columns": 6,
+    "rows": 8,
+    "changed": {
+      "TMP-10-OPEN22-D-02": [
+        "기능설명",
+        "비고"
+      ]
+    },
+    "unchanged_cells": 46
+  },
+  "trace": {
+    "columns": 14,
+    "rows": 74,
+    "changed": {
+      "TR-10-OPEN22-014": [
+        "F 실행 ID",
+        "F 대상/조건",
+        "F 처리",
+        "F 근거 및 합의"
+      ]
+    },
+    "unchanged_cells": 1032
+  },
+  "policy_rows_match": 9,
+  "trace_refs_to_candidates": 142,
+  "source_sheet": [
+    "ID",
+    "메뉴",
+    "기능명",
+    "기능설명",
+    "우선순위",
+    "비고"
+  ],
+  "source_data_rows": 65,
+  "related_data_rows": {
+    "RUN-11A-NFR-F-05.tsv": 11,
+    "RUN-11B-OPS-F-05.tsv": 19,
+    "RUN-11C-DB-F-03.tsv": 10,
+    "RUN-11D-UI-F-07.tsv": 9
+  },
+  "sha256": {
+    "1_정책\\벤핏 AI 작업 실행 및 검증 지침.md": "179d24ff4c76dc4e0351b170d0392aaff50542052e66615316a9cd3bb13c9b13",
+    "1_정책\\벤핏 명세서 작성 및 검증 공통 방법론 .md": "73bd3023ac0108d6b87c6d0a38c3d943e4009f532f1d3c11d9e9e93e9cb5f213",
+    "1_정책\\사용자_선택.md": "76d00bfe0cf58a078fc8c22301fc987d716ca06bef942115acc896fc02a12058",
+    "1_정책\\해당_결정.tsv": "6b3524b2c358545c46cc3657af5da3e18c359eb634b80f350526f2beb68c898e",
+    "2_원문\\RUN-10-OPEN22-F-01_변경추적대응.tsv": "66fb6fe114e68a10a71c44533baa8cea2757198682f7b3f1850636fe1843b584",
+    "2_원문\\RUN-10-OPEN22-F-01_요구사항수정안.tsv": "048fe21e1a865d2756d82d812cdc71fcbe3eb2a25ba51e5b5b331bffe3ab99ba",
+    "2_원문\\RUN-11A-NFR-F-05.tsv": "ea379abc325502f82ab6447e0dcc701d07d0448447fd1bcbd8ac89ba3829a9f0",
+    "2_원문\\RUN-11B-OPS-F-05.tsv": "3338dafab3f848175d844e527792f7c8a62a1c45c9fc39c93c5ec42a99924ea8",
+    "2_원문\\RUN-11C-DB-F-03.tsv": "1ce5171b142954675851ccf17be87ccac7a9a2dc8afced1113673442c149ec5e",
+    "2_원문\\RUN-11D-UI-F-07.tsv": "525c1526c81b640f5dca2cf1131e1ed55acab6a2649be40c6cef110a2c3c3c06",
+    "2_원문\\기준본.xlsx": "507edb7f96468dfe07250dd7fabd960f8f7811e9b17afbb6e69070c8b428b8a0",
+    "3_동결\\RUN-10-OPEN22-F-03_변경추적대응.tsv": "96f28df94b82e7d31725bdeff636631a9514d147746236163df733be7969f7ac",
+    "3_동결\\RUN-10-OPEN22-F-03_요구사항수정안.tsv": "8d24c56f2893c0ebdd6ea3c55a2f9aee655145de119c3de2eb6446e4a9bedc22"
+  }
+}

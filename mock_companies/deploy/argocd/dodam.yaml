@@ -6,7 +6,7 @@ spec:
   project: default
   source:
     repoURL: https://github.com/refactory-lgcns6th/venfit-mock-erp.git
-    targetRevision: develop
+    targetRevision: main
     path: mock_companies/deploy/k8s/dodam
   destination: {server: https://kubernetes.default.svc, namespace: mock-dodam}
   syncPolicy:
