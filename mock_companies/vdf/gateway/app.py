@@ -164,7 +164,10 @@ def external(req):
     try:
         route = odata_route(req.method, rest) if not (root or mail_route) else None
         login, token = verify(req)
-        status, user = call(URLS["master"], "GET", "/internal/members?" + urlencode({"login": login}))
+        try:
+            status, user = call(URLS["master"], "GET", "/internal/members?" + urlencode({"login": login}))
+        except (HttpError, ValueError):  # 연결 실패(503)와 깨진 응답도 아래에서 502 로 알린다
+            status = None
         if status == 404 or (status == 200 and user["locked"]):
             raise HttpError(403, "사용자가 없거나 잠겼습니다.")
         if status != 200:

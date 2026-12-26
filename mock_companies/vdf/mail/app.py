@@ -113,6 +113,11 @@ def templates(req):
         return rows(c.execute("SELECT id, subject, body FROM mail_template WHERE company_id=?", (user.company,)))
 
 
+def per_basis(milli: int) -> str:
+    """단가가 1개당이 아니면 기준수량을 붙인다."""
+    return "" if milli == 1000 else f" / {qty(milli)}단위"
+
+
 @app.route("POST", "/documents")
 def create_draft(req):
     """RFQ 문서(order_id)에 대한 메일 초안. 수신자는 거래처 담당자 이메일로 채운다.
@@ -130,6 +135,8 @@ def create_draft(req):
     template_id = data.get("template", "RFQ")
     if order["state"] not in (("purchase",) if template_id == "PO" else ("draft", "sent")):
         raise HttpError(409, f"{order['state']} 상태 문서에는 {'발주서' if template_id == 'PO' else '견적요청'} 메일을 쓸 수 없습니다.")
+    if template_id == "RFQ" and not order["rfq_text"]:
+        raise HttpError(409, "구매요청 품목이 모두 삭제되어 견적요청 메일을 쓸 수 없습니다.")
     st, contact = master(f"/internal/contacts/{user.company}/{order['supplier']}/{order['contact']}")
     st2, plant = master(f"/internal/plants/{user.company}/{user.plant}")
     with store.write() as c:
@@ -137,7 +144,7 @@ def create_draft(req):
         if not tpl:
             raise HttpError(400, f"메일 템플릿 없음: {template_id}")
         lines = "\n".join(f"- {ln['item_code'] or ln['item_name']} {qty(ln['qty_milli'])}{ln['uom_code']}"
-                          + (f" × {ln['unit_minor']:,}원, 납기 {ln['delivery_on']}" if ln["unit_minor"] is not None else "")
+                          + (f" × {ln['unit_minor']:,}원{per_basis(ln['basis_qty_milli'])}, 납기 {ln['delivery_on']}" if ln["unit_minor"] is not None else "")
                           for ln in order["lines"] if ln["qty_milli"] > 0)
         fill = {"name": doc_no("PO" if template_id == "PO" else "RFQ", int(order_id)), "vendor_name": contact.get("vendor_name", order["supplier"]), "lines": lines, "ship_to": plant.get("ship_to", ""),
                 "rfq": order.get("rfq_text", "")}
