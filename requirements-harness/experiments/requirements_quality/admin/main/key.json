@@ -1,0 +1,427 @@
+{
+  "82C490": {
+    "arm": "기준",
+    "case": "COM-03",
+    "number": 1
+  },
+  "B32A52": {
+    "arm": "A",
+    "case": "COM-03",
+    "number": 1
+  },
+  "D2D4B7": {
+    "arm": "A",
+    "case": "COM-03",
+    "number": 2
+  },
+  "7A66F9": {
+    "arm": "A",
+    "case": "COM-03",
+    "number": 3
+  },
+  "E006F8": {
+    "arm": "A",
+    "case": "COM-03",
+    "number": 4
+  },
+  "002A63": {
+    "arm": "A",
+    "case": "COM-03",
+    "number": 5
+  },
+  "BFFAD4": {
+    "arm": "B",
+    "case": "COM-03",
+    "number": 1
+  },
+  "36BADB": {
+    "arm": "B",
+    "case": "COM-03",
+    "number": 2
+  },
+  "2D6F45": {
+    "arm": "B",
+    "case": "COM-03",
+    "number": 3
+  },
+  "EFB503": {
+    "arm": "B",
+    "case": "COM-03",
+    "number": 4
+  },
+  "B60FBA": {
+    "arm": "B",
+    "case": "COM-03",
+    "number": 5
+  },
+  "784C1B": {
+    "arm": "B",
+    "case": "COM-03",
+    "number": 6
+  },
+  "9A003B": {
+    "arm": "기준",
+    "case": "QTE-04",
+    "number": 1
+  },
+  "8977A3": {
+    "arm": "A",
+    "case": "QTE-04",
+    "number": 1
+  },
+  "8BEEE7": {
+    "arm": "A",
+    "case": "QTE-04",
+    "number": 2
+  },
+  "A86BBE": {
+    "arm": "A",
+    "case": "QTE-04",
+    "number": 3
+  },
+  "EAD582": {
+    "arm": "B",
+    "case": "QTE-04",
+    "number": 1
+  },
+  "25DE9D": {
+    "arm": "B",
+    "case": "QTE-04",
+    "number": 2
+  },
+  "03D854": {
+    "arm": "B",
+    "case": "QTE-04",
+    "number": 3
+  },
+  "49C423": {
+    "arm": "B",
+    "case": "QTE-04",
+    "number": 4
+  },
+  "CB943F": {
+    "arm": "기준",
+    "case": "OD-N02",
+    "number": 1
+  },
+  "BB71EF": {
+    "arm": "A",
+    "case": "OD-N02",
+    "number": 1
+  },
+  "1ECB94": {
+    "arm": "A",
+    "case": "OD-N02",
+    "number": 2
+  },
+  "D0B074": {
+    "arm": "A",
+    "case": "OD-N02",
+    "number": 3
+  },
+  "77E815": {
+    "arm": "A",
+    "case": "OD-N02",
+    "number": 4
+  },
+  "704003": {
+    "arm": "A",
+    "case": "OD-N02",
+    "number": 5
+  },
+  "96E8F3": {
+    "arm": "A",
+    "case": "OD-N02",
+    "number": 6
+  },
+  "8AA749": {
+    "arm": "A",
+    "case": "OD-N02",
+    "number": 7
+  },
+  "B5031A": {
+    "arm": "A",
+    "case": "OD-N02",
+    "number": 8
+  },
+  "712D00": {
+    "arm": "A",
+    "case": "OD-N02",
+    "number": 9
+  },
+  "CE19C9": {
+    "arm": "A",
+    "case": "OD-N02",
+    "number": 10
+  },
+  "9D4993": {
+    "arm": "A",
+    "case": "OD-N02",
+    "number": 11
+  },
+  "6539D8": {
+    "arm": "B",
+    "case": "OD-N02",
+    "number": 1
+  },
+  "181208": {
+    "arm": "B",
+    "case": "OD-N02",
+    "number": 2
+  },
+  "1A602F": {
+    "arm": "B",
+    "case": "OD-N02",
+    "number": 3
+  },
+  "329AC9": {
+    "arm": "B",
+    "case": "OD-N02",
+    "number": 4
+  },
+  "691CA8": {
+    "arm": "B",
+    "case": "OD-N02",
+    "number": 5
+  },
+  "C76F01": {
+    "arm": "B",
+    "case": "OD-N02",
+    "number": 6
+  },
+  "375B6D": {
+    "arm": "B",
+    "case": "OD-N02",
+    "number": 7
+  },
+  "2B4FA1": {
+    "arm": "B",
+    "case": "OD-N02",
+    "number": 8
+  },
+  "68F3DA": {
+    "arm": "B",
+    "case": "OD-N02",
+    "number": 9
+  },
+  "592489": {
+    "arm": "B",
+    "case": "OD-N02",
+    "number": 10
+  },
+  "027239": {
+    "arm": "B",
+    "case": "OD-N02",
+    "number": 11
+  },
+  "0698A8": {
+    "arm": "B",
+    "case": "OD-N02",
+    "number": 12
+  },
+  "CBF44C": {
+    "arm": "기준",
+    "case": "NFR-D04",
+    "number": 1
+  },
+  "26651A": {
+    "arm": "A",
+    "case": "NFR-D04",
+    "number": 1
+  },
+  "82C0C8": {
+    "arm": "A",
+    "case": "NFR-D04",
+    "number": 2
+  },
+  "F8BFFD": {
+    "arm": "A",
+    "case": "NFR-D04",
+    "number": 3
+  },
+  "EA610A": {
+    "arm": "A",
+    "case": "NFR-D04",
+    "number": 4
+  },
+  "85A7FF": {
+    "arm": "A",
+    "case": "NFR-D04",
+    "number": 5
+  },
+  "2C942A": {
+    "arm": "A",
+    "case": "NFR-D04",
+    "number": 6
+  },
+  "819A37": {
+    "arm": "A",
+    "case": "NFR-D04",
+    "number": 7
+  },
+  "E21EBE": {
+    "arm": "B",
+    "case": "NFR-D04",
+    "number": 1
+  },
+  "47746D": {
+    "arm": "B",
+    "case": "NFR-D04",
+    "number": 2
+  },
+  "1C1DC2": {
+    "arm": "B",
+    "case": "NFR-D04",
+    "number": 3
+  },
+  "3EB66E": {
+    "arm": "B",
+    "case": "NFR-D04",
+    "number": 4
+  },
+  "6B6CF1": {
+    "arm": "B",
+    "case": "NFR-D04",
+    "number": 5
+  },
+  "75C69A": {
+    "arm": "B",
+    "case": "NFR-D04",
+    "number": 6
+  },
+  "D4867E": {
+    "arm": "B",
+    "case": "NFR-D04",
+    "number": 7
+  },
+  "E93403": {
+    "arm": "B",
+    "case": "NFR-D04",
+    "number": 8
+  },
+  "10381B": {
+    "arm": "기준",
+    "case": "DB-08",
+    "number": 1
+  },
+  "1CA19E": {
+    "arm": "A",
+    "case": "DB-08",
+    "number": 1
+  },
+  "5BEEBA": {
+    "arm": "A",
+    "case": "DB-08",
+    "number": 2
+  },
+  "540D04": {
+    "arm": "A",
+    "case": "DB-08",
+    "number": 3
+  },
+  "C2C7EB": {
+    "arm": "A",
+    "case": "DB-08",
+    "number": 4
+  },
+  "4BE1E7": {
+    "arm": "B",
+    "case": "DB-08",
+    "number": 1
+  },
+  "02021F": {
+    "arm": "B",
+    "case": "DB-08",
+    "number": 2
+  },
+  "82D347": {
+    "arm": "B",
+    "case": "DB-08",
+    "number": 3
+  },
+  "12654D": {
+    "arm": "B",
+    "case": "DB-08",
+    "number": 4
+  },
+  "95003D": {
+    "arm": "B",
+    "case": "DB-08",
+    "number": 5
+  },
+  "550B74": {
+    "arm": "기준",
+    "case": "UI-01",
+    "number": 1
+  },
+  "54BDA6": {
+    "arm": "A",
+    "case": "UI-01",
+    "number": 1
+  },
+  "91903E": {
+    "arm": "A",
+    "case": "UI-01",
+    "number": 2
+  },
+  "FB64B2": {
+    "arm": "A",
+    "case": "UI-01",
+    "number": 3
+  },
+  "17A4BB": {
+    "arm": "B",
+    "case": "UI-01",
+    "number": 1
+  },
+  "96973F": {
+    "arm": "B",
+    "case": "UI-01",
+    "number": 2
+  },
+  "FEEAE0": {
+    "arm": "B",
+    "case": "UI-01",
+    "number": 3
+  },
+  "F53278": {
+    "arm": "B",
+    "case": "UI-01",
+    "number": 4
+  },
+  "1A5ABD": {
+    "arm": "B",
+    "case": "UI-01",
+    "number": 5
+  },
+  "1CF54F": {
+    "arm": "기준",
+    "case": "DAT-07",
+    "number": 1
+  },
+  "EDD230": {
+    "arm": "A",
+    "case": "DAT-07",
+    "number": 1
+  },
+  "B9A00F": {
+    "arm": "B",
+    "case": "DAT-07",
+    "number": 1
+  },
+  "CEB675": {
+    "arm": "기준",
+    "case": "RFQ-10",
+    "number": 1
+  },
+  "C00504": {
+    "arm": "A",
+    "case": "RFQ-10",
+    "number": 1
+  },
+  "92D657": {
+    "arm": "B",
+    "case": "RFQ-10",
+    "number": 1
+  }
+}

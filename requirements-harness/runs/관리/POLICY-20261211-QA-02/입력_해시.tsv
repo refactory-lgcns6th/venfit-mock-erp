@@ -1,0 +1,20 @@
+버전	입력 경로	SHA-256
+QA-01의 기록된 원문 버전	AGENTS.md	cc677ec2f84e2f8b46aef0f40b72e6ae483fb369874a89b12f8051f81160657a
+QA-01의 기록된 원문 버전	STATUS.md	8548f66bf59e0322f268e96d764864dfde29b459e69107690e1cfbc24fcda2a1
+QA-01의 기록된 원문 버전	state/BASELINE.md	7d0cc984f28001af6a75446cd3a9ea03e02bbae0576d97e1a200a4e74eb2ac64
+QA-01의 기록된 원문 버전	state/NEXT_EXECUTION_PLAN.md	9fa8af63ceec522d25f218f0adeb3c3de8ff234f3c1f164ad56db6b4d20ff313
+QA-01의 기록된 원문 버전	state/POLICY_FOLLOWUP_20261211.md	24c6b83643180becc171df0e0b3c88c4d754efcab4be086ba5797abc04b02d75
+QA-01의 기록된 원문 버전	runs/관리/DECISIONS-20261211-F02/허용입력/사용자_결정.md	3e1ca95d90d1bc8d2890e1eb19ac784201065c00130fc06ca73712485fd696fd
+QA-01의 기록된 원문 버전	methodology/벤핏 AI 작업 실행 및 검증 지침.md	179d24ff4c76dc4e0351b170d0392aaff50542052e66615316a9cd3bb13c9b13
+QA-01의 기록된 원문 버전	methodology/벤핏 명세서 작성 및 검증 공통 방법론 .md	73bd3023ac0108d6b87c6d0a38c3d943e4009f532f1d3c11d9e9e93e9cb5f213
+QA-01의 기록된 원문 버전	sources/12-10-회의-추가·변경-결정사항.txt	4c863071226796205fda6ff60c8667ca8b705aa27a741c58a4c09f7ae6ce6e83
+QA-01의 기록된 원문 버전	baseline/최종프로젝트_요구사항명세서_20261211.xlsx	507edb7f96468dfe07250dd7fabd960f8f7811e9b17afbb6e69070c8b428b8a0
+QA-01의 기록된 원문 버전	sources/벤핏_요구사항_명세서_v0.5_공유용.xlsx	34c01a49b8541d629e650ef3f76c980a2b5108c469f030a1e29fd5dd71067d94
+QA-01의 기록된 원문 버전	sources/벤핏_기능_명세서_v0.4_공유용.xlsx	eec6b7256b54d52a0fde1ddae0f5013c9e993e4fdf9109cb26ed910cdd1630bd
+QA-02 수정 입력	runs/관리/POLICY-20261211-QA-01/QA_기대값.tsv	a3e2c72b1a205645c1dd454c15c116232a3432fa3d027a298f0f11eebd308f61
+QA-02 수정 입력	runs/관리/POLICY-20261211-QA-01/QA_원문대응.tsv	375befff4a17345704b522825dc58d4bac7f28b0f74c92368912a523cf09acab
+QA-02 수정 입력	runs/관리/POLICY-20261211-QA-01/입력_해시.tsv	b1af678e638090fb5cd4641f5ffd94bfbd2fa905127f902b6f04a18b8b6e2b02
+QA-02 수정 입력	runs/관리/DECISIONS-20261211-F03/허용입력/동결본/QA_기대값.tsv	a3e2c72b1a205645c1dd454c15c116232a3432fa3d027a298f0f11eebd308f61
+QA-02 재조회 시점	STATUS.md	b44d2ec61e94f023f5fcba91bb5afea400e1f52ef9b210e70c39677e8d6d1c47
+QA-02 재조회 시점	state/NEXT_EXECUTION_PLAN.md	f21d1f213d9463c369910ee6a769e5bdd93fee52c648966f5d3a2c0f33c71936
+QA-02 재조회 시점	state/POLICY_FOLLOWUP_20261211.md	4f803f8398801894b5bb5fc757a358e5da6823baf98e10fe4315efe618f19e80

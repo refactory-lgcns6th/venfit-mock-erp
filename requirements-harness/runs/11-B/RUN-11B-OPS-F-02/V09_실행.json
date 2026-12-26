@@ -1,0 +1,35 @@
+{
+  "D_sha256": "2c7ef5d48744c3171ac31c819990ca93cd33eaeb2ad0794749590931793af620",
+  "F01_sha256": "591746e1cecdc3adc923b35c60b6a74033896919662480adb5e0594389c4efdf",
+  "draft_rows": 19,
+  "changed_fields": {
+    "OPS-07": [
+      "요구사항 초안"
+    ],
+    "OPS-11": [
+      "요구사항 초안"
+    ],
+    "OPS-13": [
+      "요구사항 초안"
+    ],
+    "OD-N02": [
+      "요구사항 초안"
+    ],
+    "OD-N04": [
+      "요구사항 초안"
+    ],
+    "OD-N06": [
+      "요구사항 초안"
+    ]
+  },
+  "unchanged_rows": 13,
+  "old_ids_identical": true,
+  "punctuation_only": [
+    "OPS-07",
+    "OPS-11",
+    "OPS-13"
+  ],
+  "V10_cases": 11,
+  "all_fields_nonblank": true,
+  "evidence": "문서 스키마와 본문 차이 검사. 구현 시험 없음."
+}
