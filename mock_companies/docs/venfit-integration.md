@@ -485,4 +485,4 @@ VDF OData:
   - 부르는 곳: `server/actions.ts`(`createPr`·`handoff`·`pr`·`prices`), `server/agent.ts`(`pr`·`items`·`prs`·`prices`·`suppliers`), `server/api.ts`(`prs`), `server/recommendations.ts`(`pr`). 도담 호출은 없다.
 - VDF 메일 회신은 실제로 받지 않는다. 시연 데이터와 메일 서버 자리의 내부 경로(`POST /internal/inbox/{회사}/{사업장}`)로만 들어온다.
 - 도담 접수 시각 `processed_at`은 UTC, 단가확정 `selected_at`은 서버 현지 시각이다.
-- 직원이 VDF 화면에서 직접 쓰는 견적요청 메일은 삭제된 구매요청 품목행을 막지 않는다.
+- 직원이 VDF 화면에서 새로 쓰는 견적요청 메일 본문에는 삭제된 구매요청 품목행이 들어가지 않고, 모두 삭제되었으면 409다. 삭제 전에 써 둔 초안은 고치거나 막지 않는다.

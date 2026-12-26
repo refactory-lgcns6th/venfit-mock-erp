@@ -146,6 +146,24 @@ class PurchaseDeleteTest(unittest.TestCase):
         po = self.call(200, buyer, "POST", order + "/award", payload)
         self.assertEqual([ln["qty_milli"] for ln in po["lines"]], [0, 10000])
 
+    def test_vdf_new_quote_mail_skips_deleted_lines(self):
+        buyer, owner = self.vdf["P20101"], self.vdf["M20101"]
+        path = self.vdf_approved()
+        key = path.rsplit("/", 1)[-1]
+        rfq = self.call(201, buyer, "POST", "/purchase/rfqs",
+                        {"rfq_type": "STANDARD", "title": "삭제 품목 메일", "due_at": later(), "partial_ok": True,
+                         "lines": [{"request_key": key, "request_line": n, "line_no": n} for n in (10, 20)],
+                         "suppliers": [{"supplier": "V01"}]})
+        draft = {"order_id": rfq["suppliers"][0]["order_id"]}
+        names = [f"{ln['line_no']}. {ln['item_name']}" for ln in rfq["lines"]]
+        body = self.call(201, buyer, "POST", "/mail/documents", draft)["body"]
+        self.assertTrue(all(name in body for name in names))
+        self.call(200, owner, "POST", path + "/delete", DELETE_10)
+        body = self.call(201, buyer, "POST", "/mail/documents", draft)["body"]
+        self.assertEqual([name in body for name in names], [False, True])
+        self.call(200, owner, "POST", path + "/delete", REASON)
+        self.call(409, buyer, "POST", "/mail/documents", draft)
+
     def test_vdf_partial_quote_confirm_and_cancel(self):
         buyer, owner = self.vdf["P20101"], self.vdf["M20101"]
         for action in ("offers", "confirm"):

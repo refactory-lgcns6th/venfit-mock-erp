@@ -480,9 +480,13 @@ def show(key: str, v) -> str:
 
 
 def rfq_text(c, order: dict) -> str:
-    """공급사에게 보내는 견적요청 본문(정책 §6~§9). PR 번호 같은 내부 연결은 넣지 않고, 번호는 이 발송 건의 SAP RFQ 번호."""
+    """공급사에게 보내는 견적요청 본문(정책 §6~§9). PR 번호 같은 내부 연결은 넣지 않고, 번호는 이 발송 건의 SAP RFQ 번호.
+    삭제된 품목은 빼고, 남은 품목이 없으면 빈 문자열을 준다."""
     company, rfq_id = order["company_id"], order["rfq_id"]
     r = one(c.execute("SELECT * FROM rfq WHERE company_id=? AND id=?", (company, rfq_id)))
+    lines = [ln for ln in rfq_lines(c, company, rfq_id) if not ln["deleted_at"]]
+    if not lines:
+        return ""
     attrs = attrs_of(c, "rfq_attr", "rfq_id", company, rfq_id)
     st, plant = master(f"/internal/plants/{company}/{r['plant_code']}")
     t, yn = r["rfq_type"], (lambda b: "허용" if b else "불가")
@@ -495,7 +499,7 @@ def rfq_text(c, order: dict) -> str:
     out += [f"납품 조건: {r['delivery_terms']}"] if r["delivery_terms"] else []
     out += [f"부분 견적: {yn(r['partial_ok'])}"] + [f"{policy.LABELS[k]}: {show(k, v)}" for k, v in attrs.get(0, {}).items()]
     out += ["", "[구매 요청 품목]"]
-    for ln in rfq_lines(c, company, rfq_id):
+    for ln in lines:
         out.append(" / ".join([f"{ln['line_no']}. {ln['item_name']}", ln["specification"], *([f"모델 {ln['model_no']}"] if ln["model_no"] else []),
                                *([f"제조사 {ln['maker']}"] if ln["maker"] else []), f"{qty(ln['qty_milli'])} {ln['uom_code']}",
                                f"요구 납기 {ln['need_by']}", f"납품 장소 {ln['ship_to']}", f"대체품 {yn(ln['substitute_ok'])}"]))

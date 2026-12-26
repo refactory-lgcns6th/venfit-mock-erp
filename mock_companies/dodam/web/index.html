@@ -156,6 +156,10 @@ const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 const won = n => (n ?? 0).toLocaleString("ko-KR");
 const quoteAmount = (n, currency) => n == null ? "미확인" : currency === "KRW" ? won(n) + "원" : `${won(n)} ${esc(currency)} (최소 단위)`;
 // 발주는 통화 하나로만 낸다. 통화가 섞인 예전 발주는 더한 값이 뜻이 없어 금액을 보이지 않는다
+// 견적 합계는 삭제된 품목을 빼고 다시 더한다. 남은 품목 견적이 없으면 null, 단가를 받지 못한 품목이 있으면 supply 만 null
+const liveTotals = (r, x) => { const lines = x.lines.filter(y => r.lines.some(l => l.line_no === y.line_no && !l.deleted)), sum = a => a.reduce((n, v) => n + v, 0);
+  return lines.length ? { supply: lines.some(y => y.amount_minor == null) ? null : sum(lines.map(y => y.amount_minor)),
+    charges: x.shipping_minor + sum(lines.flatMap(y => Object.entries(y.attrs).filter(([k]) => k.endsWith("_minor")).map(([, v]) => v))) } : null; };
 const orderAmount = o => new Set(o.lines.map(l => l.currency)).size > 1 ? "통화 혼합" : quoteAmount(o.supply_amount_minor, o.lines[0]?.currency ?? "KRW");
 const today = () => new Date().toISOString().slice(0, 10);
 const btn = (act, label, data = "") => `<button type="button" class="btn" data-act="${act}" ${data}>${label}</button>`;
@@ -265,7 +269,7 @@ function scrHome() {
 // ---------- 청구품의등록 · 청구품의승인 ----------
 async function scrReq(id) {
   const s = S_(id), apv = id === "reqApv", state = apv ? "submitted" : s.state;
-  const rows = qf(await api("GET", `/purchase${S()}/approval-requests${state ? `?state=${state}` : ""}`), s, r => r.request_no);
+  const rows = qf(await api("GET", `/purchase${S()}/approval-requests${state ? `?state=${state}` : ""}`), s, r => r.request_no).filter(r => !apv || !r.deleted);
   const cond = qCond(s, "품의번호") + (apv ? `<span class="muted">결재상태: 상신</span>` : `<label>결재상태 <select data-state><option value="">전체</option>${Object.entries(STATE).map(([k, v]) =>
     `<option value="${k}" ${s.state === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>`);
   const right = s.sel === "new" ? newRequestForm(await api("GET", `/master${S()}/items`)) : s.sel ? await reqDetail(s, apv)
@@ -480,15 +484,16 @@ async function rfqDetail(s, p, cmp) {
     ["요청일", esc(r.requested_on)], ["제출기한", esc(r.due_at)], ["통화", esc(r.currency)], ["지급 조건", esc(r.payment_terms)],
     ["유효기간", r.valid_days ? `제출일로부터 ${r.valid_days}일 이상` : ""], ["납품 조건", esc(r.delivery_terms)], ["부분 견적", r.partial_ok ? "허용" : "불가"],
     ["청구품의", esc(r.request_nos.join(", "))], ["작성 정책", `v${r.policy_version}`]]) + (Object.keys(r.attrs).length ? `<p class="next">${at(r.attrs)}</p>` : "");
-  const lineGrid = grid([["순번", l => l.line_no, "num"], ["품목코드", l => l.item_code ? esc(l.item_code) : '<span class="badge">미등록</span>'], ["품목명", l => esc(l.item_name)],
+  const lineGrid = grid([["순번", l => l.line_no, "num"], ["품목코드", l => l.item_code ? esc(l.item_code) : '<span class="badge">미등록</span>'], ["품목명", l => esc(l.item_name) + (l.deleted ? ' <span class="badge rejected">삭제</span>' : "")],
     ["규격", l => esc(l.spec)], ["제조사·모델", l => esc([l.maker, l.model_no].filter(Boolean).join(" "))], ["수량", l => l.qty, "num"], ["단위", l => esc(l.uom_code)],
     ["요구납기", l => esc(l.need_by)], ["납품장소", l => esc(l.ship_to)], ["대체품", l => l.substitute_ok ? "허용" : "불가"],
     ["요구사항", l => [l.quality && `품질: ${esc(l.quality)}`, esc(l.note), at(l.attrs)].filter(Boolean).join("<br>")], ["청구품의(내부)", l => `${esc(l.source_request)}/${l.source_line}`]], r.lines, l => l.line_no);
+  const supplyOf = v => { const t = liveTotals(r, v.response); return t ? quoteAmount(t.supply, v.response.currency) : "품목 삭제"; };
   if (!cmp) return head + `<p class="next">${!r.vendors.length ? "[거래처 추가]로 발송 대상을 고릅니다." : r.vendors.some(v => !v.sent_at)
       ? "견적요청서를 거래처에 보낸 뒤 [발송 처리]로 보낸 일시를 남깁니다. 응답은 [견적접수·비교]에서 등록합니다." : "모든 거래처에 발송했습니다. 응답은 [견적접수·비교]에서 등록합니다."}</p>` + dtabs([
     ["품목", lineGrid],
     [`발송 대상 (${r.vendors.length})`, grid([["거래처", v => `${esc(v.vendor_code)} ${esc(vendorName(v.vendor_code))}`], ["발송일시", v => esc(v.sent_at)], ["처리자", v => esc(empName(v.sent_by))],
-      ["응답", v => v.response ? `${v.response.revision}회차 · ${quoteAmount(v.response.supply_amount_minor, v.response.currency)}` : ""],
+      ["응답", v => v.response ? `${v.response.revision}회차 · ${supplyOf(v)}` : ""],
       ["", v => !v.sent_at && mine ? btn("rfq-sent", "발송 처리", `data-vendor="${esc(v.vendor_code)}"`) : ""]], r.vendors, v => v.vendor_code, false, null, "발송 대상이 없습니다.")],
     [`첨부 (${r.attachments.length})`, files(r.attachments)],
     ["기타 견적 조건", `<p class="pre">${esc(r.remark) || "-"}</p>`]], s);
@@ -509,9 +514,10 @@ async function rfqDetail(s, p, cmp) {
     return x ? `${x.offered} × ${quoteAmount(x.unit_price_minor, v.response.currency)}<br><small>납기 ${x.delivery_on ? esc(x.delivery_on) : x.lead_days != null ? `${x.lead_days}일` : "미확인"}${x.moq_milli ? ` · MOQ ${x.moq_milli / 1000}` : ""}${x.maker || x.model_no ? ` · ${esc([x.maker, x.model_no].filter(Boolean).join(" "))}` : ""}</small>`
       + (x.is_substitute ? `<br><span class="badge submitted">대체품</span> ${esc(x.offered_product)}` : "") + (Object.keys(x.attrs).length ? `<br><small>${at(x.attrs)}</small>` : "")
       + (cur?.quote_response === v.response.response_id && cur.quote_line === ln.line_no ? '<br><span class="badge approved">확정</span>' : "")
-      + (fixer ? `<br><label ${shut(ln)} data-edit><input type="radio" name="fix_${ln.line_no}" value="${esc(v.vendor_code)}" ${dr(ln)?.vendor === v.vendor_code ? "checked" : ""} ${moved(ln) ? "disabled" : ""}> 확정 선택</label>` : "") : '<span class="muted">공급 불가</span>'; };
+      + (fixer && !ln.deleted ? `<br><label ${shut(ln)} data-edit><input type="radio" name="fix_${ln.line_no}" value="${esc(v.vendor_code)}" ${dr(ln)?.vendor === v.vendor_code ? "checked" : ""} ${moved(ln) ? "disabled" : ""}> 확정 선택</label>` : "") : '<span class="muted">공급 불가</span>'; };
   const fixCell = ln => { const cur = fixed[key(ln)], warn = moved(ln), why = `<input name="why_${ln.line_no}" maxlength="200" placeholder="선정 사유" aria-label="${ln.line_no}번 선정 사유" value="${esc(dr(ln)?.reason)}" ${warn ? "disabled" : ""}>`;
     const reopen = warn ? `<br><small class="req">${warn}</small><br>${btn("fix-edit", "확정단가 수정")}` : "";
+    if (ln.deleted) return '<span class="muted">삭제된 품목은 확정하지 않습니다.</span>' + (cur ? `<br><small>삭제 전 확정 ${esc(cur.selection_no)} · ${esc(cur.vendor_code)}</small>` : "");
     if (!cur) return fixer ? why + reopen : '<span class="muted">미확정</span>';
     return `<span class="badge approved">확정</span> ${esc(cur.selection_no)} · ${esc(cur.vendor_code)} ${quoteAmount(cur.unit_price_minor, cur.currency)}`
       + `<br><small>${esc(cur.rfq_no)} ${cur.revision}회차 · ${esc(empName(cur.selected_by))} ${esc(cur.selected_at)}<br>사유: ${esc(cur.reason)}</small>`
@@ -521,9 +527,9 @@ async function rfqDetail(s, p, cmp) {
   const compare = got.length ? `<form id="fix-form">${draft.notes ? `<ul class="next">${draft.notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}<div class="grid-wrap"><table class="cmp"><thead><tr><th scope="col">품목</th>${got.map(v => `<th scope="col">${esc(v.vendor_code)} ${esc(vendorName(v.vendor_code))} <small>${esc(v.response.quote_no)} ${v.response.revision}회차</small>`
       + `<br><small>처리 ${esc(empName(v.response.received_by))} · ${esc(v.response.received_at)}</small>`
       + (linked(v.response) ? `<br><span class="badge submitted">연계 등록</span>${v.response.source_ref ? ` <small>원본 ${esc(v.response.source_ref)}</small>` : ""}` : "") + "</th>").join("")}${pad && '<th scope="col">단가확정</th>'}</tr></thead><tbody>
-    ${r.lines.map(ln => `<tr><th scope="row">${ln.line_no}. ${esc(ln.item_name)} <small>${ln.qty} ${esc(ln.uom_code)}</small></th>${got.map(v => `<td>${cell(ln, v)}</td>`).join("")}${pad && `<td class="fix">${fixCell(ln)}</td>`}</tr>`).join("")}
-    <tr><th scope="row">공급가액</th>${got.map(v => `<td class="num">${quoteAmount(v.response.supply_amount_minor, v.response.currency)}</td>`).join("")}${pad}</tr>
-    <tr><th scope="row">배송비·부대비용</th>${got.map(v => `<td class="num">${won(v.response.charges_minor)}</td>`).join("")}${pad}</tr>
+    ${r.lines.map(ln => `<tr><th scope="row">${ln.line_no}. ${esc(ln.item_name)}${ln.deleted ? ' <span class="badge rejected">삭제</span>' : ""} <small>${ln.qty} ${esc(ln.uom_code)}</small></th>${got.map(v => `<td>${cell(ln, v)}</td>`).join("")}${pad && `<td class="fix">${fixCell(ln)}</td>`}</tr>`).join("")}
+    <tr><th scope="row">공급가액</th>${got.map(v => `<td class="num">${supplyOf(v)}</td>`).join("")}${pad}</tr>
+    <tr><th scope="row">배송비·부대비용</th>${got.map(v => `<td class="num">${won(liveTotals(r, v.response)?.charges)}</td>`).join("")}${pad}</tr>
     <tr><th scope="row">조건</th>${got.map(v => `<td><small>유효 ${esc(v.response.valid_till)}${v.response.payment_terms ? ` · ${esc(v.response.payment_terms)}` : ""}${v.response.tax_included ? " · 세금 포함으로 받음" : ""}</small>`
       + (v.response.meets ? "" : `<br><span class="badge rejected">요구조건 미충족</span> ${esc(v.response.exceptions)}`) + (Object.keys(v.response.attrs).length ? `<br><small>${at(v.response.attrs)}</small>` : "") + "</td>").join("")}${pad}</tr></tbody></table></div>
     ${fixer ? `<p><button class="btn" type="submit" ${fixing ? "disabled" : ""}>단가확정/저장</button> <small class="muted">품목마다 거래처 한 곳을 고르고 선정 사유를 적습니다.${blind || " 확정된 품목은 [확정단가 수정]으로 정정합니다."}</small></p>` : ""}</form>`
