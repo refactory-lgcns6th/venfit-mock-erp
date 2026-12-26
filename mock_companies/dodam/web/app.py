@@ -2,7 +2,7 @@
 from pathlib import Path
 from urllib.parse import quote
 
-from dodam.common import URLS
+from dodam.common import COMPANY, URLS
 from kit.auth import Sessions
 from kit.web import HttpError, call, make_gateway
 
@@ -49,7 +49,7 @@ def home(req):
 @app.route("POST", "/erp/session")
 def login(req):
     d = req.json
-    if d.get("com_code") != "D01":
+    if d.get("com_code") != COMPANY:
         raise HttpError(401, "로그인 정보가 올바르지 않습니다.")
     status, user = call(URLS["master"], "POST", "/internal/auth/password",
                         body={"emp_no": d.get("emp_no"), "password": d.get("password")})

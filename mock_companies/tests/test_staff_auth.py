@@ -38,6 +38,9 @@ class StaffAuthTest(unittest.TestCase):
                 self.assertEqual(client("GET", path, Cookie=sid.split(";")[0])[0], 401)
         client = Client(self.dodam, {})
         self.assertEqual(client("POST", "/session", {**login_data(self.dodam, "E1001"), "com_code": "C01"})[0], 401)
+        with patch("dodam.web.app.COMPANY", "D02"):  # DODAM_COMPANY 를 바꾸면 직원 로그인도 그 코드를 따른다
+            self.assertEqual(client("POST", "/session", login_data(self.dodam, "E1001"))[0], 401)
+            self.assertEqual(client("POST", "/session", {**login_data(self.dodam, "E1001"), "com_code": "D02"})[0], 200)
 
     def test_session_cookie_found_among_other_apps_cookies(self):
         with Client(self.vdf, {}).open("POST", "/session", login_data(self.vdf, "M20101")) as res:

@@ -2,7 +2,7 @@
 
 Ven:Fit ERP 어댑터가 두 mock 고객사 ERP에 붙을 때 지키는 계약이다. 연동 계약은 이 문서에만 적는다. 실행·계정·직원 화면은 [mock_companies/README.md](../README.md)에 있다.
 
-- 기준: `feature/erp-realism`(f1fc71f) 코드와 `mock_companies/tests/`.
+- 기준: 이 문서와 같은 커밋의 코드와 `mock_companies/tests/`.
 - 예시 값(`M20101`, `E2001`, `0010001042`, `QP20261201001`)은 시연 데이터다. `python -B run.py --reset --demo`로 넣는다. 시연 데이터 없이 띄우면 회사와 관리자 계정만 있다.
 
 ## 1. 접속
@@ -21,6 +21,8 @@ Ven:Fit ERP 어댑터가 두 mock 고객사 ERP에 붙을 때 지키는 계약�
 - `run.py`, `docker compose`, kind(`deploy/local-up.ps1`) 어느 쪽으로 띄워도 주소가 같다.
 
 ## 2. 인증
+
+> 이 절의 인증(VDF OAuth 동의·Basic, 도담 OAPILogin)은 후속 PR(#84)에서 Keycloak이 발급한 ERP용 토큰(`Authorization: Bearer`)으로 바뀐다. ERP 어댑터는 이 절의 흐름에 맞춰 구현하지 않는다.
 
 직원 로그인 ID는 두 ERP 모두 사번이다. 회사 SSO 토큰의 사번이 곧 ERP 사용자 ID(VDF)·`USER_ID`(도담)이므로 Ven:Fit에 별도 대응 표가 없다. 사람이 아닌 계정(VDF `admin`·`VENFIT_COMM`, 도담 연동 조회 `E0900`)은 SSO 사용자와 대응하지 않는다.
 
@@ -127,8 +129,9 @@ Ven:Fit ERP 어댑터가 두 mock 고객사 ERP에 붙을 때 지키는 계약�
 | | `A_IntegrationDocument` | GET | ExternalReference(필수) | — | buyer·reader |
 | | `A_SupplierQuotationHistory` | GET | ExternalReference, SupplierQuotation, Revision(앞 둘 중 하나 필수) | — | buyer·reader |
 | | `SupplierQuotationS4Request_In` | POST | — | — | buyer |
-| | `RecordAward` | POST | — | — | buyer |
+| | `RecordAward`(Ven:Fit 미사용) | POST | — | — | buyer |
 
+- Ven:Fit은 업체별 최종 유효 견적만 보내고 선정 결과는 보내지 않는다(API 명세 A-07).
 - "모두"는 잠기지 않은 사용자 전부다. reader는 통신 사용자다(2.2절).
 - 연결 확인은 `GET .../API_PRODUCT_SRV/A_Product?$top=1`로 한다. 현재 사용자 엔티티는 없다.
 - `A_PurchaseOrderHistory` 행마다 약속 납기 `AgreedDeliveryDate`와 입고 이력 `GoodsReceipts[]`(`PostingDate`, `Quantity`, `GoodsMovementType` 101·102, `IsReversal`)가 있다. 확정된 구매 오더만 나온다.
@@ -177,8 +180,8 @@ Ven:Fit ERP 어댑터가 두 mock 고객사 ERP에 붙을 때 지키는 계약�
 | POST | `/purchase/sites/{site}/approval-requests` | PUR_REQ/create | 청구품의 등록. `submit: true`면 상신까지 |
 | POST | `/purchase/sites/{site}/approval-requests/{no}/quotes` | RFQ/create | 공급사 견적 기록 |
 | GET | `/purchase/sites/{site}/integration-documents/quote/{external_ref}` | RFQ/read | 견적 접수 조회 |
-| POST | `/purchase/sites/{site}/approval-requests/{no}/selections` | PRC_FIX/create | 단가확정(업체 선정) 기록 |
-| POST | `/purchase/sites/{site}/approval-requests/{no}/selections/{selection_no}/corrections` | PRC_FIX/create | 단가확정 정정 |
+| POST | `/purchase/sites/{site}/approval-requests/{no}/selections` | PRC_FIX/create | 단가확정(업체 선정) 기록. Ven:Fit 미사용 |
+| POST | `/purchase/sites/{site}/approval-requests/{no}/selections/{selection_no}/corrections` | PRC_FIX/create | 단가확정 정정. Ven:Fit 미사용 |
 | GET | `/purchase/sites/{site}/integration-documents/selection/{external_ref}` | PRC_FIX/read | 단가확정 접수 조회 |
 | GET | `/purchase/sites/{site}/purchase-orders?request_no=` | PUR_ORD/read | 발주(직원이 등록) |
 | GET | `/purchase/sites/{site}/purchase-history?item=&vendor=` | PUR_ORD/read | 발주 이력, 입고 반영 `received_qty_milli`·`last_received_at` |
@@ -296,6 +299,8 @@ dispatch {"approval_key": "vf-appr-0001", "revision": 1} → 200 {"request_for_q
 
 ### 6.4 VDF 낙찰(업체 선정)
 
+Ven:Fit은 이 경로를 쓰지 않는다(3절).
+
 `POST .../ZMOCK_PROCUREMENT_SRV/RecordAward`, 헤더 `If-Match: "rev-N"`. 테스트 `test_quote_revision_replay_history_and_award_without_po`.
 
 ```json
@@ -354,6 +359,8 @@ dispatch {"approval_key": "vf-appr-0001", "revision": 1} → 200 {"request_for_q
 - 수정 견적은 새 `external_ref`와 `previous_external_ref`(최신 판)를 보낸다. 새 `erp_registration_no`와 다음 `revision`이 나온다. 최신 판이 아니면 409 `QUOTE_VERSION_CONFLICT`다.
 
 ### 6.7 도담 단가확정(업체 선정)
+
+Ven:Fit은 이 경로를 쓰지 않는다. 선정 결과는 ERP로 보내지 않는다(API 명세 A-07).
 
 `POST /erp/purchase/sites/IC/approval-requests/{no}/selections`. 테스트 `DodamSelectionTest.select`.
 

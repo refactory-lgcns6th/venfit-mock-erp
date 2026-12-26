@@ -53,6 +53,7 @@ kind delete cluster --name mock-erp
 - 주소는 compose·`run.py`와 같습니다(8100/8101/8200/8201).
 - Argo CD는 이 저장소의 `develop` 브랜치에서 `mock_companies/deploy/k8s/{회사}`를 읽어 맞춥니다(자동 sync, prune, selfHeal). 다른 브랜치를 보게 하려면 `-Revision 브랜치이름`을 줍니다.
 - 코드를 고친 뒤에는 `-ImagesOnly`로 이미지만 다시 넣고 파드를 재시작합니다. 이미지는 저장소가 아니라 로컬에서 빌드하기 때문입니다.
+- 관리자 초기 비밀번호(`Demo!2026`)와 Secret의 `VDF_OAUTH_CLIENT_SECRET`은 공개 저장소에 적힌 시연용 값입니다. 이 컴퓨터 밖에서 접속할 수 있게 띄우려면, 주소를 열기 전에 [관리자 비밀번호](#빈-erp의-관리자-비밀번호)와 시연 계정 비밀번호를 바꾸고 `deploy/k8s/vdf/kustomization.yaml`의 값도 새로 정합니다.
 - 시연 데이터는 서비스 PVC가 비어 있을 때만 들어갑니다. 빈 ERP로 되돌리려면 클러스터를 지우고 다시 띄웁니다.
 
 | 파일 | 내용 |
