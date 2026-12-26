@@ -150,6 +150,16 @@ class VdfTokenTest(TokenContract, unittest.TestCase):
         self.assertEqual(reader("POST", QUOTE, test_vdf_sap.SapPurchaseTest.quote(None, "0010001045", "7999999999", "reader-write"))[0], 403)
         self.assertEqual(reader("POST", "/api/mail/documents", {})[0], 403)
 
+    def test_comm_reader_cannot_write_even_with_another_role(self):
+        admin, path = staff_client(self.vdf_web + "/api", "admin"), "/master/admin/members"
+        row = next(m for m in admin("GET", path)[1] if m["login"] == "VENFIT_COMM")
+        self.assertEqual(admin("PUT", path, {**row, "role": "buyer"})[0], 200)
+        try:
+            self.assertEqual(self.as_user("VENFIT_COMM")("POST", self.write, self.body("comm-buyer"))[0], 403)
+            self.assertEqual(self.as_user("VENFIT_COMM")("GET", self.read)[0], 200)
+        finally:
+            self.assertEqual(admin("PUT", path, row)[0], 200)
+
 
 class DodamTokenTest(TokenContract, unittest.TestCase):
     aud, other_aud, gateway, client = "erp-dodam", "erp-vdf", "dodam.gateway.app", Client

@@ -61,7 +61,7 @@ curl -s -H "Authorization: Bearer $DODAM_TOKEN" 'http://127.0.0.1:8201/erp/purch
 
 ### 2.3 조회 전용 계정
 
-- `erp.write`가 있는 토큰으로 호출해도 VDF `VENFIT_COMM`은 역할이 `reader`라 쓰기(POST)가 403으로 막히고, 도담 `E0900`은 관리자가 쓰기 권한을 더 줘도 gateway가 쓰기(POST)를 403으로 막는다.
+- `erp.write`가 있는 토큰으로 호출해도 VDF `VENFIT_COMM`과 도담 `E0900`은 gateway가 쓰기(POST)를 403으로 막는다. 관리자가 VDF 역할을 바꾸거나 도담 쓰기 권한을 더 줘도 같다.
 - VDF `VENFIT_COMM`은 소속 사업장(`IC`)과 관계없이 회사 전체 사업장의 조회 허용 엔티티와 메일을 읽는다. 다른 회사 문서는 404다.
 - 두 계정 모두 직원 화면에는 로그인할 수 없다.
 - 근거 테스트: `tests/test_integration_auth.py`(`test_scope_and_account_problems_are_403`, `test_comm_reader_reads_every_plant_but_cannot_write`).
