@@ -158,6 +158,12 @@ const a = s([l(1, 1000, 100), l(2, 2000, 300)], 440, 50), b = s([l(1, 1000, 120)
 let got = compareSummary(r, [a, b, part]);
 assert.deepEqual([got.lines, got.min, got.per.map(p => [p.full, p.low])], [2, 462, [[2, 1], [2, 1], [1, 1]]]);  // 일부만 견적한 곳은 최저 총액에서 뺀다
 assert.equal(compareSummary(r, [a, part]).min, null);
+// 삭제된 3번 품목은 품목별 비용까지 합계에서 빠져, 남은 품목이 싼 쪽이 최저 총액이다
+const g = (order_line, offered_milli, net_minor, attrs = {}) => ({ ...l(order_line, offered_milli, net_minor), tax_minor: net_minor / 10, attrs });
+const cheapGone = s([g(1, 1000, 1000), g(2, 2000, 2000), g(3, 1000, 100)], 3410, 50), dearGone = s([g(1, 1000, 800), g(2, 2000, 2000), g(3, 1000, 9000, { mold_minor: 70 })], 12980, 120);
+got = compareSummary(r, [cheapGone, dearGone].map(x => liveOffer(r, x)));
+assert.deepEqual([got.min, got.per.map(p => p.sum)], [3130, [3350, 3130]]);
+assert.equal(dearGone.offer.total.gross_minor, 12980);
 """
         subprocess.run(["node", "-"], input="\n".join((cut("const pendingReply = ", "const unreadMailCount"), cut("const within = ", "const supField"),
                        cut("const eligibleLine = ", "async function rfqForm("), run)), text=True, encoding="utf-8", check=True)

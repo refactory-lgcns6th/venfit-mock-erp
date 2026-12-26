@@ -708,6 +708,14 @@ const lowestNet = (ln, offers) => {
   const vals = offers.map(s => { const x = s.offer?.lines.find(y => y.order_line === ln.line_no); return eligibleLine(ln, s, x) ? x.net_minor : null; }).filter(n => n != null);
   return vals.length >= 2 ? Math.min(...vals) : null;
 };
+// 견적 뒤에 삭제된 품목은 낙찰하지 않으므로 비교 합계에서 뺀다. 품목별 비용(attrs 의 _minor)도 합계에 들어 있어 같이 뺀다
+function liveOffer(r, s) {
+  const gone = new Set(r.lines.filter(l => l.deleted).map(l => l.line_no)); if (!gone.size || !s.offer) return s;
+  const left = s.offer.lines.filter(x => !gone.has(x.order_line)), sum = k => left.some(x => x[k] == null) ? null : left.reduce((a, x) => a + x[k], 0);
+  const net_minor = sum("net_minor"), tax_minor = sum("tax_minor"), extra = s.offer.lines.filter(x => gone.has(x.order_line))
+    .flatMap(x => Object.entries(x.attrs)).reduce((a, [k, v]) => a + (k.endsWith("_minor") ? v : 0), 0);
+  return { ...s, offer: { ...s.offer, total: { net_minor, tax_minor, gross_minor: net_minor == null || tax_minor == null ? null : net_minor + tax_minor, charges_minor: s.offer.total.charges_minor - extra } } };
+}
 // 견적 비교 머리(SAP Compare Supplier Quotations): 공급사마다 요청 수량을 다 채운 품목 수와 최저가 품목 수. 최저 총액은 모든 품목을 채운 견적이 둘 이상일 때만 낸다
 function compareSummary(r, offers) {
   const lines = r.lines.filter(l => !l.deleted), of = (s, ln) => s.offer.lines.find(y => y.order_line === ln.line_no);
@@ -719,7 +727,7 @@ function compareSummary(r, offers) {
 }
 async function rfqForm(v) {
   const [r, p] = await Promise.all([api("GET", `/purchase/rfqs/${v.rfq}`), pol()]), isBuyer = me.role === "buyer";
-  v.label = r.title; cache.rfq = r;
+  r.suppliers = r.suppliers.map(s => liveOffer(r, s)); v.label = r.title; cache.rfq = r;
   const offers = r.suppliers.filter(s => s.offer && s.state !== "cancel"), at = a => attrText(p, a), drafts = r.suppliers.filter(s => s.state === "draft");
   const cell = (ln, s, min) => { const x = s.offer.lines.find(y => y.order_line === ln.line_no && y.offered_milli > 0);
     if (!x) return '<span class="muted">공급 불가</span>';
@@ -734,14 +742,14 @@ async function rfqForm(v) {
       <div><span>최저 총액(전 품목 견적 기준)</span><b>${sm.min == null ? "-" : won(sm.min)}</b></div></div>${sm.per.map(({ s, full, low, sum }) =>
       `<div><b>${esc(supName(s.supplier))}</b>${sum != null && sum === sm.min ? ' <span class="badge ok">최저 총액</span>' : ""}<dl><dt>총액</dt><dd>${grandTotal(s.offer)}</dd><dt>전체 수량 견적 품목</dt><dd>${full} / ${sm.lines}</dd><dt>최저가 품목</dt><dd>${offers.length > 1 ? low : "-"}</dd></dl></div>`).join("")}</div>` : "";
   const cmp = offers.length ? `<table class="cmp"><thead><tr><th scope="col">품목</th>${offers.map(s => `<th scope="col">${esc(supName(s.supplier))} ${qtBadge(s)}<br><small>견적 ${sapNo("qt", s.order_id)} · 공급사 견적번호 ${esc(s.offer.external_number)} · 견적판 ${s.offer.revision}</small></th>`).join("")}</tr></thead><tbody>
-    ${r.lines.map(ln => { const min = lowestNet(ln, offers); return `<tr><th scope="row">${ln.line_no}. ${esc(ln.item_name)} <small>${ln.qty} ${esc(ln.uom_code)} · ${esc(ln.need_by)}</small></th>${offers.map(s => `<td>${cell(ln, s, min)}</td>`).join("")}</tr>`; }).join("")}
+    ${r.lines.map(ln => { const min = ln.deleted ? null : lowestNet(ln, offers); return `<tr><th scope="row">${ln.line_no}. ${esc(ln.item_name)}${ln.deleted ? ' <span class="badge bad">삭제</span>' : ""} <small>${ln.qty} ${esc(ln.uom_code)} · ${esc(ln.need_by)}</small></th>${offers.map(s => `<td>${cell(ln, s, min)}</td>`).join("")}</tr>`; }).join("")}
     <tr><th scope="row">공급가 + 부가세</th>${offers.map(s => `<td>${quoteAmount(s.offer.total.gross_minor, s.offer.currency)}</td>`).join("")}</tr>
     <tr><th scope="row">배송비 · 부대비용</th>${offers.map(s => `<td>${quoteAmount(s.offer.total.charges_minor, s.offer.currency)}</td>`).join("")}</tr>
     <tr class="grand"><th scope="row">총액(배송비 포함)</th>${offers.map(s => `<td>${grandTotal(s.offer)}</td>`).join("")}</tr>
     <tr><th scope="row">조건</th>${offers.map(s => `<td><small>유효 ${esc(s.offer.valid_till)}${s.offer.payment_terms ? ` · ${esc(s.offer.payment_terms)}` : ""}${s.offer.tax_included ? " · 세금 포함 단가로 받음" : ""}</small>`
       + (s.offer.meets ? "" : `<br><span class="badge urgent">요구조건 미충족</span> ${esc(s.offer.exceptions)}`) + (Object.keys(s.offer.attrs).length ? `<br><small>${at(s.offer.attrs)}</small>` : "") + "</td>").join("")}</tr>
     ${isBuyer ? `<tr><th scope="row"></th>${offers.map(s => `<td>${qtAct(s) || docBadge(s.state)}</td>`).join("")}</tr>` : ""}</tbody></table>
-    <p class="muted">낙찰은 품목별 수량으로 합니다. 한 품목을 여러 공급사에 나눠 낙찰할 수 있고, 같은 구매요청 품목의 낙찰 합계는 요청 수량을 넘을 수 없습니다.</p>`
+    <p class="muted">${r.lines.some(l => l.deleted) ? "합계에는 삭제된 품목을 넣지 않았습니다. " : ""}낙찰은 품목별 수량으로 합니다. 한 품목을 여러 공급사에 나눠 낙찰할 수 있고, 같은 구매요청 품목의 낙찰 합계는 요청 수량을 넘을 수 없습니다.</p>`
     : `<p class="muted">아직 공급사 견적이 없습니다. 공급사 회신은 메일함에서 확인하고 [공급사] 탭의 [견적 등록]으로 입력합니다.</p>`;
   $("#main").innerHTML = ohead(`견적요청서${r.urgent ? ' <span class="badge urgent">긴급</span>' : ""}`, esc(r.title), isBuyer ? [...(drafts.length ? [btn("mail-all", `안 보낸 ${drafts.length}곳에 메일 보내기`, 1)] : []), btn("add-sup", "공급사 추가", !r.suppliers.length)] : [],
       [["유형", esc(r.type_label)], ["견적 제출 기한", esc(r.due_at)], ["공급사", `${r.suppliers.length}곳`], ["공급사 견적", `${offers.length}건`]])
@@ -1007,7 +1015,9 @@ async function supDialog() {
 // 직원 낙찰은 서버의 직원 경로(award)라 낙찰과 함께 발주가 만들어진다(SAP 낙찰 뒤 후속 문서 생성과 같은 결과). 같은 견적요청의 다른 공급사 발송 건은 취소할지 유지할지 묻는다
 async function awardFlow(order, offerId) {
   // 구매요청 화면의 견적은 그 요청 품목만 보이므로 발송 건의 최신 견적 전체를 다시 읽는다
-  const r = await api("GET", `/purchase/rfqs/${(await api("GET", `/purchase/purchase-orders/${order}`)).rfq_id}`), self = r.suppliers.find(s => s.order_id === order), o = self.offer;
+  const r = await api("GET", `/purchase/rfqs/${(await api("GET", `/purchase/purchase-orders/${order}`)).rfq_id}`);
+  r.suppliers = r.suppliers.map(s => liveOffer(r, s));
+  const self = r.suppliers.find(s => s.order_id === order), o = self.offer;
   if (offerId && (!o || o.offer_id !== offerId)) throw new Error("견적이 변경되었습니다. 새로고침 후 다시 비교하세요.");
   const mode = !offerId ? "price" : o.lifecycle_status === "Awarded" ? "po" : "award";
   const deleted = new Set(r.lines.filter(l => l.deleted).map(l => l.line_no));
