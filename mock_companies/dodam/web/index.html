@@ -181,6 +181,7 @@ const liveTotals = (r, x) => { const lines = x.lines.filter(y => r.lines.some(l 
     charges: x.shipping_minor + sum(lines.flatMap(y => Object.entries(y.attrs).filter(([k]) => k.endsWith("_minor")).map(([, v]) => v))) } : null; };
 // 발주는 통화 하나로만 낸다. 통화가 섞인 예전 발주는 더한 값이 뜻이 없어 금액을 보이지 않는다
 const orderAmount = o => new Set(o.lines.map(l => l.currency)).size > 1 ? "통화 혼합" : quoteAmount(o.supply_amount_minor, o.lines[0]?.currency ?? "KRW");
+const orderTotal = o => o.order_state === "cancelled" ? 0 : o.lines.every(l => l.currency === "KRW") ? o.supply_amount_minor : NaN;
 const today = () => new Date().toISOString().slice(0, 10);
 const btn = (act, label, data = "") => `<button type="button" class="btn" data-act="${act}" ${data}>${label}</button>`;
 const clip = s => `<span class="clip" title="${esc(s)}">${esc(s)}</span>`;
@@ -515,7 +516,7 @@ async function scrOrd(id) {
   if (has("PUR_ORD", "create")) $("#fn").insertAdjacentHTML("afterbegin", btn("req-apply", "청구적용 조회"));
   layout(periodBox("발주일자", p) + qCond(s, "발주번호") + codeBox(s, "vendor") + codeBox(s, "item"), `<h2>발주 ${count(rows, orders)}</h2>` + grid([["발주번호", o => esc(o.order_no)], ["발주일자", o => esc(o.ordered_on)], ["거래처코드", o => esc(o.vendor_code)], ["거래처", o => esc(vname(o.vendor_code))], ["품목", o => esc((itemOf(o.lines[0]?.item_code).name || o.lines[0]?.item_code || "") + (o.lines.length > 1 ? ` 외 ${o.lines.length - 1}건` : ""))],
     ["상태", o => `<span class="badge ${o.order_state}">${ORD[o.order_state] || esc(o.order_state)}</span>${o.closed ? " 종결" : ""}`],
-    ["공급가액", orderAmount, "num", o => o.lines.every(l => l.currency === "KRW") ? o.supply_amount_minor : NaN]], rows, o => o.order_no, true, s.sel, "발주가 없습니다."), right);
+    ["공급가액", orderAmount, "num", orderTotal]], rows, o => o.order_no, true, s.sel, "발주가 없습니다."), right);
   const f = $("#ord-form");
   if (f) {  // 거래처를 바꾸면 그 거래처 단가부터 고른다
     const filter = () => f.querySelectorAll("select[name=price]").forEach(sel => {
@@ -936,10 +937,10 @@ document.addEventListener("click", e => {
   const d = b.dataset, rq = `/purchase${S()}/approval-requests/${s.sel}`;
   const [no, line] = (s.sel || "/").split("/"), row = b.closest("[data-rno-row]");
   ({
-    bulk: () => bulkDialog([...s.checks]),
-    "ord-apply": rcvDialog,
+    bulk: () => { if (!draftBlocks()) bulkDialog([...s.checks]); },
+    "ord-apply": () => { if (!draftBlocks()) rcvDialog(); },
     "req-apply": () => reqDialog().catch(fail),
-    "req-pick": () => { $("#dlg").close(); delete s.snap; Object.assign(s, { sel: "new", prefill: { request: d.no, fix: d.fix } }); say(""); draw(); },
+    "req-pick": () => { $("#dlg").close(); if (draftBlocks()) return; delete s.snap; Object.assign(s, { sel: "new", prefill: { request: d.no, fix: d.fix } }); say(""); draw(); },
     look: () => lookDialog(d.look),
     "look-pick": () => { $("#dlg").close(); if (draftBlocks()) return; (s.c ||= {})[d.look] = d.code; delete s.snap; draw(); },
     "add-line": () => { $("#req-lines").insertAdjacentHTML("beforeend", cache.line); $("#req-form").dataset.dirty = "1"; },
@@ -1023,13 +1024,13 @@ document.addEventListener("click", async e => {
   if (was != null && shape(el) !== was) return say("다시 조회하는 동안 양식 내용이 바뀌어 실행하지 않았습니다. 내용을 확인하고 다시 눌러 주세요.", true);
   el?.focus(); el?.click();
 }, true);
-// 조회조건을 바꾸면 화면을 다시 그리므로, 저장하지 않은 입력이 있으면 조건을 되돌리고 알린다
+// 화면을 다시 그리는 동작은 저장하지 않은 입력이 있으면 막고, 조회조건은 이전 값으로 되돌린다
 function draftBlocks(t) {
   if (!hasDraft()) return false;
   if (t?.type === "checkbox") t.checked = t.defaultChecked;
   else if (t?.options) t.value = ([...t.options].find(o => o.defaultSelected) || t.options[0]).value;
   else if (t) t.value = t.defaultValue;
-  say("저장하지 않은 입력이 있습니다. 버리려면 툴바의 [조회]를 누른 뒤 조건을 바꾸세요.", true);
+  say("저장하지 않은 입력이 있습니다. 입력을 저장하거나 툴바의 [조회]로 버린 뒤 다시 시도하세요.", true);
   return true;
 }
 // 날짜는 숫자를 하나 칠 때마다 change 가 나므로 칸을 떠날 때 다시 조회한다

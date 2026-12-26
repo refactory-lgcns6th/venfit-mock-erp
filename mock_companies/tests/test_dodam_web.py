@@ -87,6 +87,53 @@ assert.doesNotMatch(grid(cols.slice(0, 1), rows, r => r.n), /tfoot/);
 """)
 
     @unittest.skipUnless(shutil.which("node"), "화면 스크립트를 실행할 Node.js 필요")
+    def test_order_total_excludes_cancelled_orders(self):
+        self.node(("const orderTotal = ", ";"), """
+const order = (order_state, supply_amount_minor, currency) => ({ order_state, supply_amount_minor, lines: [{ currency }] });
+const active = order("open", 120000, "KRW"), cancelled = order("cancelled", 583600, "KRW");
+assert.equal([active, cancelled].reduce((sum, o) => sum + orderTotal(o), 0), 120000);
+assert.equal(orderTotal(order("cancelled", 42, "USD")), 0);
+assert.equal(orderTotal(order("open", 42, "USD")), NaN);
+""")
+
+    @unittest.skipUnless(shutil.which("node"), "화면 스크립트를 실행할 Node.js 필요")
+    def test_apply_and_bulk_preserve_drafts(self):
+        self.node("""
+let click, dirty, s;
+const events = [], cur = "test", S_ = () => s, S = () => "/AS";
+const document = { addEventListener: (_, fn) => { click = fn; } };
+const $ = selector => selector === "#dlg" ? { close: () => events.push("close") } : dirty;
+const say = (_, bad) => { if (bad) events.push("notice"); };
+const bulkDialog = nos => events.push(...nos), rcvDialog = () => events.push("rcv");
+const draw = () => events.push("draw");
+const lookDialog = () => {}, deleteReqDialog = () => {};
+""", ("const LOOSE = ", "const isSameForm"), ("function draftBlocks(", "// 날짜는"),
+                  ('document.addEventListener("click", e => {', 'document.addEventListener("input", e => {'), """
+const press = act => click({ target: { closest: selector => selector === "button[data-act]"
+  ? { dataset: { act, no: "QP2", fix: "V1" }, closest: () => null } : null } });
+
+for (const [act, blocked, allowed] of [
+  ["req-pick", ["close", "notice"], ["close", "draw"]],
+  ["bulk", ["notice"], ["QP1"]],
+  ["ord-apply", ["notice"], ["rcv"]],
+]) {
+  s = { sel: "QP1", checks: new Set(["QP1"]), snap: { qty: 7 } };
+  dirty = true;
+  press(act);
+  assert.deepEqual(events.splice(0), blocked);
+  assert.equal(s.sel, "QP1");
+  assert.deepEqual(s.snap, { qty: 7 });
+  dirty = false;
+  press(act);
+  assert.deepEqual(events.splice(0), allowed);
+  if (act === "req-pick") {
+    assert.equal(s.sel, "new");
+    assert.deepEqual(s.prefill, { request: "QP2", fix: "V1" });
+  }
+}
+""")
+
+    @unittest.skipUnless(shutil.which("node"), "화면 스크립트를 실행할 Node.js 필요")
     def test_batch_runs_one_by_one(self):
         self.node(("async function inOrder(", "// 처리하는 동안"), """
 const err = status => Object.assign(new Error("거절"), { status }), wait = () => new Promise(r => setTimeout(r, 5));
