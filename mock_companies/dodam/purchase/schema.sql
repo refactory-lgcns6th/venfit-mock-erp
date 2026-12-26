@@ -98,7 +98,7 @@ CREATE TABLE rfq_vendor (
 -- 공급사 응답(정책 §8). 다시 받으면 revision 이 오르고 최신 회차로만 발주한다. 단가는 공급가(세금 제외).
 CREATE TABLE rfq_response (
   response_id INTEGER PRIMARY KEY, company_code TEXT NOT NULL, site_code TEXT NOT NULL, rfq_no TEXT NOT NULL, vendor_code TEXT NOT NULL,
-  revision INTEGER NOT NULL CHECK (revision > 0), quote_no TEXT NOT NULL CHECK (quote_no <> ''), valid_till TEXT NOT NULL,
+  revision INTEGER NOT NULL CHECK (revision > 0), quote_no TEXT CHECK (quote_no <> ''), valid_till TEXT, source_ref TEXT,
   currency TEXT NOT NULL, payment_terms TEXT NOT NULL DEFAULT '', shipping_minor INTEGER NOT NULL DEFAULT 0 CHECK (shipping_minor >= 0),
   tax_included INTEGER NOT NULL DEFAULT 0 CHECK (tax_included IN (0, 1)), meets INTEGER NOT NULL DEFAULT 1 CHECK (meets IN (0, 1)),
   exceptions TEXT NOT NULL DEFAULT '', received_by TEXT NOT NULL, received_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
@@ -109,7 +109,7 @@ CREATE TABLE rfq_response (
 -- 응답하지 않은 품목은 공급 불가다.
 CREATE TABLE rfq_response_line (
   response_id INTEGER NOT NULL, line_no INTEGER NOT NULL, offered_qty_milli INTEGER NOT NULL CHECK (offered_qty_milli > 0),
-  unit_price_minor INTEGER NOT NULL CHECK (unit_price_minor >= 0), delivery_on TEXT NOT NULL,
+  unit_price_minor INTEGER CHECK (unit_price_minor >= 0), delivery_on TEXT, lead_days INTEGER CHECK (lead_days>=0), quoted_total_minor INTEGER CHECK (quoted_total_minor>=0), basis_qty_milli INTEGER CHECK (basis_qty_milli>0),
   is_substitute INTEGER NOT NULL DEFAULT 0 CHECK (is_substitute IN (0, 1)), offered_product TEXT NOT NULL DEFAULT '',
   maker TEXT NOT NULL DEFAULT '', model_no TEXT NOT NULL DEFAULT '', moq_milli INTEGER CHECK (moq_milli > 0), note TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (response_id, line_no),
@@ -129,6 +129,20 @@ CREATE TABLE purchase_order (
   CHECK ((closed_at IS NULL AND closed_by IS NULL AND closure_reason IS NULL)
       OR (closed_at IS NOT NULL AND closed_by IS NOT NULL AND closure_reason IS NOT NULL AND length(trim(closure_reason)) > 0))
 ) STRICT;
+-- 단가확정(이카운트 단가요청 비교 → [단가확정/저장] 참고, 2026-12-20): 품의 행마다 확정 거래처와 근거 견적행을 남긴다.
+-- 발주는 만들지 않는다. 직원이 발주등록에서 확정 건을 불러온다(purchase_order_line.selection_id). 확정 단가·통화는 근거 견적행에서 읽는다.
+-- reason 은 단가확정 비고(시연 확장: 실제 ERP에는 선정 사유 칸이 없다). 정정하면 이전 행에 superseded_at 을 찍고 새 행이 replaces 로 가리킨다.
+CREATE TABLE supplier_selection (
+  selection_id INTEGER PRIMARY KEY, company_code TEXT NOT NULL, site_code TEXT NOT NULL, selection_no TEXT NOT NULL,
+  request_no TEXT NOT NULL, request_line INTEGER NOT NULL, vendor_code TEXT NOT NULL, response_id INTEGER NOT NULL, response_line INTEGER NOT NULL,
+  reason TEXT NOT NULL CHECK (trim(reason) <> ''), selected_by TEXT NOT NULL, selected_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+  replaces INTEGER REFERENCES supplier_selection(selection_id), superseded_at TEXT,
+  UNIQUE (company_code, site_code, selection_no, request_line),
+  FOREIGN KEY (company_code, site_code, request_no, request_line) REFERENCES approval_request_line(company_code, site_code, request_no, line_no),
+  FOREIGN KEY (response_id, response_line) REFERENCES rfq_response_line(response_id, line_no)
+) STRICT;
+-- 품의 행마다 유효한 단가확정은 하나다.
+CREATE UNIQUE INDEX supplier_selection_current ON supplier_selection(company_code, site_code, request_no, request_line) WHERE superseded_at IS NULL;
 -- 단가 출처: 공통 단가(item), 거래처 단가(vendor), 직전 발주(last_item, last_vendor), 견적 응답(quote, 2026-12-07 추가)
 CREATE TABLE purchase_order_line (
   company_code TEXT NOT NULL, site_code TEXT NOT NULL, order_no TEXT NOT NULL, line_no INTEGER NOT NULL CHECK (line_no > 0),
@@ -137,6 +151,7 @@ CREATE TABLE purchase_order_line (
   price_id TEXT, prior_order_site TEXT, prior_order_no TEXT, prior_order_line INTEGER,
   currency TEXT NOT NULL, unit_price_minor INTEGER NOT NULL CHECK (unit_price_minor >= 0),
   quote_response INTEGER, quote_line INTEGER,
+  selection_id INTEGER REFERENCES supplier_selection(selection_id) CHECK (selection_id IS NULL OR price_basis = 'quote'),  -- 단가확정에서 불러온 줄 (2026-12-20)
   PRIMARY KEY (company_code, site_code, order_no, line_no),
   FOREIGN KEY (company_code, site_code, order_no) REFERENCES purchase_order(company_code, site_code, order_no),
   FOREIGN KEY (company_code, site_code, source_request, source_request_line) REFERENCES approval_request_line(company_code, site_code, request_no, line_no),
@@ -149,22 +164,6 @@ CREATE TABLE purchase_order_line (
       OR (price_basis = 'quote' AND price_id IS NULL AND prior_order_site IS NULL AND prior_order_no IS NULL AND prior_order_line IS NULL
           AND quote_response IS NOT NULL AND quote_line IS NOT NULL))
 ) STRICT;
--- 확장: 외부(벤핏)가 보낸 추천 견적을 받아 두는 접수함. K-ERP 참고 모델에는 견적 테이블이 없어서 추가했다.
--- 발주는 만들지 않는다. 구매 담당자가 이 접수 내용을 보고 ERP에서 직접 발주한다.
-CREATE TABLE quote_inbox (
-  company_code TEXT NOT NULL, site_code TEXT NOT NULL, handoff_key TEXT NOT NULL, request_no TEXT NOT NULL,
-  sender_emp TEXT NOT NULL, selection_reason TEXT NOT NULL, content_hash TEXT, received_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  receipt_no TEXT NOT NULL, -- ERP 접수번호 QI+날짜+순번, 품의번호처럼 사업장마다 매김 (2026-12-08, 수행계획서 v1.0 FR-15)
-  PRIMARY KEY (company_code, handoff_key), UNIQUE (company_code, site_code, receipt_no),
-  FOREIGN KEY (company_code, site_code, request_no) REFERENCES approval_request(company_code, site_code, request_no)
-) STRICT;
-CREATE TABLE quote_inbox_line (
-  company_code TEXT NOT NULL, handoff_key TEXT NOT NULL, rank INTEGER NOT NULL CHECK (rank > 0), request_line INTEGER NOT NULL,
-  vendor_code TEXT NOT NULL, vendor_name TEXT NOT NULL DEFAULT '', item_code TEXT, offered_qty_milli INTEGER NOT NULL CHECK (offered_qty_milli > 0),
-  unit_price_minor INTEGER NOT NULL CHECK (unit_price_minor >= 0), delivery_on TEXT NOT NULL, source_ref TEXT NOT NULL DEFAULT '',
-  PRIMARY KEY (company_code, handoff_key, rank, request_line),
-  FOREIGN KEY (company_code, handoff_key) REFERENCES quote_inbox(company_code, handoff_key)
-) STRICT;
 -- 처리한 이벤트: 같은 이벤트가 다시 와도 한 번만 반영한다 (kit/events.py).
 CREATE TABLE processed_event (id TEXT PRIMARY KEY, processed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP) STRICT;
 -- 입고 서비스가 알려 온 재고 반영(StockPosted)의 사본. 입고 서비스 DB를 직접 보지 않고 이벤트로 채운다.
@@ -173,4 +172,15 @@ CREATE TABLE order_line_receipt (
   qty_milli INTEGER NOT NULL CHECK (qty_milli > 0), posted_at TEXT NOT NULL,
   PRIMARY KEY (company_code, site_code, order_no, order_line, receipt_no),
   FOREIGN KEY (company_code, site_code, order_no, order_line) REFERENCES purchase_order_line(company_code, site_code, order_no, line_no)
+) STRICT;
+
+-- 외부 참조로 조회하는 업체별 견적·단가확정 접수 결과.
+CREATE TABLE integration_document (
+  company TEXT NOT NULL, site TEXT NOT NULL, document_type TEXT NOT NULL CHECK (document_type IN ('quote','selection')),
+  external_ref TEXT NOT NULL, request_no TEXT NOT NULL, vendor TEXT NOT NULL, content_hash TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('accepted','rejected')), http_status INTEGER NOT NULL,
+  quote_id INTEGER REFERENCES rfq_response(response_id), selection_no TEXT, error_json TEXT, processed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (company,site,document_type,external_ref),
+  CHECK ((status='accepted' AND error_json IS NULL AND (quote_id IS NOT NULL) = (document_type='quote') AND (selection_no IS NOT NULL) = (document_type='selection'))
+      OR (status='rejected' AND quote_id IS NULL AND selection_no IS NULL AND error_json IS NOT NULL))
 ) STRICT;

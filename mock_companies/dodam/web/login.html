@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>도담푸드 ERP 로그인</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #eef2f7; color: #1c2430; font: 14px/1.45 "Malgun Gothic", system-ui, sans-serif; }
+    main { width: min(380px, calc(100% - 32px)); margin: 12vh auto; border: 1px solid #c5cfdb; background: white; }
+    h1 { margin: 0; padding: 14px 20px; background: #e4ecf5; color: #2d3e50; border-bottom: 2px solid #2f6db5; font-size: 19px; }
+    form { display: grid; gap: 12px; padding: 22px; }
+    label { display: grid; grid-template-columns: 76px 1fr; align-items: center; }
+    input, button { padding: 7px 9px; border: 1px solid #a9b6c6; font: inherit; min-width: 0; }
+    button { background: #2f6db5; color: white; cursor: pointer; }
+    :focus-visible { outline: 3px solid #f2b705; outline-offset: 1px; }
+    #message { margin: 0; min-height: 1.4em; color: #b42318; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>도담푸드 ERP 로그인</h1>
+    <form id="login">
+      <label>회사코드 <input name="com_code" value="D01" required></label>
+      <label>사번 <input name="emp_no" autocomplete="username" required></label>
+      <label>비밀번호 <input name="password" type="password" autocomplete="current-password" required></label>
+      <button type="submit">로그인</button>
+      <p id="message" role="status"></p>
+    </form>
+  </main>
+  <script>
+    const form = document.querySelector("#login"), button = form.querySelector("button");
+    const message = document.querySelector("#message");
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      const body = Object.fromEntries(new FormData(form));
+      body.com_code = body.com_code.trim();
+      body.emp_no = body.emp_no.trim();
+      button.disabled = true;
+      message.textContent = "";
+      try {
+        const res = await fetch("/erp/session", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
+        });
+        if (!res.ok) throw new Error((await res.json()).error.message);
+        location.replace("/");
+      } catch (err) {
+        message.textContent = err.message;
+      } finally {
+        button.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

@@ -171,6 +171,29 @@ def post_stock(req):
         return 201, {"receipt_no": p["rno"], "posted": qty(m), "replay": False}
 
 
+@app.route("GET", "/sites/{site}/receipts")
+def list_receipts(req):
+    """입고 행 조회(?order_no= 로 좁힘). 입고일·입고 수량·검사·재고 반영과 발주 행 참조. Ven:Fit 이 입고 실적 원자료로 읽는다.
+    거래처·품목은 발주 행을 구매 서비스 /internal 로 확인해 붙인다(서비스 간 FK 없음). 도담에는 입고 취소(역분개)가 없어 그 표시도 없다."""
+    site = req.params["site"]
+    authorize(req, RCV, "read")
+    sql = ("SELECT r.order_no, r.order_line, r.receipt_no, r.advice_no, r.received_qty_milli, r.recorded_at, i.accepted_qty_milli, i.rejected_qty_milli, "
+           "s.qty_milli AS posted_qty_milli, s.posted_at FROM receipt r "
+           "LEFT JOIN receipt_inspection i USING (company_code, site_code, order_no, order_line, receipt_no) "
+           "LEFT JOIN stock_in_event s USING (company_code, site_code, order_no, order_line, receipt_no) WHERE r.company_code=? AND r.site_code=?")
+    args = [COMPANY, site]
+    if req.query.get("order_no"):
+        sql += " AND r.order_no=?"; args.append(req.query["order_no"])
+    with store.read() as c:
+        out = rows(c.execute(sql + " ORDER BY r.recorded_at, r.receipt_no", args))
+    lines: dict = {}
+    for r in out:
+        key = (r["order_no"], r["order_line"])
+        ol = lines.get(key) or lines.setdefault(key, order_line(site, *key))
+        r.update(vendor_code=ol["vendor_code"], item_code=ol["item_code"])
+    return out
+
+
 @app.route("GET", "/internal/orders/{site}/{no}/received")
 def internal_received(req):
     """구매 서비스용. 발주에 입고된 수량 합(발주 취소 전에 확인한다)."""

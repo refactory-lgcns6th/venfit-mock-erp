@@ -13,11 +13,10 @@ URLS = {
     "purchase": os.environ.get("DODAM_PURCHASE_URL", "http://127.0.0.1:8212"),
     "receiving": os.environ.get("DODAM_RECEIVING_URL", "http://127.0.0.1:8213"),
 }
-TOKEN = os.environ.get("DODAM_API_TOKEN", "dodam-demo-token")
 SEED_ENV = "DODAM_SEED"
 
-# 메뉴 코드 (RFQ: 견적요청서·공급사 응답, 2026-12-07 추가)
-PUR_REQ, PUR_ORD, QT_IN, RFQ, RCV, QC, MST = "PUR_REQ", "PUR_ORD", "QT_IN", "RFQ", "RCV", "QC", "MST"
+# 메뉴 코드 (RFQ: 견적요청서·공급사 응답, 2026-12-07 추가 / PRC_FIX: 단가확정, 2026-12-20 추가)
+PUR_REQ, PUR_ORD, RFQ, PRC_FIX, RCV, QC, MST = "PUR_REQ", "PUR_ORD", "RFQ", "PRC_FIX", "RCV", "QC", "MST"
 
 
 def db_env(service: str) -> str:
@@ -41,6 +40,8 @@ def authorize(req, menu: str, action: str) -> str:
     status, res = master(f"/internal/permissions/{site}/{emp}/{menu}/{action}")
     if status == 404:
         raise HttpError(404, "사업장을 찾을 수 없습니다.")
+    if status == 403:
+        raise HttpError(403, res["error"]["message"])
     if status != 200:
         raise HttpError(502, "기준정보 서비스 응답 오류")
     if not res["allowed"]:

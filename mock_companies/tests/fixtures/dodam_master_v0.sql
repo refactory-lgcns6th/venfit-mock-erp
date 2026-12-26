@@ -1,0 +1,3 @@
+CREATE TABLE site (company_code TEXT NOT NULL, site_code TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY (company_code, site_code)) STRICT;
+CREATE TABLE employee (company_code TEXT NOT NULL, employee_id TEXT NOT NULL, name TEXT NOT NULL, dept TEXT NOT NULL, PRIMARY KEY (company_code, employee_id)) STRICT;
+CREATE TABLE site_permission (company_code TEXT NOT NULL, site_code TEXT NOT NULL, employee_id TEXT NOT NULL, menu_code TEXT NOT NULL, action_code TEXT NOT NULL, PRIMARY KEY (company_code, site_code, employee_id, menu_code, action_code), FOREIGN KEY (company_code, site_code) REFERENCES site(company_code, site_code), FOREIGN KEY (company_code, employee_id) REFERENCES employee(company_code, employee_id)) STRICT;
