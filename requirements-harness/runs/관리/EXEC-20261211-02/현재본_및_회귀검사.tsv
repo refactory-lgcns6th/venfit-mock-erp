@@ -1,0 +1,6 @@
+영역	도출 원후보	P04 통합 조건	상호 참조	P07 초안 행	현재 문구 파일	현재 SHA256	회귀 인계	회귀 인계 SHA256	CP-04 보류 근거
+11-A	64	30	70	11	runs/11-A/RUN-11A-NFR-F-03/P09_수정요구사항.tsv	6a5909fc682c5d6573ea1c61e2cb2ddb6757499a64c1e4e83d0c62661828412e	runs/11-A/RUN-11A-NFR-F-04/실행_인계.md	84de78f55ae373ab4078936d4640a5febbb71a7f81ff6268847168b00e00b98f	권한·경보·부하·장애복구의 실제 시험
+11-B	101	24	114	19	runs/11-B/RUN-11B-OPS-F-03/P09_수정요구사항.tsv	56f1065f794ba300a1cc7c1f090e8677c557caaaa9016a015f79145bc91fc8fa	runs/11-B/RUN-11B-OPS-F-04/실행_인계.md	6a5d56e72b91a1cde4526ce50ae34ade02be77eae39c9dcdf9d943f76b2c7b33	사용자·서비스 계정 권한, 외부 쓰기, 상한·복구 실증
+11-C	127	34	132	10	runs/11-C/RUN-11C-DB-F-01/P09_수정요구사항.tsv	e4d8a046370dcfc59371522958764c51bd2fd0af8a0a0a571e497b66129b480e	runs/11-C/RUN-11C-DB-F-02/실행_인계.md	65ed0dca90334f46e4d0f9ba1c496cd23932f65dcaee254a3239eb2c9b78ff8a	실제 DB·권한·보존 계약 및 ERP 결과 연동
+11-D	82	32	98	9	runs/11-D/RUN-11D-UI-F-05/P09_수정요구사항.tsv	e4e3eabcc65c39e2130a237a7dd7d0b91e9042955bba35eaaf201831d4a2c9cc	runs/11-D/RUN-11D-UI-F-06/실행_인계.md	5897f8f8c8b0e5b52b054f18a88c8a46d1032dd2f00348707fb3377f9e9d33ff	메일·ERP·현재 권한과 화면 동작, OPEN-22 전담 회귀
+11-E	45	18	59	22	runs/11-E/RUN-11E-INT-F-01/P09_수정요구사항.tsv	2ddf97bc50fc910de77274e3f078e17fb9e7e280852a7570dd795d5b58a00e55	runs/11-E/RUN-11E-INT-F-02/실행_인계.md	991350eff6a5d1ecfa8ce3e67b12bed096de0a3e1bd38a9ff5b2bc20c7598efb	ERP 2종·메일·IdP의 권한, 결과 재조회와 재시도 계약

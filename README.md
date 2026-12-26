@@ -165,7 +165,7 @@ cd mock_companies && python -B -m unittest discover -s tests -t . -v && cd ..
 | --- | --- |
 | `mock_companies/` | 반정욱 |
 
-- `feature/*` → `develop` → `main` 순서로 PR로만 합칩니다. 이슈·PR은 [org `.github` 레포](https://github.com/refactory-lgcns6th/.github)의 템플릿을 따릅니다.
+- `종류/이슈번호/내용`(예: `feat/12/login-api`) 브랜치에서 작업하고 `main`에 PR로만 합칩니다. 이슈·PR은 [org `.github` 레포](https://github.com/refactory-lgcns6th/.github)의 템플릿을 따릅니다.
 - 다른 사람 폴더를 고쳐야 하면 먼저 담당자에게 알립니다.
 
 <div align="center">

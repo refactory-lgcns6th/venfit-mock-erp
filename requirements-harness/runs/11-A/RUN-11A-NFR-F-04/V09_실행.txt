@@ -1,0 +1,24 @@
+RUN-11A-NFR-F-04
+열·행 순서와 고유키 동일. 이전판/수정판 11 11 행, 7 열
+변경 필드: {"NFR-D05": ["요구사항 초안"]}
+전 필드가 동일한 행: NFR-D01, NFR-D02, NFR-D03, NFR-D04, NFR-D06, NFR-D07, NFR-D08, NFR-D09, NFR-D10, NFR-D11
+변경되지 않은 필드 수: 76
+V07 원문 셀 구절 60 개 재조회. 수정본 대응 문구가 그대로 존재하는 조건 60 개
+문구 재대조 대상(키/원문셀/이전 앵커): []
+기능·QA 원문 재조회: 84 조건. 독립회귀표 재조회: 5 건, 종전 결함키 전수 포함
+V-09 구조·참조 검사 PASS. 문구 수정의 의미는 V10_독립회귀.tsv에서 판정했다.
+40288d05effc5799380577846e2dea99aafe676c6bc8cabcd84530865ce3b241 runs\11-A\RUN-11A-NFR-D-01\P07_요구사항초안.tsv
+1bed71bcd2a45a36728f15b569a2a90d21e3bf099d969fc18338b8613cf0d8e8 runs\11-A\RUN-11A-NFR-F-01\P09_수정요구사항.tsv
+6a5909fc682c5d6573ea1c61e2cb2ddb6757499a64c1e4e83d0c62661828412e runs\11-A\RUN-11A-NFR-F-03\P09_수정요구사항.tsv
+1db2b4a86ea9b1c824f20c103a0afca3fbd64f9e77beaebdfba0c0de167ba590 runs\11-A\RUN-11A-NFR-E-01\결함_최종판정.tsv
+cf2f88c0cf563f87552b4f370bcb34db8d0fe3f7ee16c238438bc3b04c4afced runs\11-A\RUN-11A-NFR-E-01\V07_원문조건.tsv
+7ea837a06ff3e723c6937ed22a0dae406470e1cca909e53c0ffc09d495594383 runs\11-A\RUN-11A-NFR-E-01\V05_06_기능QA대조.tsv
+34c01a49b8541d629e650ef3f76c980a2b5108c469f030a1e29fd5dd71067d94 sources\벤핏_요구사항_명세서_v0.5_공유용.xlsx
+eec6b7256b54d52a0fde1ddae0f5013c9e993e4fdf9109cb26ed910cdd1630bd sources\벤핏_기능_명세서_v0.4_공유용.xlsx
+507edb7f96468dfe07250dd7fabd960f8f7811e9b17afbb6e69070c8b428b8a0 baseline\최종프로젝트_요구사항명세서_20261211.xlsx
+179d24ff4c76dc4e0351b170d0392aaff50542052e66615316a9cd3bb13c9b13 methodology\벤핏 AI 작업 실행 및 검증 지침.md
+73bd3023ac0108d6b87c6d0a38c3d943e4009f532f1d3c11d9e9e93e9cb5f213 methodology\벤핏 명세서 작성 및 검증 공통 방법론 .md
+4c863071226796205fda6ff60c8667ca8b705aa27a741c58a4c09f7ae6ce6e83 sources\12-10-회의-추가·변경-결정사항.txt
+6bfec0ed66a76bf5f8c19062a0a55545008c5d294f63f59001f8d7974a636bae runs\11-A\RUN-11A-NFR-F-04\V10_독립회귀.tsv
+84de78f55ae373ab4078936d4640a5febbb71a7f81ff6268847168b00e00b98f runs\11-A\RUN-11A-NFR-F-04\실행_인계.md
+b68c785b22d60b67ecddfaf6fc17e5cb8beab014ff3213fff5dbad4919def410 runs\11-A\RUN-11A-NFR-F-02\V10_독립회귀.tsv

@@ -1,0 +1,3 @@
+﻿발견	ERP QA 파일	검증명	기존 QA 파일	정책	직접 선행 사례명	기존 QA	파일 행
+F05-m1	runs/11-E/RUN-11E-INT-F-04/ERP_QA_기대값.tsv	부분 계약과 조회 실패	runs/관리/POLICY-20261211-QA-02/QA_기대값.tsv	OPEN-21	일부 충족과 자동 분할 금지	QA-04, QA-74	11
+F05-m1	runs/11-E/RUN-11E-INT-F-04/ERP_QA_기대값.tsv	부분 계약과 조회 실패	runs/관리/POLICY-20261211-QA-02/QA_기대값.tsv	OPEN-21	조회 실패와 재개	QA-08, QA-59, QA-65	14
