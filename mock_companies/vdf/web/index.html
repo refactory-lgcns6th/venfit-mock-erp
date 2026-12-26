@@ -466,7 +466,9 @@ async function openReply(order) {
   await go({ order, tab: 1 }, true);
   $("#offer-form input")?.focus();
 }
-async function render() {
+function render() { return rendered = draw(); }
+async function draw() {
+  let ok = true;
   const v = trail.at(-1), on = document.activeElement?.closest("#fbar [data-f], #fbar [type=submit]"), back = on && (on.dataset.f ? `#fbar [data-f="${on.dataset.f}"]` : "#fbar [type=submit]");
   const rfqs = me.role === "buyer" ? buyerRfqs(v) : null;
   const prs = me.role === "buyer" ? api("GET", "/purchase/purchase-requests") : null;
@@ -481,11 +483,12 @@ async function render() {
     else if (v.mail) await inboxForm(v);
     else if (v.sent) await sentForm(v);
     else await { home, pr: prList, rfq: rfqList, qt: qtList, po: orderList, inbox: inboxList, msg: msgList, cfg: cfgView }[v.menu](v, rfqs, prs);
-  } catch (e) { fail(e); }
+  } catch (e) { fail(e); ok = false; }
   if (back && document.activeElement === document.body) $(back)?.focus();  // 필터 바를 다시 그려도 쓰던 칸에 초점을 둔다
   // 상세 화면은 제목이 머리에 있으므로 경로에는 상위 화면만 둔다
   $("#crumbs").innerHTML = trail.length === 1 ? `<span>${esc(MENUS[v.menu])}</span>` : trail.slice(0, -1).map((x, i) =>
     `<button type="button" data-crumb="${i}">${esc(x.label || MENUS[x.menu])}</button><span class="sep">/</span>`).join("");
+  return ok;
 }
 function searchBox(v, placeholder, extra = "") {  // List Report 필터 바. extra: 라벨 붙은 필터 필드들, data-f 로 v 의 어느 값인지 정한다
   $("#cp-search").innerHTML = `<form id="fbar" class="search" role="search" aria-label="필터"><label>검색 <input id="q" data-f="q" type="search" placeholder="${placeholder}" value="${esc(v.q || "")}"></label>${extra}
@@ -1156,11 +1159,22 @@ document.addEventListener("click", async e => {
   if (passing) return;
   const find = twin(e.target);
   passing = true;
-  try { await takeWaiting()(); } finally { passing = false; }
+  try { if (!await takeWaiting()()) return; } finally { passing = false; }
   const el = find(); el?.focus(); el?.click();
 }, true);
-let filtered = Promise.resolve();  // 바뀐 조건의 목록을 읽는 중이면 내보내기는 그 목록을 기다린다
-const refilter = () => filtered = render();
+let rendered;  // 내보내기는 화면에 반영된 조회 결과를 기다린다
+function refilter() {
+  const view = trail.at(-1), form = $("#fbar");
+  const pending = render();
+  return pending.then(ok => {
+    if (pending !== rendered || view !== trail.at(-1)) return false;
+    if (!ok) {
+      $("#main").innerHTML = empty("목록을 불러오지 못했습니다. 다시 실행해 주세요.");
+      if (form) $("#cp-search").replaceChildren(form);
+    }
+    return ok;
+  });
+}
 // 날짜는 숫자를 하나 칠 때마다 change 가 나므로 칸을 떠날 때 다시 조회한다
 $("#cp-search").addEventListener("change", e => { if (e.target.type === "date") return; const v = trail.at(-1); v[e.target.dataset.f] = e.target.value; afterMove(refilter); });
 $("#cp-search").addEventListener("focusout", e => { const t = e.target, v = trail.at(-1); if (t.type !== "date" || (v[t.dataset.f] || "") === t.value) return; v[t.dataset.f] = t.value; afterMove(refilter); });
@@ -1215,7 +1229,10 @@ document.addEventListener("click", e => {
     cancel: () => confirm(`${ordNo(cache.order)}을 취소할까요?`) && act(() => api("POST", `/purchase/purchase-orders/${id}/cancel`, { reason: "화면에서 취소" }), "취소했습니다. 발주였다면 구매요청 잔량이 돌아옵니다."),
     print: () => window.print(),
     cols: colsDialog,
-    csv: () => filtered.then(exportCsv),
+    csv: async () => {
+      const pending = rendered;
+      if (await pending && pending === rendered && v === trail.at(-1)) exportCsv();
+    },
     mail: async () => {
       try { compose(cache.mails.find(m => staffDraft(m, d.tpl)) || await api("POST", "/mail/documents", { order_id: id, template: d.tpl })); } catch (e) { fail(e); }
     },
