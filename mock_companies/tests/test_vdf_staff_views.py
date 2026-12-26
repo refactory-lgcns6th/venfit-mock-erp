@@ -156,6 +156,31 @@ const send = async deleted => {
         subprocess.run(["node", "-"], input=screen[start_at:screen.index("async function supDialog(", start_at)] + run,
                        text=True, encoding="utf-8", check=True)
 
+    @unittest.skipUnless(shutil.which("node"), "화면 스크립트를 실행할 Node.js 필요")
+    def test_retype_restores_type_only_fields(self):
+        screen = (Path(__file__).resolve().parents[1] / "vdf/web/index.html").read_text(encoding="utf-8")
+        start_at = screen.index("async function retypeRfq(")
+        run = r"""
+const assert = require("node:assert/strict");
+const only = { STANDARD: "a_std", CUSTOM: "a_custom" }, trail = [{}];
+let form;
+const make = type => {
+  const elements = ["title", only[type]].map(name => ({ name, type: "text", value: "" }));
+  for (const e of [...elements]) elements[e.name] = e;
+  return { elements };
+};
+const $ = () => form, render = async () => { form = make(trail[0].type); };
+const retype = value => retypeRfq({ form, value });
+(async () => {
+  form = make("STANDARD"); form.elements.title.value = "제목"; form.elements.a_std.value = "규격";
+  await retype("CUSTOM"); form.elements.a_custom.value = "도면"; form.elements.title.value = "새 제목";
+  await retype("STANDARD"); assert.deepEqual([form.elements.title.value, form.elements.a_std.value], ["새 제목", "규격"]);
+  await retype("CUSTOM"); assert.equal(form.elements.a_custom.value, "도면");
+})().catch(e => { console.error(e); process.exit(1); });
+"""
+        subprocess.run(["node", "-"], input=screen[start_at:screen.index('document.addEventListener("invalid"', start_at)] + run,
+                       text=True, encoding="utf-8", check=True)
+
     def create_pr(self, ref):
         from vdf.common import doc_id  # 서비스 주소를 읽는 모듈이라 start() 뒤에 가져온다
         status, body = vdf_client(self.api.base, "M20101")("POST", PR_HEADER, pr_body(ref))
