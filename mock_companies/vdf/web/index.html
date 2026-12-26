@@ -47,6 +47,7 @@
   .search { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: end; padding-top: 8px; }
   .search label { display: grid; gap: 2px; color: var(--muted); font-size: 12px; }
   .search input { width: 280px; }
+  .search input[type=date] { width: 150px; } .search select { max-width: 200px; }
   .search > .btn { margin-left: auto; }
   /* 표 툴바: 표와 한 카드로 붙인다(제목 + 건수, 오른쪽 동작) */
   .tbar { display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 16px; background: #fff; border: 1px solid var(--line); border-bottom: 0; border-radius: 12px 12px 0 0; }
@@ -76,8 +77,6 @@
   .badge::before { content: ""; width: 6px; height: 6px; border-radius: 9999px; background: currentColor; }
   .badge.draft, .badge.warn { color: var(--warn); } .badge.queued, .badge.info { color: var(--info); }
   .badge.s30, .badge.accepted, .badge.ok { color: var(--ok); } .badge.urgent, .badge.rejected, .badge.bad { color: var(--bad); } .badge.neutral { color: var(--muted); }
-  .sup-list { display: flex; flex-wrap: wrap; gap: 4px 12px; }
-  .sup-tag { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
   details.fix summary { margin: 12px 0 0; color: var(--link); cursor: pointer; }
   /* 메일함: 네이버 메일·Gmail 배치 */
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -183,6 +182,9 @@
   fieldset.rfq-line:disabled > :not(legend) { display: none; }
   details.more { margin: 8px 0; } fieldset details.more { grid-column: 1 / -1; margin: 4px 0 0; }
   details.more > summary { color: var(--link); font-weight: 600; cursor: pointer; }
+  .cmp-sum { display: flex; flex-wrap: wrap; gap: 12px; margin: 12px 0; }
+  .cmp-sum > div { min-width: 210px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; } .cmp-sum > .facts { flex: 1 1 100%; margin: 0; padding: 0; border: 0; }
+  .cmp-sum dl { display: grid; grid-template-columns: 1fr auto; gap: 2px 16px; margin: 6px 0 0; } .cmp-sum dt { color: var(--muted); } .cmp-sum dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
   table.cmp th, table.cmp td { border: 1px solid var(--line); }
   table.cmp tr.grand th, table.cmp tr.grand td { font-weight: 700; color: var(--ink); } table.cmp tr.grand small { font-weight: 400; }
   #pr-lines select, #pr-lines input:not([type=number]):not([type=date]) { width: 100%; min-width: 0; }  /* 품목 표가 시트 밖으로 나가지 않게 칸에 맞춰 줄인다 */
@@ -392,7 +394,7 @@ function home(v, rfqs, prs) {
     const key = prTodoKey(), label = key === "turn" ? "승인할 요청" : key === "mine" ? "진행 중인 내 요청" : "견적요청서 작성";
     Promise.all([prs || api("GET", "/purchase/purchase-requests"), rfqs || []]).then(([all, rs]) => put("pr", all.filter(prTodos(rs)[key][1]).length, label)).catch(() => {});
   }
-  if (cache.menus.includes("rfq") && rfqs) rfqs.then(rs => put("rfq", rfqCompareCount(rs), "비교할 건")).catch(() => {});
+  if (cache.menus.includes("rfq") && rfqs) rfqs.then(rs => put("rfq", stageCount(rs, "compare"), "비교할 견적")).catch(() => {});
   if (cache.menus.includes("inbox")) api("GET", "/mail/inbox").then(list => put("inbox", unreadMailCount(list), "안 읽은 메일")).catch(() => {});
 }
 // trail = 이동 경로(breadcrumb). 메뉴를 누르면 새로 시작하고, 목록·탭에서 연 기록은 뒤에 붙는다.
@@ -400,7 +402,10 @@ function go(v, push) { trail = push ? [...trail, v] : [v]; return render(); }
 const pendingReply = s => s.state === "sent" && !s.offer;
 const comparable = s => ["draft", "sent"].includes(s.state) && s.offer;
 const stages = { draft: s => s.state === "draft", sent: pendingReply, compare: comparable };
-const rfqCompareCount = rfqs => rfqs.filter(r => r.suppliers.some(stages.compare)).length;
+// 견적 요청 목록의 한 줄 = RFQ 번호 하나(견적요청서 × 공급사). 공급사를 아직 고르지 않은 견적요청서는 번호 없이 한 줄
+const rfqRows = rfqs => rfqs.flatMap(r => r.suppliers.length ? r.suppliers.map(s => ({ r, s })) : [{ r, s: null }]);
+const inStage = k => x => !!(x.s && stages[k](x.s));
+const stageCount = (rfqs, k) => rfqRows(rfqs).filter(inStage(k)).length;
 const unreadMailCount = inbox => inbox.filter(m => !m.read_at).length;
 async function buyerRfqs(v) {
   const list = v.menu === "home" || v.menu === "pr" || v.menu === "rfq";
@@ -456,13 +461,18 @@ async function render() {
     else if (v.sent) await sentForm(v);
     else await { home, pr: prList, rfq: rfqList, qt: qtList, po: orderList, inbox: inboxList, msg: msgList, cfg: cfgView }[v.menu](v, rfqs, prs);
   } catch (e) { fail(e); }
-  $("#crumbs").innerHTML = trail.map((x, i) => { const label = esc(x.label || MENUS[x.menu]);
-    return i === trail.length - 1 ? `<span>${label}</span>` : `<button type="button" data-crumb="${i}">${label}</button><span class="sep">/</span>`; }).join("");
+  // 상세 화면은 제목이 머리에 있으므로 경로에는 상위 화면만 둔다
+  $("#crumbs").innerHTML = trail.length === 1 ? `<span>${esc(MENUS[v.menu])}</span>` : trail.slice(0, -1).map((x, i) =>
+    `<button type="button" data-crumb="${i}">${esc(x.label || MENUS[x.menu])}</button><span class="sep">/</span>`).join("");
 }
 function searchBox(v, placeholder, extra = "") {  // List Report 필터 바. extra: 라벨 붙은 필터 필드들, data-f 로 v 의 어느 값인지 정한다
   $("#cp-search").innerHTML = `<form id="fbar" class="search" role="search" aria-label="필터"><label>검색 <input id="q" data-f="q" type="search" placeholder="${placeholder}" value="${esc(v.q || "")}"></label>${extra}
     <button class="btn primary" type="submit">실행</button></form>`;
 }
+const pickField = (v, k, label, list) => `<label>${label} <select data-f="${k}"><option value="">전체</option>${list.map(([c, l]) => `<option value="${esc(c)}" ${v[k] === c ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>`;
+const rangeField = (v, label) => `<label>${label} <span><input type="date" data-f="from" value="${esc(v.from)}" aria-label="${label} 시작일"> ~ <input type="date" data-f="to" value="${esc(v.to)}" aria-label="${label} 종료일"></span></label>`;
+const within = (day, v) => (!v.from || (day || "").slice(0, 10) >= v.from) && (!v.to || (!!day && day.slice(0, 10) <= v.to));
+const supField = (v, codes) => pickField(v, "sup", "공급사", [...new Set(codes)].sort().map(c => [c, supName(c)]));
 const HANDLED = Symbol();
 async function act(fn, done, refreshMail = false, renderOnFail = false) {
   try {
@@ -492,7 +502,7 @@ async function prList(v, purchases, prs) {
   const isBuyer = me.role === "buyer";
   const [all, rfqs] = await Promise.all([!v.status && prs ? prs : api("GET", "/purchase/purchase-requests" + (v.status ? `?status=${v.status}` : "")),
     purchases || []]);
-  const has = s => rfqs.filter(r => r.suppliers.some(stages[s])).length;
+  const has = k => stageCount(rfqs, k);
   // 할 일 칸: 누르면 그 건만 남는 칸(data-tile)과 다른 메뉴로 가는 칸(data-go)
   const todo = prTodos(rfqs), needRfq = todo.rfq[1], keys = [prTodoKey()];
   v.state ??= me.role === "approver" && all.some(myTurn) ? "turn" : "";  // 승인자는 승인할 건부터 본다
@@ -596,15 +606,17 @@ async function newPR(v) {
 
 // ---------- 견적요청서(RFQ) ----------
 async function rfqList(v, purchases) {
-  const all = await (purchases || api("GET", "/purchase/rfqs")), has = (r, s) => r.suppliers.some(stages[s]);
-  const rows = all.filter(r => (!v.state || has(r, v.state)) && match(v.q, r.title, ...r.request_keys.map(prText), ...r.suppliers.map(s => `${supName(s.supplier)} ${sapNo("rfq", s.order_id)}`)));
-  searchBox(v, "번호, 제목, 구매요청, 공급사");
+  const rfqs = await (purchases || api("GET", "/purchase/rfqs")), all = rfqRows(rfqs), status = x => x.s?.state || "draft";
+  const rows = all.filter(x => (!v.state || inStage(v.state)(x)) && (!v.status || status(x) === v.status) && (!v.type || x.r.rfq_type === v.type) && (!v.sup || x.s?.supplier === v.sup) && within(x.r.due_at, v)
+    && match(v.q, x.r.title, ...x.r.request_keys.map(prText), x.s ? `${supName(x.s.supplier)} ${sapNo("rfq", x.s.order_id)}` : ""));
+  searchBox(v, "RFQ 번호, 설명, 구매요청", pickField(v, "type", "RFQ 유형", [...new Map(rfqs.map(r => [r.rfq_type, r.type_label]))]) + pickField(v, "status", "상태", Object.keys(ST.rfq).map(c => [c, `${ST.rfq[c]} · ${ST_KO.rfq[c]}`]))
+    + supField(v, all.filter(x => x.s).map(x => x.s.supplier)) + rangeField(v, "제출 기한"));
   $("#main").innerHTML = `<div class="tiles" role="group" aria-label="발송 현황">${[["draft", "보낼 견적요청"], ["sent", "견적 대기"], ["compare", "견적 비교"]].map(([s, l]) =>
-    `<button type="button" data-tile="${s}" aria-pressed="${v.state === s}"><b>${s === "compare" ? rfqCompareCount(all) : all.filter(r => has(r, s)).length}</b>${l}</button>`).join("")}</div>`
-    + tbar("견적요청서", rows.length, me.role === "buyer" ? btn("new-rfq", "신규", 1) : "") + (rows.length ? listTable([["제목", r => `<b>${esc(r.title)}</b>${r.urgent ? ' <span class="badge urgent">긴급</span>' : ""}`], ["유형", r => esc(r.type_label)],
-      ["구매요청", r => esc(prText(r.request_keys.join(", ")))], ["제출 기한", r => esc(r.due_at)],
-      ["공급사", r => r.suppliers.length ? `<span class="sup-list">${r.suppliers.map(s => `<span class="sup-tag">${esc(supName(s.supplier))} ${comparable(s) ? qtBadge(s) : docBadge(s.state)}</span>`).join("")}</span>` : '<span class="muted">아직 없음</span>']], rows, r => `data-rfq="${r.id}" data-open="${v.state === "compare" ? 2 : v.state ? 1 : 0}"`)
-      : empty("견적요청서가 없습니다. 2차 승인까지 끝난 구매요청에서 [견적요청서 작성]으로 만듭니다."));
+    `<button type="button" data-tile="${s}" aria-pressed="${v.state === s}"><b>${all.filter(inStage(s)).length}</b>${l}</button>`).join("")}</div>`
+    + tbar("견적 요청", rows.length, me.role === "buyer" ? btn("new-rfq", "신규", 1) : "") + (rows.length ? listTable([["RFQ", ({ s }) => s ? `<b>${sapNo("rfq", s.order_id)}</b>` : '<span class="muted">번호 없음</span>', "nw"],
+      ["설명", ({ r }) => `${esc(r.title)}${r.urgent ? ' <span class="badge urgent">긴급</span>' : ""}`], ["공급사", ({ s }) => s ? esc(supName(s.supplier)) : '<span class="muted">아직 없음</span>'], ["유형", ({ r }) => esc(r.type_label)],
+      ["구매요청", ({ r }) => esc(prText(r.request_keys.join(", ")))], ["제출 기한", ({ r }) => esc(r.due_at), "nw"], ["상태", x => docBadge(status(x)), "nw"]], rows, ({ r }) => `data-rfq="${r.id}" data-open="${v.state === "compare" ? 2 : v.state ? 1 : 0}"`)
+      : v.state || v.q || v.type || v.status || v.sup || v.from || v.to ? empty("조건에 맞는 견적 요청이 없습니다.") : empty("견적요청서가 없습니다. 2차 승인까지 끝난 구매요청에서 [견적요청서 작성]으로 만듭니다."));
 }
 // 유형별 항목 칸(정책 §7·§8.2). R 필수, O 선택, - 안 보임. C 는 입력이면 '해당 시 필수'(적으면 그 요구가 있다는 뜻), 응답이면 RFQ 의 기준 항목이 있을 때 필수
 function typeFields(p, type, table, scope, prefix = "", basis = {}) {
@@ -671,6 +683,15 @@ const lowestNet = (ln, offers) => {
   const vals = offers.map(s => { const x = s.offer?.lines.find(y => y.order_line === ln.line_no); return eligibleLine(ln, s, x) ? x.net_minor : null; }).filter(n => n != null);
   return vals.length >= 2 ? Math.min(...vals) : null;
 };
+// 견적 비교 머리(SAP Compare Supplier Quotations): 공급사마다 요청 수량을 다 채운 품목 수와 최저가 품목 수. 최저 총액은 모든 품목을 채운 견적이 둘 이상일 때만 낸다
+function compareSummary(r, offers) {
+  const lines = r.lines.filter(l => !l.deleted), of = (s, ln) => s.offer.lines.find(y => y.order_line === ln.line_no);
+  const per = offers.map(s => { const full = lines.filter(ln => eligibleLine(ln, s, of(s, ln))), t = s.offer.total;
+    return { s, full: full.length, low: full.filter(ln => of(s, ln).net_minor === lowestNet(ln, offers)).length,
+      sum: full.length === lines.length && t.gross_minor != null ? t.gross_minor + (t.charges_minor || 0) : null }; });
+  const sums = per.map(p => p.sum).filter(n => n != null);
+  return { lines: lines.length, per, min: sums.length >= 2 ? Math.min(...sums) : null };
+}
 async function rfqForm(v) {
   const [r, p] = await Promise.all([api("GET", `/purchase/rfqs/${v.rfq}`), pol()]), isBuyer = me.role === "buyer";
   v.label = r.title; cache.rfq = r;
@@ -683,6 +704,10 @@ async function rfqForm(v) {
   const pending = r.suppliers.filter(pendingReply);
   const more = isBuyer && pending.length ? `<div class="alert">견적 미등록 ${pending.length}곳 · ${pending.map(s =>
     `<button class="link" data-register="${s.order_id}">${esc(supName(s.supplier))} 견적 등록</button>`).join(" · ")}</div>` : "";
+  const sm = compareSummary(r, offers), invited = r.suppliers.filter(s => s.state !== "cancel").length;
+  const cmpHead = offers.length ? `<div class="cmp-sum"><div class="facts"><div><span>견적 제출 기한</span><b>${esc(r.due_at)}</b></div><div><span>응답 / 초대 공급사</span><b>${offers.length} / ${invited}</b></div>
+      <div><span>최저 총액(전 품목 견적 기준)</span><b>${sm.min == null ? "-" : won(sm.min)}</b></div></div>${sm.per.map(({ s, full, low, sum }) =>
+      `<div><b>${esc(supName(s.supplier))}</b>${sum != null && sum === sm.min ? ' <span class="badge ok">최저 총액</span>' : ""}<dl><dt>총액</dt><dd>${grandTotal(s.offer)}</dd><dt>전체 수량 견적 품목</dt><dd>${full} / ${sm.lines}</dd><dt>최저가 품목</dt><dd>${low}</dd></dl></div>`).join("")}</div>` : "";
   const cmp = offers.length ? `<table class="cmp"><thead><tr><th scope="col">품목</th>${offers.map(s => `<th scope="col">${esc(supName(s.supplier))} ${qtBadge(s)}<br><small>견적 ${sapNo("qt", s.order_id)} · 공급사 견적번호 ${esc(s.offer.external_number)} · 견적판 ${s.offer.revision}</small></th>`).join("")}</tr></thead><tbody>
     ${r.lines.map(ln => { const min = lowestNet(ln, offers); return `<tr><th scope="row">${ln.line_no}. ${esc(ln.item_name)} <small>${ln.qty} ${esc(ln.uom_code)} · ${esc(ln.need_by)}</small></th>${offers.map(s => `<td>${cell(ln, s, min)}</td>`).join("")}</tr>`; }).join("")}
     <tr><th scope="row">공급가 + 부가세</th>${offers.map(s => `<td>${quoteAmount(s.offer.total.gross_minor, s.offer.currency)}</td>`).join("")}</tr>
@@ -710,19 +735,18 @@ async function rfqForm(v) {
         ["", s => isBuyer && s.state === "draft" ? btn("mail-to", "메일 보내기", 0, `data-order="${s.order_id}"`) : isBuyer && pendingReply(s) ? `<button class="btn primary" data-register="${s.order_id}">견적 등록</button>` : "", "nw"]], r.suppliers, s => `data-order="${s.order_id}"`)
         + '<p class="muted">줄마다 [메일 보내기]로 내용을 보고 보내거나, 위의 [안 보낸 곳에 메일 보내기]로 한 번에 보냅니다. 메일 발송이 확인되면 RFQ가 발행됩니다. 공급사 회신은 메일함에서 확인하고 [견적 등록]으로 입력합니다. 같은 공급사의 견적이 이미 있으면 새로 등록하지 않고 기존 견적을 엽니다.</p>'
         : '<p class="muted">아직 발송 대상 공급사가 없습니다. [공급사 추가]로 고릅니다.</p>'],
-      [`견적 비교 (${offers.length})`, more + cmp],
-    ], v)}
-    <h2>기타 견적 조건 · 공통 비고</h2><p class="pre">${esc(r.remark) || '<span class="muted">-</span>'}</p>
-    <h2>공통 첨부 (${r.attachments.length})</h2>${files(r.attachments)}</div></div>`;
+      [`견적 비교 (${offers.length})`, more + cmpHead + cmp],
+      ["비고", `<p class="pre">${esc(r.remark) || '<span class="muted">-</span>'}</p>`],  // 앞 세 탭의 순서는 data-open 번호가 가리키므로 뒤에 더한다
+      [`첨부 (${r.attachments.length})`, files(r.attachments)],
+    ], v)}</div></div>`;
 }
 
 // ---------- 공급사 견적(SAP Manage Supplier Quotations): RFQ 발송 건마다 현재 견적 하나 ----------
 async function qtList(v) {
   const rfqs = await Promise.all((await api("GET", "/purchase/rfqs")).map(r => api("GET", `/purchase/rfqs/${r.id}`)));
   const all = rfqs.flatMap(r => r.suppliers.filter(s => s.offer).map(s => ({ ...s, rfq: r })));
-  const rows = all.filter(s => (!v.status || qtState(s) === v.status) && match(v.q, sapNo("qt", s.order_id), s.offer.external_number, supName(s.supplier), s.rfq.title, ...s.rfq.request_keys.map(prText)));
-  searchBox(v, "견적번호, 공급사 견적번호, 공급사, RFQ, 구매요청", `<label>상태 <select data-f="status"><option value="">전체</option>${Object.entries(ST.qt).map(([c, l]) =>
-    `<option value="${c}" ${v.status === c ? "selected" : ""}>${l}</option>`).join("")}</select></label>`);
+  const rows = all.filter(s => (!v.status || qtState(s) === v.status) && (!v.sup || s.supplier === v.sup) && within(s.offer.received_at, v) && match(v.q, sapNo("qt", s.order_id), s.offer.external_number, supName(s.supplier), s.rfq.title, ...s.rfq.request_keys.map(prText)));
+  searchBox(v, "견적번호, 공급사 견적번호, 공급사, RFQ, 구매요청", pickField(v, "status", "상태", Object.entries(ST.qt)) + supField(v, all.map(s => s.supplier)) + rangeField(v, "받은 일시"));
   $("#main").innerHTML = tbar("공급사 견적", rows.length) + (rows.length ? listTable([["공급사 견적", s => `<b>${sapNo("qt", s.order_id)}</b>`], ["공급사 견적번호", s => esc(s.offer.external_number)],
     ["견적판", s => s.offer.revision, "num"], ["공급사", s => esc(supName(s.supplier))], ["견적요청서", s => esc(s.rfq.title)], ["구매요청", s => esc(prText(s.rfq.request_keys.join(", ")))], ["상태", qtBadge, "nw"],
     ["낙찰 / 견적 수량", s => `${qtyOf(s.offer, "awarded_milli")} / ${qtyOf(s.offer, "offered_milli")}`, "num"], ["합계(부가세 포함)", s => quoteAmount(s.offer.total.gross_minor, s.offer.currency), "num"],
@@ -752,12 +776,12 @@ async function msgList(v) {
 // ---------- 공급사별 발송 건·발주 ----------
 async function orderList(v) {
   const [all, mails] = await Promise.all([api("GET", "/purchase/purchase-orders?state=purchase"), api("GET", "/mail/documents")]);  // 메일은 PO 상태(Sent·Not Yet Sent)용
-  const rows = all.filter(o => match(v.q, sapNo("po", o.order_id), supName(o.supplier), ...o.request_keys.map(prText)));
-  searchBox(v, "번호, 공급사, 구매요청");
+  const rows = all.filter(o => (!v.sup || o.supplier === v.sup) && within(o.confirmed_at, v) && match(v.q, sapNo("po", o.order_id), supName(o.supplier), ...o.request_keys.map(prText)));
+  searchBox(v, "번호, 공급사, 구매요청", supField(v, all.map(o => o.supplier)) + rangeField(v, "발주 일시"));
   $("#main").innerHTML = tbar("구매 오더", rows.length) + (rows.length ? listTable([["번호", o => `<b>${sapNo("po", o.order_id)}</b>`], ["공급사", o => esc(supName(o.supplier))], ["구매요청", o => esc(prText(o.request_keys.join(", ")))],
     ["발주 일시", o => esc(o.confirmed_at)], ["참조", o => o.award ? `공급사 견적 ${sapNo("qt", o.order_id)}` : "거래처 단가표"], ["합계", o => o.total.gross_minor ? won(o.total.gross_minor) : "", "num"],
     ["상태", o => poBadge(o, mails)]], rows, o => `data-order="${o.order_id}"`)
-    : empty("확정된 발주가 없습니다."));
+    : empty(all.length ? "조건에 맞는 구매 오더가 없습니다." : "확정된 발주가 없습니다."));
 }
 async function orderForm(v) {
   const o = await api("GET", `/purchase/purchase-orders/${v.order}`), isBuyer = me.role === "buyer", live = ["draft", "sent"].includes(o.state);
@@ -1090,7 +1114,9 @@ async function retypeRfq(t) {
 }
 document.addEventListener("invalid", e => { const d = e.target.closest("details:not([open])"); if (d) d.open = true; }, true);
 $("#crumbs").addEventListener("click", e => { const b = e.target.closest("button[data-crumb]"); if (b) { trail = trail.slice(0, +b.dataset.crumb + 1); render(); } });
-$("#cp-search").addEventListener("change", e => { const v = trail.at(-1); v[e.target.dataset.f] = e.target.value; render(); });
+// 날짜는 숫자를 하나 칠 때마다 change 가 나므로 칸을 떠날 때 다시 조회한다
+$("#cp-search").addEventListener("change", e => { if (e.target.type === "date") return; const v = trail.at(-1); v[e.target.dataset.f] = e.target.value; render(); });
+$("#cp-search").addEventListener("focusout", e => { const t = e.target, v = trail.at(-1); if (t.type !== "date" || (v[t.dataset.f] || "") === t.value) return; v[t.dataset.f] = t.value; render(); });
 document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.matches("tr[tabindex]")) e.target.click(); });
 document.addEventListener("change", e => {
   const t = e.target;
