@@ -164,20 +164,21 @@ const send = async deleted => {
         start_at = screen.index("async function retypeRfq(")
         run = r"""
 const assert = require("node:assert/strict");
-const only = { STANDARD: "a_std", CUSTOM: "a_custom" }, trail = [{}];
+const only = { STANDARD: "a_std", CUSTOM: "a_custom" }, trail = [{}], cache = { cand: ["쓰던 목록"] };
 let form;
 const make = type => {
   const elements = ["title", only[type]].map(name => ({ name, type: "text", value: "" }));
   for (const e of [...elements]) elements[e.name] = e;
   return { elements };
 };
-const $ = () => form, render = async () => { form = make(trail[0].type); };
+const $ = () => form, render = async () => { assert.equal(trail[0].cand, cache.cand); form = make(trail[0].type); };
 const retype = value => retypeRfq({ form, value });
 (async () => {
   form = make("STANDARD"); form.elements.title.value = "제목"; form.elements.a_std.value = "규격";
   await retype("CUSTOM"); form.elements.a_custom.value = "도면"; form.elements.title.value = "새 제목";
   await retype("STANDARD"); assert.deepEqual([form.elements.title.value, form.elements.a_std.value], ["새 제목", "규격"]);
   await retype("CUSTOM"); assert.equal(form.elements.a_custom.value, "도면");
+  assert.equal("cand" in trail[0], false);  // 유형을 바꾸는 동안만 쓰던 목록을 씀
 })().catch(e => { console.error(e); process.exit(1); });
 """
         subprocess.run(["node", "-"], input=screen[start_at:screen.index('document.addEventListener("invalid"', start_at)] + run,
