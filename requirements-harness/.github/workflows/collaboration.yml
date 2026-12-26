@@ -1,0 +1,22 @@
+name: Collaboration checks
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check run register and evidence
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python3 tools/check_collaboration.py --base "$BASE_SHA"
+      - name: Test reservation and evidence failures
+        run: python3 tools/test_collaboration.py

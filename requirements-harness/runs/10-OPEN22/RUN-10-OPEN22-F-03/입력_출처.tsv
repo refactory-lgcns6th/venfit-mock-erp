@@ -1,0 +1,20 @@
+출처	SHA-256	기준 및 실제 확인 범위
+runs/inbox/RUN-10-OPEN22_F-01-F-02_취합인계/00_취합안내.md	d68e5286f94601ec59f8b054aa060759865b6c41b5c85cd2b5290a14c53e46a5	F-01·02 취합 v1. 원문과 이력 또는 비교 입력
+runs/inbox/RUN-10-OPEN22_F-01-F-02_취합인계/RUN-10-OPEN22-F-01_결함처리.tsv	2792c5546ba046ecbd237f4faba25cd4bbbaa74b5fa4699bf6759d00142eec43	F-01·02 취합 v1. 원문과 이력 또는 비교 입력
+runs/inbox/RUN-10-OPEN22_F-01-F-02_취합인계/RUN-10-OPEN22-F-01_변경추적대응.tsv	66fb6fe114e68a10a71c44533baa8cea2757198682f7b3f1850636fe1843b584	F-01·02 취합 v1. 원문과 이력 또는 비교 입력
+runs/inbox/RUN-10-OPEN22_F-01-F-02_취합인계/RUN-10-OPEN22-F-01_요구사항수정안.tsv	048fe21e1a865d2756d82d812cdc71fcbe3eb2a25ba51e5b5b331bffe3ab99ba	F-01·02 취합 v1. 원문과 이력 또는 비교 입력
+runs/inbox/RUN-10-OPEN22_F-01-F-02_취합인계/RUN-10-OPEN22-F-01_인계.md	742ec597fedda9cc34aaf9e778b416e536866184242a60663af68b1302b4dbf0	F-01·02 취합 v1. 원문과 이력 또는 비교 입력
+runs/inbox/RUN-10-OPEN22_F-01-F-02_취합인계/RUN-10-OPEN22-F-02_독립검증.md	d07fd05a8f1f048eb5ef172787d716f329565dde05b12301cf340b9c44e1402d	F-01·02 취합 v1. 원문과 이력 또는 비교 입력
+methodology/벤핏 AI 작업 실행 및 검증 지침.md	179d24ff4c76dc4e0351b170d0392aaff50542052e66615316a9cd3bb13c9b13	공통 v1.0. 수정 및 독립 검증 분리, §5~6
+methodology/벤핏 명세서 작성 및 검증 공통 방법론 .md	73bd3023ac0108d6b87c6d0a38c3d943e4009f532f1d3c11d9e9e93e9cb5f213	공통 v1.0. 수정 및 독립 검증 분리, §5~6
+baseline/최종프로젝트_요구사항명세서_20261211.xlsx	507edb7f96468dfe07250dd7fabd960f8f7811e9b17afbb6e69070c8b428b8a0	2026-12-11 약 10:35 KST. IC-14 및 관련 DEC
+delegation/outbox/RUN-10-OPEN22-F-01/v1/RUN-10-OPEN22-F-01_v1.zip	3c55e5447460b81113c688fa95cfb2619a878eb3fca40cadacf1e2466f47e861	위임 v1. 전체 ZIP 및 포함 파일의 매니페스트 검산
+delegation/outbox/RUN-10-OPEN22-F-01/v1/RUN-10-OPEN22-F-01_v1.zip!/AI_실행/실행지시문.md	b98d4e9a6cef6a25be86eea47f918e9b193894d9af470302f0fd4a96d53b4667	위임 패키지 원문. 지시·정책 또는 관련 D/E 행 대조
+delegation/outbox/RUN-10-OPEN22-F-01/v1/RUN-10-OPEN22-F-01_v1.zip!/검토근거/D/RUN-10-OPEN22-D-01_변경추적대응.tsv	bf05bfb3dfddd1fc39c78631879848cb32bd0417bda4bed95271ba3c07d870db	위임 패키지 원문. 지시·정책 또는 관련 D/E 행 대조
+delegation/outbox/RUN-10-OPEN22-F-01/v1/RUN-10-OPEN22-F-01_v1.zip!/검토근거/D/RUN-10-OPEN22-D-01_요구사항후보.tsv	3cd3f60a39d955e6e0a5f9374a2c4fb783cd7ee6b69f6093b23fcbc34d306d3f	위임 패키지 원문. 지시·정책 또는 관련 D/E 행 대조
+delegation/outbox/RUN-10-OPEN22-F-01/v1/RUN-10-OPEN22-F-01_v1.zip!/검토근거/E/RUN-10-OPEN22-E-01_결함목록.tsv	3039ba6962903b69b9a2d34a2d668ad1ca1a164a051a4f46ed2ce81e402f3863	위임 패키지 원문. 지시·정책 또는 관련 D/E 행 대조
+delegation/outbox/RUN-10-OPEN22-F-01/v1/RUN-10-OPEN22-F-01_v1.zip!/팀원용/03_현행정책.md	9ddaba8dd72bf9962aa4df4bb6bf636370d18681caf12c7378c4c60f08127cc8	위임 패키지 원문. 지시·정책 또는 관련 D/E 행 대조
+STATUS.md	2e23c691910f5155acff9ff48db771cc22615323369757da4d74ed4f9076e537	실행 시작 시점의 최신 로컬 진행·정책 확인
+state/BASELINE.md	7d0cc984f28001af6a75446cd3a9ea03e02bbae0576d97e1a200a4e74eb2ac64	실행 시작 시점의 최신 로컬 진행·정책 확인
+state/NEXT_EXECUTION_PLAN.md	39dbd8471ad79dc604be9de7241762219550e52944c4802aa6bdd1951adbe662	실행 시작 시점의 최신 로컬 진행·정책 확인
+state/POLICY_FOLLOWUP_20261211.md	619ee42752ccf27cae6e56d83445c712503cfa354b52654e34af832e0b620db6	실행 시작 시점의 최신 로컬 진행·정책 확인

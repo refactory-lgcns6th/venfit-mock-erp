@@ -1,0 +1,24 @@
+RUN-11D-UI-F-04
+열·행 순서와 고유키 동일. 이전판/수정판 9 9 행, 11 열
+변경 필드: {"TMP-11D-UI-D-05": ["기능설명"]}
+전 필드가 동일한 행: TMP-11D-UI-D-01, TMP-11D-UI-D-02, TMP-11D-UI-D-03, TMP-11D-UI-D-04, TMP-11D-UI-D-06, TMP-11D-UI-D-07, TMP-11D-UI-D-08, TMP-11D-UI-D-09
+변경되지 않은 필드 수: 98
+V07 원문 셀 구절 39 개 재조회. 수정본 대응 문구가 그대로 존재하는 조건 37 개
+문구 재대조 대상(키/원문셀/이전 앵커): [["TMP-11D-UI-D-05", "G126", "변경된 초안은 재승인을 기다린다"], ["TMP-11D-UI-D-07", "E128", "최초 견적의 반영 대상을 일괄 승인"]]
+기능·QA 원문 재조회: 132 조건. 독립회귀표 재조회: 8 건, 종전 결함키 전수 포함
+V-09 구조·참조 검사 PASS. 문구 수정의 의미는 V10_독립회귀.tsv에서 판정했다.
+68cff46a666b2b4d58ead3a6b3e8ee1bf2d8880fa40c8d798702f3a9e1982cf8 runs\11-D\RUN-11D-UI-D-01\P07_요구사항초안.tsv
+dc8b8370151234012aec04633b3bbc81272c8d52af986fb87b68deecda9a373a runs\11-D\RUN-11D-UI-F-01\P09_수정요구사항.tsv
+25165dce26599fd6a6e185b31de1a3eeafbb50ad12b15c3e01800cf43e558b82 runs\11-D\RUN-11D-UI-F-03\P09_수정요구사항.tsv
+60099ae0efc1c45778dfe60edd2798a67ad0e71ff3b285f05ce76f5052b449f9 runs\11-D\RUN-11D-UI-E-01\결함_최종판정.tsv
+7a0bbc83fc5c0b1b05641fbe67662d4797911d31c60afa2b2f579dcbba094b86 runs\11-D\RUN-11D-UI-E-01\V07_원문조건.tsv
+349005a3b679ac8e87ea23fe073a6d10204511b24a21d8286c922ae8be4e4208 runs\11-D\RUN-11D-UI-E-01\V05_06_기능QA대조.tsv
+34c01a49b8541d629e650ef3f76c980a2b5108c469f030a1e29fd5dd71067d94 sources\벤핏_요구사항_명세서_v0.5_공유용.xlsx
+eec6b7256b54d52a0fde1ddae0f5013c9e993e4fdf9109cb26ed910cdd1630bd sources\벤핏_기능_명세서_v0.4_공유용.xlsx
+507edb7f96468dfe07250dd7fabd960f8f7811e9b17afbb6e69070c8b428b8a0 baseline\최종프로젝트_요구사항명세서_20261211.xlsx
+179d24ff4c76dc4e0351b170d0392aaff50542052e66615316a9cd3bb13c9b13 methodology\벤핏 AI 작업 실행 및 검증 지침.md
+73bd3023ac0108d6b87c6d0a38c3d943e4009f532f1d3c11d9e9e93e9cb5f213 methodology\벤핏 명세서 작성 및 검증 공통 방법론 .md
+4c863071226796205fda6ff60c8667ca8b705aa27a741c58a4c09f7ae6ce6e83 sources\12-10-회의-추가·변경-결정사항.txt
+4b73582e7cd64d850464546c7ff8602d9e546364b8a465fa26d29d3f25422efe runs\11-D\RUN-11D-UI-F-04\V10_독립회귀.tsv
+f59cbf1c3a24dbc8024224de1e8fb2fe1c748bcc126ce4f27ca11f69d9503f11 runs\11-D\RUN-11D-UI-F-04\실행_인계.md
+337849cee240bc176110238ddcb6169a5d2fdac41f2980b7f1d07cbd632162b4 runs\11-D\RUN-11D-UI-F-02\V10_독립회귀.tsv

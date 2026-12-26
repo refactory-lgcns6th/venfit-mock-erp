@@ -1,0 +1,22 @@
+RUN-11C-DB-F-02
+열·행 순서와 고유키 동일. 이전판/수정판 10 10 행, 10 열
+변경 필드: {"DB-08": ["기능설명"]}
+전 필드가 동일한 행: DB-01, DB-02, DB-03, DB-04, DB-05, DB-06, DB-07, DB-09, DB-10
+변경되지 않은 필드 수: 99
+V07 원문 셀 구절 62 개 재조회. 수정본 대응 문구가 그대로 존재하는 조건 62 개
+문구 재대조 대상(키/원문셀/이전 앵커): []
+기능·QA 원문 재조회: 246 조건. 독립회귀표 재조회: 5 건, 종전 결함키 전수 포함
+V-09 구조·참조 검사 PASS. 문구 수정의 의미는 V10_독립회귀.tsv에서 판정했다.
+60bb9c39cb87ceb358b43b6c3c9fa85193098b46c55bc069719d3415b6c67a7a runs\11-C\RUN-11C-DB-D-01\P07_요구사항초안.tsv
+e4d8a046370dcfc59371522958764c51bd2fd0af8a0a0a571e497b66129b480e runs\11-C\RUN-11C-DB-F-01\P09_수정요구사항.tsv
+2fba5e04f53b3abffd06826778072238dbc75c08b3cb3a7b2ae6237c34a2be59 runs\11-C\RUN-11C-DB-E-01\결함_최종판정.tsv
+39e95540e40ba8f6c1b85b2a58bbd468e4dc5b8eb14b21ca399064a9e2e76d8f runs\11-C\RUN-11C-DB-E-01\V07_원문조건.tsv
+4076bd3bce35c0d8ff8919169f429b52b869b3f6a06db78790aed6f4ecc66504 runs\11-C\RUN-11C-DB-E-01\V05_06_기능QA대조.tsv
+34c01a49b8541d629e650ef3f76c980a2b5108c469f030a1e29fd5dd71067d94 sources\벤핏_요구사항_명세서_v0.5_공유용.xlsx
+eec6b7256b54d52a0fde1ddae0f5013c9e993e4fdf9109cb26ed910cdd1630bd sources\벤핏_기능_명세서_v0.4_공유용.xlsx
+507edb7f96468dfe07250dd7fabd960f8f7811e9b17afbb6e69070c8b428b8a0 baseline\최종프로젝트_요구사항명세서_20261211.xlsx
+179d24ff4c76dc4e0351b170d0392aaff50542052e66615316a9cd3bb13c9b13 methodology\벤핏 AI 작업 실행 및 검증 지침.md
+73bd3023ac0108d6b87c6d0a38c3d943e4009f532f1d3c11d9e9e93e9cb5f213 methodology\벤핏 명세서 작성 및 검증 공통 방법론 .md
+4c863071226796205fda6ff60c8667ca8b705aa27a741c58a4c09f7ae6ce6e83 sources\12-10-회의-추가·변경-결정사항.txt
+f24a5ee2a5da4acfc39f6a231a94898146a19f6fd4f2589e4e8a5e6a7ad5cdfc runs\11-C\RUN-11C-DB-F-02\V10_독립회귀.tsv
+65ed0dca90334f46e4d0f9ba1c496cd23932f65dcaee254a3239eb2c9b78ff8a runs\11-C\RUN-11C-DB-F-02\실행_인계.md

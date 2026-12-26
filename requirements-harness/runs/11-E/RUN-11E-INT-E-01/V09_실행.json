@@ -1,0 +1,32 @@
+{
+  "draft": 22,
+  "source_int_rows": 12,
+  "int_change_history": 1,
+  "int_clauses": 59,
+  "sealed_cases": 13,
+  "case_and_source_key_check": true,
+  "source_unique_ids": {
+    "검증 항목": 58,
+    "기능 명세서": 37,
+    "요구사항 정의서": 73
+  },
+  "related_source_clause_links": 1283,
+  "related_source_unique_clauses": 945,
+  "missing_target_refs": 0,
+  "author_comparison_after_independent_findings": {
+    "source_unique_keys": 1812,
+    "D_links": 2268,
+    "dangling_source_or_target_refs": 0
+  },
+  "input_sha256": {
+    "sources\\벤핏_요구사항_명세서_v0.5_공유용.xlsx": "34c01a49b8541d629e650ef3f76c980a2b5108c469f030a1e29fd5dd71067d94",
+    "sources\\벤핏_기능_명세서_v0.4_공유용.xlsx": "eec6b7256b54d52a0fde1ddae0f5013c9e993e4fdf9109cb26ed910cdd1630bd",
+    "baseline\\최종프로젝트_요구사항명세서_20261211.xlsx": "507edb7f96468dfe07250dd7fabd960f8f7811e9b17afbb6e69070c8b428b8a0",
+    "runs\\11-E\\RUN-11E-INT-D-01\\P07_요구사항초안.tsv": "5f31677e234ee59630d5982daa7ccfda46bfc02ee19dc98a652f9dd2c7190711",
+    "runs\\11-E\\RUN-11E-INT-E-01\\사전후보.tsv": "99f87552d5c570a1de9221734211000e896ff734bde77896621fe5bba22e8995",
+    "runs\\관리\\EXEC-20261211-02\\검증_정책원문.tsv": "af390237de339e1ba7f84dda89d8624152a6d0362f7bc9326f49b7b7a99bfb19",
+    "sources\\벤핏_프로젝트_수행계획서_v1.6.pdf": "678cb8404359f1c6bced0edb851a5b1bb72a0b63ffbcc051945f4e349d2d1586",
+    "sources\\벤핏_DB_통합_명세_v4.4.md": "c89ba2a662b57f08441dadc1b10c4587f6a12fdc1b0552fb07303b900bbdf50b",
+    "sources\\12-10-회의-추가·변경-결정사항.txt": "4c863071226796205fda6ff60c8667ca8b705aa27a741c58a4c09f7ae6ce6e83"
+  }
+}
