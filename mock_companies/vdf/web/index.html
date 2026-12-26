@@ -1002,8 +1002,9 @@ const mailAllDialog = (title = "견적요청 메일 한 번에 보내기") => { 
 const openMail = async (order, tpl = "RFQ") => compose((await api("GET", `/mail/documents?order_id=${order}`)).find(m => staffDraft(m, tpl))
   || await api("POST", "/mail/documents", { order_id: order, template: tpl }));
 async function sendAll() {
-  const gone = cache.rfq.lines.some(l => l.deleted);  // 삭제 전에 쓴 초안에는 삭제된 품목이 남아 있을 수 있어 새 본문으로 보냄
-  for (const s of cache.rfq.suppliers.filter(x => x.state === "draft")) {
+  // 창을 연 뒤 다른 사람이 품목을 삭제했을 수 있어 다시 읽음. 삭제 전에 쓴 초안에는 삭제된 품목이 남아 있을 수 있어 새 본문으로 보냄
+  const r = await api("GET", `/purchase/rfqs/${cache.rfq.id}`), gone = r.lines.some(l => l.deleted), shown = cache.rfq.suppliers.filter(x => x.state === "draft").map(x => x.order_id);
+  for (const s of r.suppliers.filter(x => x.state === "draft" && shown.includes(x.order_id))) {
     const m = (!gone && (await api("GET", `/mail/documents?order_id=${s.order_id}`)).find(x => staffDraft(x, "RFQ"))) || await api("POST", "/mail/documents", { order_id: s.order_id });
     await api("POST", `/mail/documents/${m.id}/approve`, { approval_key: crypto.randomUUID(), revision: m.revision });
     await api("POST", `/mail/documents/${m.id}/dispatch`, { outcome: "accepted" });
@@ -1131,12 +1132,14 @@ async function cfgView(v) {
 
 // ---------- 이벤트 ----------
 async function retypeRfq(t) {
-  const snap = [...t.form.elements].filter(e => e.name && e.name !== "rfq_type").map(e =>
-    e.type === "checkbox" ? [e.name, e.value, "c", e.checked] : e.type === "file" ? [e.name, "", "f", [...e.files]] : [e.name, "", "v", e.value]);
+  // 새 유형에 없는 칸의 값은 양식(offType)에 들고 있다가 그 유형으로 돌아오면 채움
+  const snap = [...(t.form.offType || []), ...[...t.form.elements].filter(e => e.name && e.name !== "rfq_type").map(e =>
+    e.type === "checkbox" ? [e.name, e.value, "c", e.checked] : e.type === "file" ? [e.name, "", "f", [...e.files]] : [e.name, "", "v", e.value])];
   trail.at(-1).type = t.value;
   await render();
   const nf = $("#rfq-form");
   if (!nf) return;
+  nf.offType = [];
   for (const [name, val, kind, data] of snap) {
     if (kind === "c") {
       const el = [...nf.querySelectorAll(`input[type=checkbox][name="${CSS.escape(name)}"]`)].find(x => x.value === val);
@@ -1145,7 +1148,7 @@ async function retypeRfq(t) {
       if (name === "pick") el.closest("fieldset").disabled = !data;
     } else {
       const el = nf.elements[name];
-      if (!el) continue;
+      if (!el) { nf.offType.push([name, val, kind, data]); continue; }
       if (kind === "f") { const dt = new DataTransfer(); data.forEach(x => dt.items.add(x)); el.files = dt.files; }
       else el.value = data;
     }
