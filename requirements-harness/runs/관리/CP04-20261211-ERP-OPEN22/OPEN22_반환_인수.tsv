@@ -1,0 +1,11 @@
+﻿구분	입력 위치	SHA256	확인 결과
+팀원 입력	RUN-10-OPEN22-F-01_v1.zip	3c55e5447460b81113c688fa95cfb2619a878eb3fca40cadacf1e2466f47e861	팀원 인계 SHA 일치
+팀원 입력	검토근거/D/RUN-10-OPEN22-D-01_요구사항후보.tsv	3cd3f60a39d955e6e0a5f9374a2c4fb783cd7ee6b69f6093b23fcbc34d306d3f	팀원 인계 SHA 일치
+팀원 입력	검토근거/D/RUN-10-OPEN22-D-01_변경추적대응.tsv	bf05bfb3dfddd1fc39c78631879848cb32bd0417bda4bed95271ba3c07d870db	팀원 인계 SHA 일치
+팀원 입력	검토근거/E/RUN-10-OPEN22-E-01_결함목록.tsv	3039ba6962903b69b9a2d34a2d668ad1ca1a164a051a4f46ed2ce81e402f3863	팀원 인계 SHA 일치
+수신 파일	runs/inbox/RUN-10-OPEN22_F-01-F-02_취합인계/00_취합안내.md	d68e5286f94601ec59f8b054aa060759865b6c41b5c85cd2b5290a14c53e46a5	반환 원문 재조회
+수신 파일	runs/inbox/RUN-10-OPEN22_F-01-F-02_취합인계/RUN-10-OPEN22-F-01_결함처리.tsv	2792c5546ba046ecbd237f4faba25cd4bbbaa74b5fa4699bf6759d00142eec43	12행 · 10열 · 결함 ID 중복 없음
+수신 파일	runs/inbox/RUN-10-OPEN22_F-01-F-02_취합인계/RUN-10-OPEN22-F-01_변경추적대응.tsv	66fb6fe114e68a10a71c44533baa8cea2757198682f7b3f1850636fe1843b584	74행 · 14열 · C2 추적 ID 중복 없음
+수신 파일	runs/inbox/RUN-10-OPEN22_F-01-F-02_취합인계/RUN-10-OPEN22-F-01_요구사항수정안.tsv	048fe21e1a865d2756d82d812cdc71fcbe3eb2a25ba51e5b5b331bffe3ab99ba	8행 · 6열 · ID 중복 없음
+수신 파일	runs/inbox/RUN-10-OPEN22_F-01-F-02_취합인계/RUN-10-OPEN22-F-01_인계.md	742ec597fedda9cc34aaf9e778b416e536866184242a60663af68b1302b4dbf0	반환 원문 재조회
+수신 파일	runs/inbox/RUN-10-OPEN22_F-01-F-02_취합인계/RUN-10-OPEN22-F-02_독립검증.md	d07fd05a8f1f048eb5ef172787d716f329565dde05b12301cf340b9c44e1402d	반환 원문 재조회

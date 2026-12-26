@@ -1,0 +1,147 @@
+{
+  "19950C": {
+    "arm": "기준",
+    "case": "COM-09",
+    "number": 1
+  },
+  "43E159": {
+    "arm": "A",
+    "case": "COM-09",
+    "number": 1
+  },
+  "AE973A": {
+    "arm": "A",
+    "case": "COM-09",
+    "number": 2
+  },
+  "D7A2D3": {
+    "arm": "A",
+    "case": "COM-09",
+    "number": 3
+  },
+  "8B909E": {
+    "arm": "A",
+    "case": "COM-09",
+    "number": 4
+  },
+  "8D35CB": {
+    "arm": "A",
+    "case": "COM-09",
+    "number": 5
+  },
+  "5B49A1": {
+    "arm": "B",
+    "case": "COM-09",
+    "number": 1
+  },
+  "CF97BC": {
+    "arm": "B",
+    "case": "COM-09",
+    "number": 2
+  },
+  "698C9B": {
+    "arm": "B",
+    "case": "COM-09",
+    "number": 3
+  },
+  "F6DFFF": {
+    "arm": "B",
+    "case": "COM-09",
+    "number": 4
+  },
+  "9CFCE2": {
+    "arm": "B",
+    "case": "COM-09",
+    "number": 5
+  },
+  "57DF0C": {
+    "arm": "B",
+    "case": "COM-09",
+    "number": 6
+  },
+  "16B618": {
+    "arm": "B",
+    "case": "COM-09",
+    "number": 7
+  },
+  "0CB09F": {
+    "arm": "기준",
+    "case": "PR-06",
+    "number": 1
+  },
+  "93A905": {
+    "arm": "A",
+    "case": "PR-06",
+    "number": 1
+  },
+  "D99ED1": {
+    "arm": "A",
+    "case": "PR-06",
+    "number": 2
+  },
+  "C2F947": {
+    "arm": "B",
+    "case": "PR-06",
+    "number": 1
+  },
+  "752953": {
+    "arm": "B",
+    "case": "PR-06",
+    "number": 2
+  },
+  "563E6F": {
+    "arm": "B",
+    "case": "PR-06",
+    "number": 3
+  },
+  "169569": {
+    "arm": "기준",
+    "case": "RFQ-08",
+    "number": 1
+  },
+  "998B9A": {
+    "arm": "A",
+    "case": "RFQ-08",
+    "number": 1
+  },
+  "FC70A9": {
+    "arm": "A",
+    "case": "RFQ-08",
+    "number": 2
+  },
+  "9B8E28": {
+    "arm": "B",
+    "case": "RFQ-08",
+    "number": 1
+  },
+  "F00E29": {
+    "arm": "B",
+    "case": "RFQ-08",
+    "number": 2
+  },
+  "69D6FD": {
+    "arm": "기준",
+    "case": "BRF-02",
+    "number": 1
+  },
+  "6D0372": {
+    "arm": "A",
+    "case": "BRF-02",
+    "number": 1
+  },
+  "D8B9A4": {
+    "arm": "A",
+    "case": "BRF-02",
+    "number": 2
+  },
+  "6F26BF": {
+    "arm": "B",
+    "case": "BRF-02",
+    "number": 1
+  },
+  "B6CD6A": {
+    "arm": "B",
+    "case": "BRF-02",
+    "number": 2
+  }
+}

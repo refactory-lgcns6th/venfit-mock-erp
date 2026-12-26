@@ -1,0 +1,15 @@
+{
+  "time": "2026-12-11T09:02:52.721758+00:00",
+  "sha256": {
+    "inputs\\reserve\\cases.json": "965561ffa6bc92e19a2ba7af22dd89d7219381b5fcf9d80a5d3c4427c747eb7e",
+    "inputs\\common\\policy.json": "10b5549c6fd81be59d50665811654ab41e12e959d06383adb6d668c6a3e1adcd",
+    "inputs\\common\\벤핏 AI 작업 실행 및 검증 지침.md": "179d24ff4c76dc4e0351b170d0392aaff50542052e66615316a9cd3bb13c9b13",
+    "inputs\\common\\벤핏 명세서 작성 및 검증 공통 방법론 .md": "73bd3023ac0108d6b87c6d0a38c3d943e4009f532f1d3c11d9e9e93e9cb5f213",
+    "write\\reserve\\A\\items.json": "b3ec305f28b8e45ff40378ca072d8fb81bc73df77735c4bfda9482143b7e91b1",
+    "write\\reserve\\A\\trace.md": "fe7edf29ce2f92c9068890307576871e39a20c23cfabb56cace59fc4e7449e0f",
+    "protocol\\A.md": "3050cbe11d30ac77ebee74a404caf05d47643f7edb4a1be622b8ddb95b1a40e3",
+    "write\\reserve\\B\\items.json": "6332c5f909be6d006bfd7265059135e5bc2961616fae1b1c1cad2418c158dc33",
+    "write\\reserve\\B\\trace.md": "a933fc89e8da78487f1ec3c8c8611e3e470fad42f439c4031a8d3b16f0975b5d",
+    "protocol\\B.md": "a95eaba79496adce3b6d3816236424b2d324bdcbf1e51b898950434cd9ea3fab"
+  }
+}

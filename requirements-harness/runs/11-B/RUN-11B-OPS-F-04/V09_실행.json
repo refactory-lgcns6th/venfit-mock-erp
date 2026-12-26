@@ -1,0 +1,17 @@
+{
+  "old_sha": "591746e1cecdc3adc923b35c60b6a74033896919662480adb5e0594389c4efdf",
+  "new_sha": "56f1065f794ba300a1cc7c1f090e8677c557caaaa9016a015f79145bc91fc8fa",
+  "rows": 19,
+  "unchanged_rows": 17,
+  "changes": {
+    "OD-N02": [
+      "요구사항 초안"
+    ],
+    "OD-N04": [
+      "요구사항 초안"
+    ]
+  },
+  "identity_schema_nonblank_ok": true,
+  "target_phrases_ok": true,
+  "review_cases": 9
+}

@@ -1,0 +1,88 @@
+﻿프로젝트 경로	사용 범위	SHA-256	INT-PREP 해시 대조	재조회(KST)
+AGENTS.md	실행 통제·범위·기준판	cc677ec2f84e2f8b46aef0f40b72e6ae483fb369874a89b12f8051f81160657a	해당 없음	2026-12-12T09:43:12+09:00
+STATUS.md	실행 통제·범위·기준판	89cd622ed59c1077f3cde93c5454c507d1b4f6e519b958751c29a4ac45cecef5	해당 없음	2026-12-12T09:43:12+09:00
+baseline/최종프로젝트_요구사항명세서_20261211.xlsx	후보 키·원문·편집본과 변경 이력	507edb7f96468dfe07250dd7fabd960f8f7811e9b17afbb6e69070c8b428b8a0	일치	2026-12-12T09:43:12+09:00
+experiments/requirements_quality/admin/live.json	1차 선례 및 당시 원문·정책 비교	6ed62c6d27abf2a48a2c46b78e5db4ffaa88b180210db1f0f76a23b4b0855eac	해당 없음	2026-12-12T09:43:12+09:00
+experiments/requirements_quality/admin/source_rows.json	1차 선례 및 당시 원문·정책 비교	7be24916c086861bf94619806be15e05d4e91f9489f32faab24f3722f1b2dfe2	해당 없음	2026-12-12T09:43:12+09:00
+experiments/requirements_quality/inputs/main/cases.json	1차 선례 및 당시 원문·정책 비교	4769141852b7183b45c5249f9f761492baf7da68bf0212853631ac673c51187c	해당 없음	2026-12-12T09:43:12+09:00
+experiments/requirements_quality/inputs/reserve/cases.json	1차 선례 및 당시 원문·정책 비교	965561ffa6bc92e19a2ba7af22dd89d7219381b5fcf9d80a5d3c4427c747eb7e	해당 없음	2026-12-12T09:43:12+09:00
+experiments/requirements_quality/기준본.md	1차 선례 및 당시 원문·정책 비교	c02d16d38799b218e66677d9bbbfb438811ab8919b631a610762989c9991beaa	해당 없음	2026-12-12T09:43:12+09:00
+experiments/requirements_quality_pilot/approvals/단계0_v01.md	실행 통제·범위·기준판	1483672b909d52c0b4331c351a68092fe7179db97990caecc210f4da98c9cdd8	해당 없음	2026-12-12T09:43:12+09:00
+experiments/requirements_quality_pilot/handoff/새_채팅_시작.md	실행 통제·범위·기준판	5371de1cf828e4bcba355824c99c01fbbb020e0b94d4a06406d08e0bbd28a140	해당 없음	2026-12-12T09:43:12+09:00
+experiments/requirements_quality_pilot/handoff/인수인계.md	실행 통제·범위·기준판	1d108b4a0f74ee66f0da8516350c181b6b006848da38e7fc90cb8d79e17bf7a9	해당 없음	2026-12-12T09:43:12+09:00
+experiments/requirements_quality_pilot/handoff/입력_위치.md	실행 통제·범위·기준판	b9742c3d99eed60c1671a45e06d077936cac575c713701bb93dd6cf991b641d7	해당 없음	2026-12-12T09:43:12+09:00
+experiments/requirements_quality_pilot/stage0/harness/공통방법론_개정초안.md	실행 통제·범위·기준판	6edd379af489f2587e10ae1a8f82cfb6a348dbf6664d061bee4d801b28cc0a3d	해당 없음	2026-12-12T09:43:12+09:00
+experiments/requirements_quality_pilot/stage0/harness/실행지침_개정초안.md	실행 통제·범위·기준판	7a36eb5f305b609ea6f29d6fb02f97c141f226607e1110b030df25384122367b	해당 없음	2026-12-12T09:43:12+09:00
+experiments/requirements_quality_pilot/stage0/records/제출본.tsv	실행 통제·범위·기준판	08104e0ee1e2f2ade3549f1792fb9d79b89158c66b0db808ef143947fc218086	해당 없음	2026-12-12T09:43:12+09:00
+experiments/requirements_quality_pilot/stage0/review/단계별_검토와_산출물.md	실행 통제·범위·기준판	3841dfe12276e9bfcdf12c0f74db74b9be0ef3ade1b9be31b630e2b5bbe74df7	해당 없음	2026-12-12T09:43:12+09:00
+experiments/requirements_quality_pilot/stage1/v01/work/공유셀/Breakdown 분석.json	12/12 재조회 · 파일 개정 12/11 14:11:14.727 KST	1f64cabb46c4089b74bc2930beeb9e9d73ecadbe288d5e2b076849b2902fbd55	해당 없음	2026-12-12T09:43:12+09:00
+experiments/requirements_quality_pilot/stage1/v01/work/공유셀/검토 진행 현황.json	12/12 재조회 · 파일 개정 12/11 14:11:14.727 KST	740277d46e25d37384bcf6857ff978e74adb03ef9a0e09f012ee6db8cba49b5d	해당 없음	2026-12-12T09:43:12+09:00
+experiments/requirements_quality_pilot/stage1/v01/work/공유셀/기능 수정 기록.json	12/12 재조회 · 파일 개정 12/11 14:11:14.727 KST	71b1be374cb65a74a0a09dac29ef0f935a7face80ff6ebc98a131cb6bc271b25	해당 없음	2026-12-12T09:43:12+09:00
+experiments/requirements_quality_pilot/stage1/v01/work/공유셀/도출 결과 상호 대조.json	12/12 재조회 · 파일 개정 12/11 14:11:14.727 KST	f9bb8c128a90c90ded91f05ff419eb3e08fe98a3cd58ce0301e053f8a3e43759	해당 없음	2026-12-12T09:43:12+09:00
+experiments/requirements_quality_pilot/stage1/v01/work/공유셀/미확정 사항.json	12/12 재조회 · 파일 개정 12/11 14:11:14.727 KST	baa09aeecc6fbd43f0465020370cc4f105526f59e40b853e009ee0c672f5f316	해당 없음	2026-12-12T09:43:12+09:00
+experiments/requirements_quality_pilot/stage1/v01/work/공유셀/변경 영향 및 의사결정.json	12/12 재조회 · 파일 개정 12/11 14:11:14.727 KST	beed0fa00296a8c1e48d9a78a33635c6b325f0e76b6ff555b2f86a2b46491322	해당 없음	2026-12-12T09:43:12+09:00
+experiments/requirements_quality_pilot/stage1/v01/work/공유셀/설계 결정 사항.json	12/12 재조회 · 파일 개정 12/11 14:11:14.727 KST	2828d3264b3c011ebe07e8a3cb9a08dfff14cdb2ba10c1f4630aa41f7466b5cc	해당 없음	2026-12-12T09:43:12+09:00
+experiments/requirements_quality_pilot/stage1/v01/work/공유셀/시나리오 분석.json	12/12 재조회 · 파일 개정 12/11 14:11:14.727 KST	89a1425204205d0b0e230507841644111135179e2174f8ade3528b42b550c969	해당 없음	2026-12-12T09:43:12+09:00
+experiments/requirements_quality_pilot/stage1/v01/work/공유셀/요구사항 변경 추적.json	12/12 재조회 · 파일 개정 12/11 14:11:14.727 KST	037b6557c8041350914195fe83cbab3ab103cfe01c5fd0795894a1761571dae0	해당 없음	2026-12-12T09:43:12+09:00
+experiments/requirements_quality_pilot/stage1/v01/work/공유셀/요구사항 정의서.json	12/12 재조회 · 파일 개정 12/11 14:11:14.727 KST	ef7213aa8583e647b6f35d09754d451bfa09fa675e1de721521122e54d18d00d	해당 없음	2026-12-12T09:43:12+09:00
+experiments/requirements_quality_pilot/stage1/v01/work/공유셀/작업 실행 기록.json	12/12 재조회 · 파일 개정 12/11 14:11:14.727 KST	0390c95a8bdd7b62e41d5b1ee307252d69ca2c98f5fd422c8e1c42b4c3c579e5	해당 없음	2026-12-12T09:43:12+09:00
+experiments/requirements_quality_pilot/stage1/v01/work/공유셀/추후 반영 사항.json	12/12 재조회 · 파일 개정 12/11 14:11:14.727 KST	e5d9c7f29b66faa3d7e082bf562f46f442328131ca8d61d2620b1bdf584f80ec	해당 없음	2026-12-12T09:43:12+09:00
+experiments/requirements_quality_pilot/stage1/v01/work/공유셀/통합 요구사항 후보.json	12/12 재조회 · 파일 개정 12/11 14:11:14.727 KST	3979d3c28b14ff9aaf6dbffd38c1050a129eb721889fb4ab8a33181f392c431c	해당 없음	2026-12-12T09:43:12+09:00
+methodology/벤핏 AI 작업 실행 및 검증 지침.md	실행 통제·범위·기준판	179d24ff4c76dc4e0351b170d0392aaff50542052e66615316a9cd3bb13c9b13	해당 없음	2026-12-12T09:43:12+09:00
+methodology/벤핏 명세서 작성 및 검증 공통 방법론 .md	실행 통제·범위·기준판	73bd3023ac0108d6b87c6d0a38c3d943e4009f532f1d3c11d9e9e93e9cb5f213	해당 없음	2026-12-12T09:43:12+09:00
+outputs/01a262c7-9ffb-7f52-8cec-8eb2a633d474/벤핏_요구사항_검토결과_20261211.xlsx	후보 키·원문·편집본과 변경 이력	9161493def05578e27ac93d343bf2613d81fb6ae23f9ab2c4daa41d7dc589e50	해당 없음	2026-12-12T09:43:12+09:00
+runs/10-OPEN22/RUN-10-OPEN22-F-03/RUN-10-OPEN22-F-03_요구사항수정안.tsv	접점 선행 근거와 현행판	8d24c56f2893c0ebdd6ea3c55a2f9aee655145de119c3de2eb6446e4a9bedc22	일치	2026-12-12T09:43:12+09:00
+runs/10-OPEN22/RUN-10-OPEN22-F-04/06_지연대조.md	접점 선행 근거와 현행판	9e080d1531e9135ebc3ebc601e59235100023f6a400b6bfca3b5f556736e41ef	해당 없음	2026-12-12T09:43:12+09:00
+runs/11-A/RUN-11A-NFR-A-01/RUN-11A-NFR-A-01_P01.md	접점 선행 근거와 현행판	0ecbea63e211397772b80269c24e131a2777642299e02d1f2b2f40f6db5ff02f	해당 없음	2026-12-12T09:43:12+09:00
+runs/11-A/RUN-11A-NFR-B1-01/RUN-11A-NFR-B1-01_시나리오분석.tsv	접점 선행 근거와 현행판	efd0c421f007504a88e4c2586d099c614467c4af4ac4a28004ba2ff88d7d3dc4	해당 없음	2026-12-12T09:43:12+09:00
+runs/11-A/RUN-11A-NFR-B2-01/RUN-11A-NFR-B2-01_Breakdown분석.tsv	접점 선행 근거와 현행판	3af2d09e97ea3b231a863b6c069cbd775dd84b8dcbdf4a7104b73829a4f090d8	해당 없음	2026-12-12T09:43:12+09:00
+runs/11-A/RUN-11A-NFR-C-01/P04_상호대조와통합후보.tsv	접점 선행 근거와 현행판	cb7fcb822a1fab67f9d2e0ec31103f55ff227a7669151a6fefe815aaac8b81a4	해당 없음	2026-12-12T09:43:12+09:00
+runs/11-A/RUN-11A-NFR-C-01/P05_원문조건대응.tsv	접점 선행 근거와 현행판	cced7b94eb8d65cd27fbff100d20f9a5d885448ae01c1e23cebe3aae36569eab	해당 없음	2026-12-12T09:43:12+09:00
+runs/11-A/RUN-11A-NFR-C-01/P06_정책결정과보류.tsv	접점 선행 근거와 현행판	de40fe28f2b473800f96e71b48ef7490dfe19498b2b5f47140868374029a4df3	해당 없음	2026-12-12T09:43:12+09:00
+runs/11-A/RUN-11A-NFR-F-05/P09_수정요구사항.tsv	접점 선행 근거와 현행판	ea379abc325502f82ab6447e0dcc701d07d0448447fd1bcbd8ac89ba3829a9f0	일치	2026-12-12T09:43:12+09:00
+runs/11-B/RUN-11B-OPS-A-01/RUN-11B-OPS-A-01_P01 (1).md	접점 선행 근거와 현행판	7976dcdd624c5b84565b6bdeb8125be5d1ab354c212304f6342c7a92eef7ba6b	해당 없음	2026-12-12T09:43:12+09:00
+runs/11-B/RUN-11B-OPS-B1-01/RUN-11B-OPS-B1-01_시나리오분석.tsv	접점 선행 근거와 현행판	2e6bcbbcce5fd8735cf673c66fe1df85c459d968132154b4723aeb07a1d2df6f	해당 없음	2026-12-12T09:43:12+09:00
+runs/11-B/RUN-11B-OPS-B2-01/RUN-11B-OPS-B2-01_Breakdown분석.tsv	접점 선행 근거와 현행판	e24c1ca0bd3ad0127ec704de8148ac5bf49f7b63f8b0b5c84ad219cb6df2b9c2	해당 없음	2026-12-12T09:43:12+09:00
+runs/11-B/RUN-11B-OPS-C1-01/P04_통합후보.tsv	접점 선행 근거와 현행판	82315f77a8952015e7f3e91a043c8b3210d058f394d9b96c02033916f60a2bea	해당 없음	2026-12-12T09:43:12+09:00
+runs/11-B/RUN-11B-OPS-C1-01/P05_원문조건대응.tsv	접점 선행 근거와 현행판	e702977c1ac342b3111577f627d17f0be7ce001c93cd7f62165abe5ea74d9075	해당 없음	2026-12-12T09:43:12+09:00
+runs/11-B/RUN-11B-OPS-C1-01/P06_결정및이관.tsv	접점 선행 근거와 현행판	1f8ccbbe2a1374a9c2cee2e5a6e626a126ca949cd0f6e071952d421b58be5b6e	해당 없음	2026-12-12T09:43:12+09:00
+runs/11-B/RUN-11B-OPS-F-05/P09_수정요구사항.tsv	접점 선행 근거와 현행판	3338dafab3f848175d844e527792f7c8a62a1c45c9fc39c93c5ec42a99924ea8	일치	2026-12-12T09:43:12+09:00
+runs/11-C/RUN-11C-DB-A-02/준비근거_보완.md	접점 선행 근거와 현행판	41b23bc22a64344af1981511367385bc84f4aeba21c94b0d0c540070a4cd87eb	해당 없음	2026-12-12T09:43:12+09:00
+runs/11-C/RUN-11C-DB-B1-01/RUN-11C-DB-B1-01_시나리오분석.tsv	접점 선행 근거와 현행판	2dd59b38b63e8ec3a743ef978b46dbbee4b6127220dcce344c7706e70f50a600	해당 없음	2026-12-12T09:43:12+09:00
+runs/11-C/RUN-11C-DB-B2-01/RUN-11C-DB-B2-01_Breakdown분석.tsv	접점 선행 근거와 현행판	a718dbfdb380dcf8d71468fe2d82b928d030d8211679c021e7524169924472b8	해당 없음	2026-12-12T09:43:12+09:00
+runs/11-C/RUN-11C-DB-C-01/P04_통합후보.tsv	접점 선행 근거와 현행판	a7cb0631a32673e1c73c465cd41aaa443a8c824a50316c40d93e292f7067f80f	해당 없음	2026-12-12T09:43:12+09:00
+runs/11-C/RUN-11C-DB-C-01/P05_정책원문대응_v2.tsv	접점 선행 근거와 현행판	4e0b11527fd813958cfc68b6956ab927cd1cd4f099011d23c9da47c2ad77a6ea	해당 없음	2026-12-12T09:43:12+09:00
+runs/11-C/RUN-11C-DB-C-01/P06_결정및이관.tsv	접점 선행 근거와 현행판	f702a83adbc0ea1715f383df797d125da303a3fb2161dfbd1b2d3633e5eb5e9d	해당 없음	2026-12-12T09:43:12+09:00
+runs/11-C/RUN-11C-DB-F-03/P09_수정요구사항.tsv	접점 선행 근거와 현행판	1ce5171b142954675851ccf17be87ccac7a9a2dc8afced1113673442c149ec5e	일치	2026-12-12T09:43:12+09:00
+runs/11-D/RUN-11D-UI-A-01/RUN-11D-UI-A-01.md	접점 선행 근거와 현행판	612453548bd0e978d6e17744b83c1b24f96e869edf24e1f3f39f62543d50c5ba	해당 없음	2026-12-12T09:43:12+09:00
+runs/11-D/RUN-11D-UI-B1-01/RUN-11D-UI-B1-01_시나리오분석.tsv	접점 선행 근거와 현행판	144dfb54f1870dd1587c2d02cb8c883bf52785ae612e6b97ac889b2244374fcf	해당 없음	2026-12-12T09:43:12+09:00
+runs/11-D/RUN-11D-UI-B2-01/RUN-11D-UI-B2-01_Breakdown분석.tsv	접점 선행 근거와 현행판	6d08b1263f5ecf5ef17a6e7cef0dd446f665047881bb6c129d16f406da94b6cb	해당 없음	2026-12-12T09:43:12+09:00
+runs/11-D/RUN-11D-UI-C-01/P04_통합후보.tsv	접점 선행 근거와 현행판	0ec4d1e5c10dc6bcd91319ec072eae778cf35051b639edda58824f6c9315bc1b	해당 없음	2026-12-12T09:43:12+09:00
+runs/11-D/RUN-11D-UI-C-01/P05_조건별대응.tsv	접점 선행 근거와 현행판	fd232b7cb86c765d32d9b9864b6194149a1c994ee1b33ab2b07bc87806e2ddf9	해당 없음	2026-12-12T09:43:12+09:00
+runs/11-D/RUN-11D-UI-C-01/P06_결정및보류.tsv	접점 선행 근거와 현행판	0d719821bad92869e2ff4ce99d9e4bd783696b0a1275da841a4e17880abeaae0	해당 없음	2026-12-12T09:43:12+09:00
+runs/11-D/RUN-11D-UI-F-07/P09_수정요구사항.tsv	접점 선행 근거와 현행판	525c1526c81b640f5dca2cf1131e1ed55acab6a2649be40c6cef110a2c3c3c06	일치	2026-12-12T09:43:12+09:00
+runs/11-E/RUN-11E-INT-A-01/RUN-11E-INT-A-01_P01.md	접점 선행 근거와 현행판	6cd36a00a18aea4c2604e6fa4ccba3878ca273ab8dcd9bdedc53aa1595a5a565	해당 없음	2026-12-12T09:43:12+09:00
+runs/11-E/RUN-11E-INT-B1-01/RUN-11E-INT-B1-01_시나리오분석.tsv	접점 선행 근거와 현행판	ef8e1528b6d381b02fc3a40e041ec80feb8cde993bbd686884dca377b0b6e59e	해당 없음	2026-12-12T09:43:12+09:00
+runs/11-E/RUN-11E-INT-B2-01/RUN-11E-INT-B2-01_Breakdown분석.tsv	접점 선행 근거와 현행판	bcd3ef36af3256fa85de3311df1efce4b58dda1c5dce7038660b1b7bc2026862	해당 없음	2026-12-12T09:43:12+09:00
+runs/11-E/RUN-11E-INT-C-01/P04_통합.tsv	접점 선행 근거와 현행판	cbcb6ec9b616ae8b0a433dfe9de43ca034460184e4ab6dfe671768e2a6ac7b64	해당 없음	2026-12-12T09:43:12+09:00
+runs/11-E/RUN-11E-INT-C-01/P05_대응조건.tsv	접점 선행 근거와 현행판	702f881105d7805dbb8007ab4587d940cc39b542df98e44a9eaa08945601d56d	해당 없음	2026-12-12T09:43:12+09:00
+runs/11-E/RUN-11E-INT-C-01/P06_정책결정및이관.tsv	접점 선행 근거와 현행판	22adc2f76a1a4ff278677d44ba7009b8556120d17c5f2d269fefc388df4077c4	해당 없음	2026-12-12T09:43:12+09:00
+runs/11-E/RUN-11E-INT-F-04/P09_수정요구사항.tsv	접점 선행 근거와 현행판	721ac36113edf0a7b4078908ad46d2f3818bd1f3579f5091f121826745c9dcb4	일치	2026-12-12T09:43:12+09:00
+runs/관리/CP04-20261211-ERP-OPEN22/ERP_지원범위.md	정책·회귀 및 하위 설계 범위 대조	b57d51ff1ee07ab358b2e98aea888b8fa8694ed5ddcefbf71bd7363fcd1246c5	해당 없음	2026-12-12T09:43:12+09:00
+runs/관리/DECISIONS-20261211-F01/요구사항_개정본.tsv	후보 키·원문·편집본과 변경 이력	4866e703841bcab08a6c20264ea08def9502ba7f6e1bcc9fe15c4ace5008e153	일치	2026-12-12T09:43:12+09:00
+runs/관리/DECISIONS-20261211-F01/입력_사용자결정.md	정책·회귀 및 하위 설계 범위 대조	24c6b83643180becc171df0e0b3c88c4d754efcab4be086ba5797abc04b02d75	해당 없음	2026-12-12T09:43:12+09:00
+runs/관리/DECISIONS-20261211-F04/회귀결과.md	정책·회귀 및 하위 설계 범위 대조	16a3b217c0a5743c872c36c6f777cbc5700e80edf56646799757b46651ccc485	해당 없음	2026-12-12T09:43:12+09:00
+runs/관리/INT-PREP-20261211-01/원본과_작업본_행대조.tsv	후보 키·원문·편집본과 변경 이력	b1a25814d4cf2f8c8b49f8316637d84e48e787439498feabba249087c3fcaad4	해당 없음	2026-12-12T09:43:12+09:00
+runs/관리/INT-PREP-20261211-01/입력목록.tsv	후보 키·원문·편집본과 변경 이력	1e796c31280c9e486d1d6617cee7d50736ecca76e7c76c8a0f46a3c239e6fd78	해당 없음	2026-12-12T09:43:12+09:00
+runs/관리/POLICY-20261211-QA-02/QA_기대값.tsv	정책·회귀 및 하위 설계 범위 대조	6e65f23b594b6def53e572e1101362bd99b21d448eac9ae8caa466831f0e86b6	일치	2026-12-12T09:43:12+09:00
+runs/기능명세/FS-PRE-20261211-01/ERP_설계전제.md	정책·회귀 및 하위 설계 범위 대조	95adc5ff36ddbddd227ca5ed30d33981930fbe33c52fe2934e75f452a0ba62c2	일치	2026-12-12T09:43:12+09:00
+runs/기능명세/FS-PRE-20261211-01/견적_승인과_결과확인.md	정책·회귀 및 하위 설계 범위 대조	b132fa44138f62114dfae6720ce8a2f35ab711cda41f3ea6858d439ae5c6156d	해당 없음	2026-12-12T09:43:12+09:00
+sources/12-10-회의-추가·변경-결정사항.txt	정책·회귀 및 하위 설계 범위 대조	4c863071226796205fda6ff60c8667ca8b705aa27a741c58a4c09f7ae6ce6e83	해당 없음	2026-12-12T09:43:12+09:00
+sources/벤핏_DB_통합_명세_v4.4.md	정책·회귀 및 하위 설계 범위 대조	c89ba2a662b57f08441dadc1b10c4587f6a12fdc1b0552fb07303b900bbdf50b	해당 없음	2026-12-12T09:43:12+09:00
+sources/벤핏_기능_명세서_v0.4_공유용.xlsx	정책·회귀 및 하위 설계 범위 대조	eec6b7256b54d52a0fde1ddae0f5013c9e993e4fdf9109cb26ed910cdd1630bd	해당 없음	2026-12-12T09:43:12+09:00
+sources/벤핏_요구사항_명세서_v0.5_공유용.xlsx	후보 키·원문·편집본과 변경 이력	34c01a49b8541d629e650ef3f76c980a2b5108c469f030a1e29fd5dd71067d94	일치	2026-12-12T09:43:12+09:00
+sources/벤핏_프로젝트_수행계획서_v1.6.pdf	정책·회귀 및 하위 설계 범위 대조	678cb8404359f1c6bced0edb851a5b1bb72a0b63ffbcc051945f4e349d2d1586	해당 없음	2026-12-12T09:43:12+09:00
+state/BASELINE.md	실행 통제·범위·기준판	7d0cc984f28001af6a75446cd3a9ea03e02bbae0576d97e1a200a4e74eb2ac64	해당 없음	2026-12-12T09:43:12+09:00
+state/INVENTORY.tsv	실행 통제·범위·기준판	83c5c7c862feacaa038ae877fcb190338272c87b673d3b058318ff746e174df7	해당 없음	2026-12-12T09:43:12+09:00
+state/POLICY_FOLLOWUP_20261211.md	정책·회귀 및 하위 설계 범위 대조	619ee42752ccf27cae6e56d83445c712503cfa354b52654e34af832e0b620db6	해당 없음	2026-12-12T09:43:12+09:00
+state/RUN_REGISTER.tsv	실행 통제·범위·기준판	47cfe8ad6ac2457dd6a8facb99e8ed6002416f28422fe6d1579370e569156e42	해당 없음	2026-12-12T09:43:12+09:00
