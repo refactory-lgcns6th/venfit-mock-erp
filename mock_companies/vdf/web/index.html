@@ -1136,15 +1136,32 @@ async function retypeRfq(t) {
 }
 document.addEventListener("invalid", e => { const d = e.target.closest("details:not([open])"); if (d) d.open = true; }, true);
 $("#crumbs").addEventListener("click", e => { const b = e.target.closest("button[data-crumb]"); if (b) { trail = trail.slice(0, +b.dataset.crumb + 1); render(); } });
-// 칸을 떠나며 다시 그리면 누르던 단추나 다음 칸이 없어진다. 초점이 옮겨지고 클릭이 끝난 뒤에 그린다
-let pressed = false, waiting = null;
-const settle = () => setTimeout(() => { pressed = false; const fn = waiting; waiting = null; fn?.(); });
-document.addEventListener("pointerdown", () => { pressed = true; }, true);
-for (const type of ["pointerup", "pointercancel", "dragend"]) document.addEventListener(type, settle, true);
-const afterMove = fn => { waiting = fn; if (!pressed) settle(); };
+// 조건을 고치고 바로 다른 곳을 누르면 클릭이 끝난 뒤에 다시 그린다. 누르는 도중에 그리면 누르던 단추가 없어져 클릭이 사라진다
+// 조건 칸 바깥(목록·저장·탭)의 클릭은 잡아 두었다가 다시 그린 화면의 같은 단추에 넘긴다. 그대로 두면 바뀌기 전 조건의 목록으로 실행된다
+let moving = "", waiting = null;
+const takeWaiting = () => { const fn = waiting; waiting = null; moving = ""; return fn; };
+const afterMove = fn => { if (moving === "pointer") waiting = fn; else if (moving === "tab") setTimeout(fn); else return fn(); };
+function twin(t) {  // 다시 그린 뒤 같은 단추를 찾는 함수. 목록이 달라져 어느 것인지 모르면 누르지 않는다
+  const el = t.closest("label")?.control || t.closest("button, a, input, select, textarea, summary, tr"); if (!el) return () => null;
+  const key = el.tagName + [...el.attributes].filter(a => /^(id|name|type|data-.*)$/.test(a.name)).map(a => `[${a.name}="${CSS.escape(a.value)}"]`).join("");
+  const same = () => [...document.querySelectorAll(key)], before = same(), at = before.indexOf(el);
+  return () => { const now = same(); return el.isConnected ? el : now.length === before.length ? now[at] : null; };
+}
+document.addEventListener("pointerdown", () => { moving = "pointer"; }, true);
+document.addEventListener("keydown", e => { moving = e.key === "Tab" ? "tab" : ""; }, true);
+for (const type of ["pointerup", "pointercancel"]) document.addEventListener(type, () => setTimeout(() => takeWaiting()?.()), true);
+document.addEventListener("click", async e => {
+  if (!waiting || e.target.closest("#fbar")) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  const find = twin(e.target);
+  await takeWaiting()();
+  const el = find(); el?.focus(); el?.click();
+}, true);
+let filtered = Promise.resolve();  // 바뀐 조건의 목록을 읽는 중이면 내보내기는 그 목록을 기다린다
+const refilter = () => filtered = render();
 // 날짜는 숫자를 하나 칠 때마다 change 가 나므로 칸을 떠날 때 다시 조회한다
-$("#cp-search").addEventListener("change", e => { if (e.target.type === "date") return; const v = trail.at(-1); v[e.target.dataset.f] = e.target.value; afterMove(render); });
-$("#cp-search").addEventListener("focusout", e => { const t = e.target, v = trail.at(-1); if (t.type !== "date" || (v[t.dataset.f] || "") === t.value) return; v[t.dataset.f] = t.value; afterMove(render); });
+$("#cp-search").addEventListener("change", e => { if (e.target.type === "date") return; const v = trail.at(-1); v[e.target.dataset.f] = e.target.value; afterMove(refilter); });
+$("#cp-search").addEventListener("focusout", e => { const t = e.target, v = trail.at(-1); if (t.type !== "date" || (v[t.dataset.f] || "") === t.value) return; v[t.dataset.f] = t.value; afterMove(refilter); });
 document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.matches("tr[tabindex]")) e.target.click(); });
 document.addEventListener("change", e => {
   const t = e.target;
@@ -1196,7 +1213,7 @@ document.addEventListener("click", e => {
     cancel: () => confirm(`${ordNo(cache.order)}을 취소할까요?`) && act(() => api("POST", `/purchase/purchase-orders/${id}/cancel`, { reason: "화면에서 취소" }), "취소했습니다. 발주였다면 구매요청 잔량이 돌아옵니다."),
     print: () => window.print(),
     cols: colsDialog,
-    csv: exportCsv,
+    csv: () => filtered.then(exportCsv),
     mail: async () => {
       try { compose(cache.mails.find(m => staffDraft(m, d.tpl)) || await api("POST", "/mail/documents", { order_id: id, template: d.tpl })); } catch (e) { fail(e); }
     },

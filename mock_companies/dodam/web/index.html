@@ -766,7 +766,7 @@ function lookDialog(k) {
     + grid([["코드", x => btn("look-pick", esc(x[key]), `data-look="${k}" data-code="${esc(x[key])}"`)], ["이름", x => esc(x.name)], [k === "item" ? "규격" : k === "emp" ? "부서" : "사업자번호", x => esc(x.spec ?? x.dept ?? x.biz_no)]],
       rows, x => x[key], false, null, "기준정보 조회 권한이 없어 목록을 볼 수 없습니다. 코드를 직접 입력하세요."), "");
 }
-const bulkDialog = nos => dialog("bulk", `일괄승인 · ${nos.length}건`, `<p>${nos.map(esc).join(", ")}</p><label>결재 의견 <input name="comment" maxlength="200" autofocus></label>`, `<button class="btn" type="submit">승인</button>`);
+const bulkDialog = nos => dialog((cache.bulk = nos) && "bulk", `일괄승인 · ${nos.length}건`, `<p>${nos.map(esc).join(", ")}</p><label>결재 의견 <input name="comment" maxlength="200" autofocus></label>`, `<button class="btn" type="submit">승인</button>`);
 // 발주적용: 미도착 라인을 여러 개 골라 입고로 등록한다. 지금 조회조건에 걸린 라인만 나온다
 function rcvDialog() {
   const rows = cache.rcvLines.filter(l => l.not_arrived > 0), key = l => `${l.order_no}/${l.order_line}`;
@@ -982,12 +982,27 @@ document.addEventListener("keydown", e => {
   document.activeElement?.blur();  // 조회조건 칸에 쓰던 값을 먼저 반영한다
   b.click();
 });
-// 칸을 떠나며 다시 그리면 누르던 단추나 다음 칸이 없어진다. 초점이 옮겨지고 클릭이 끝난 뒤에 그린다
-let pressed = false, waiting = null;
-const settle = () => setTimeout(() => { pressed = false; const fn = waiting; waiting = null; fn?.(); });
-document.addEventListener("pointerdown", () => { pressed = true; }, true);
-for (const type of ["pointerup", "pointercancel", "dragend"]) document.addEventListener(type, settle, true);
-const afterMove = fn => { waiting = fn; if (!pressed) settle(); };
+// 조건을 고치고 바로 다른 곳을 누르면 클릭이 끝난 뒤에 다시 그린다. 누르는 도중에 그리면 누르던 단추가 없어져 클릭이 사라진다
+// 조건 칸 바깥(목록·저장·탭)의 클릭은 잡아 두었다가 다시 그린 화면의 같은 단추에 넘긴다. 그대로 두면 바뀌기 전 조건의 목록으로 실행된다
+let moving = "", waiting = null;
+const takeWaiting = () => { const fn = waiting; waiting = null; moving = ""; return fn; };
+const afterMove = fn => { if (moving === "pointer") waiting = fn; else if (moving === "tab") setTimeout(fn); else return fn(); };
+function twin(t) {  // 다시 그린 뒤 같은 단추를 찾는 함수. 목록이 달라져 어느 것인지 모르면 누르지 않는다
+  const el = t.closest("label")?.control || t.closest("button, a, input, select, textarea, summary, tr"); if (!el) return () => null;
+  const key = el.tagName + [...el.attributes].filter(a => /^(id|name|type|data-.*)$/.test(a.name)).map(a => `[${a.name}="${CSS.escape(a.value)}"]`).join("");
+  const same = () => [...document.querySelectorAll(key)], before = same(), at = before.indexOf(el);
+  return () => { const now = same(); return el.isConnected ? el : now.length === before.length ? now[at] : null; };
+}
+document.addEventListener("pointerdown", () => { moving = "pointer"; }, true);
+document.addEventListener("keydown", e => { moving = e.key === "Tab" ? "tab" : ""; }, true);
+for (const type of ["pointerup", "pointercancel"]) document.addEventListener(type, () => setTimeout(() => takeWaiting()?.()), true);
+document.addEventListener("click", async e => {
+  if (!waiting || e.target.closest(".cond")) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  const find = twin(e.target);
+  await takeWaiting()();
+  const el = find(); el?.focus(); el?.click();
+}, true);
 // 조회조건을 바꾸면 화면을 다시 그리므로, 저장하지 않은 입력이 있으면 조건을 되돌리고 알린다
 function draftBlocks(t) {
   if (!hasDraft()) return false;
@@ -1051,7 +1066,7 @@ document.addEventListener("submit", e => {
   if (f.id === "dlg-form" && f.dataset.kind === "bulk") {
     const site = S(), comment = f.comment.value;
     $("#dlg").close();
-    return batch("일괄승인", [...s.checks], no => no, no => api("POST", `/purchase${site}/approval-requests/${no}/approve`, { comment }), refused).catch(fail);
+    return batch("일괄승인", cache.bulk, no => no, no => api("POST", `/purchase${site}/approval-requests/${no}/approve`, { comment }), refused).catch(fail);
   }
   if (f.id === "dlg-form" && f.dataset.kind === "rcv") {
     const site = S(), list = [...f.querySelectorAll("input[name=line]:checked")].map(x => { const [order_no, line] = x.value.split("/"), tr = x.closest("tr"), advice_no = tr.querySelector("[name=advice]").value.trim();
