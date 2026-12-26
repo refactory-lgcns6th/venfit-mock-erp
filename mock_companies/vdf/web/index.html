@@ -640,7 +640,7 @@ async function rfqList(v, purchases) {
     `<button type="button" data-tile="${s}" aria-pressed="${v.state === s}"><b>${all.filter(inStage(s)).length}</b>${l}</button>`).join("")}</div>`
     + report("rfq", "견적 요청", [["RFQ", ({ s }) => s ? `<b>${sapNo("rfq", s.order_id)}</b>` : '<span class="muted">번호 없음</span>', "nw"],
       ["설명", ({ r }) => `${esc(r.title)}${r.urgent ? ' <span class="badge urgent">긴급</span>' : ""}`], ["공급사", ({ s }) => s ? esc(supName(s.supplier)) : '<span class="muted">아직 없음</span>'], ["유형", ({ r }) => esc(r.type_label)],
-      ["구매요청", ({ r }) => esc(prText(r.request_keys.join(", ")))], ["제출 기한", ({ r }) => esc(r.due_at), "nw"], ["상태", x => docBadge(status(x)), "nw"]], rows, ({ r }) => `data-rfq="${r.id}" data-open="${v.state === "compare" ? 2 : v.state ? 1 : 0}"`,
+      ["구매요청", ({ r }) => esc(prText(r.request_keys.join(", ")))], ["제출 기한", ({ r }) => esc(r.due_at), "nw"], ["상태", x => docBadge(status(x)), "nw"]], rows, ({ r, s }) => `data-rfq="${r.id}" data-rfq-line="${s?.order_id ?? ""}" data-open="${v.state === "compare" ? 2 : v.state ? 1 : 0}"`,
       v.state || v.q || v.type || v.status || v.sup || v.from || v.to ? empty("조건에 맞는 견적 요청이 없습니다.") : empty("견적요청서가 없습니다. 2차 승인까지 끝난 구매요청에서 [견적요청서 작성]으로 만듭니다."), me.role === "buyer" ? btn("new-rfq", "신규", 1) : "");
 }
 // 유형별 항목 칸(정책 §7·§8.2). R 필수, O 선택, - 안 보임. C 는 입력이면 '해당 시 필수'(적으면 그 요구가 있다는 뜻), 응답이면 RFQ 의 기준 항목이 있을 때 필수

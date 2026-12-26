@@ -990,6 +990,7 @@ let moving = "", waiting = null, passing = false;  // passing: 클릭을 넘기�
 const takeWaiting = () => { const fn = waiting; waiting = null; moving = ""; return fn; };
 const afterMove = fn => { if (moving === "pointer") waiting = fn; else if (moving === "tab") setTimeout(fn); else return fn(); };
 const formOf = b => b?.matches("[data-tool=save]") ? visibleSaveForm() : b?.form;  // 단추가 저장할 양식
+const place = () => [S(), cur, S_(cur).sel].join();  // 지금 보는 사업장·화면·문서
 const shape = b => formOf(b)?.innerHTML.replaceAll(' open=""', "");  // 접고 편 것은 내용이 바뀐 것이 아니다
 function twin(t) {  // 다시 그린 뒤 같은 단추를 찾는 함수. 목록이 달라져 어느 것인지 모르면 누르지 않는다
   const el = t.closest("label")?.control || t.closest("button, a, input, select, textarea, summary, tr"); if (!el) return () => null;
@@ -1004,10 +1005,10 @@ document.addEventListener("click", async e => {
   if (!passing && (!waiting || e.target.closest(".cond"))) return;
   e.preventDefault(); e.stopImmediatePropagation();
   if (passing) return;
-  const find = twin(e.target), was = shape(e.target.closest("button"));
+  const find = twin(e.target), was = shape(e.target.closest("button")), at = place();
   passing = true;
   try { await takeWaiting()(); } finally { passing = false; }
-  const el = find();
+  const el = place() === at ? find() : null;  // 기다리는 사이 사업장이나 문서를 바꿨으면 그쪽에 저장되므로 누르지 않는다
   // 그 사이 다른 사람이 처리해 양식의 기본 내용이 바뀌었으면 보지 못한 내용이 저장되므로 누르지 않는다
   if (was != null && shape(el) !== was) return say("다시 조회하는 동안 양식 내용이 바뀌어 실행하지 않았습니다. 내용을 확인하고 다시 눌러 주세요.", true);
   el?.focus(); el?.click();
