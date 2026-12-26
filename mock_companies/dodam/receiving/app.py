@@ -185,6 +185,8 @@ def list_receipts(req):
     if req.query.get("order_no"):
         sql += " AND r.order_no=?"; args.append(req.query["order_no"])
     with store.read() as c:
+        # 조건은 고정 문구만 붙이고 값은 바인딩
+        # nosemgrep: sqlalchemy-execute-raw-query
         out = rows(c.execute(sql + " ORDER BY r.recorded_at, r.receipt_no", args))
     lines: dict = {}
     for r in out:

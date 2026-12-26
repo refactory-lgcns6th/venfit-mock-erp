@@ -267,6 +267,8 @@ INBOX = ("SELECT i.id, i.message_id, i.in_reply_to, i.references_header AS \"ref
 
 def inbound_view(c, m: dict, content: bool = False) -> dict:
     """첨부 메타데이터(이름·형식·크기)를 붙인다. 상세(content)에는 내용도 base64 로. 예전 시연 데이터는 이름만 있다."""
+    # 붙는 열은 고정 문구 ', content'뿐이고 값은 바인딩
+    # nosemgrep: sqlalchemy-execute-raw-query
     files = rows(c.execute(f"SELECT filename, mime_type, length(content) AS bytes{', content' if content else ''} FROM inbound_attachment WHERE inbound_id=? ORDER BY idx",
                            (m["id"],)))
     files = files or ([{"filename": m["attachment_name"], "mime_type": None, "bytes": None}] if m["attachment_name"] else [])
@@ -292,10 +294,14 @@ def inbox(req):
             raise HttpError(400, "link_state 는 linked 또는 unlinked 입니다.")
         sql += " AND d.id IS NOT NULL" if req.query["link_state"] == "linked" else " AND d.id IS NULL"
     with store.read() as c:
+        # 조건은 고정 문구만 붙이고 값은 바인딩
+        # nosemgrep: sqlalchemy-execute-raw-query
         return [inbound_view(c, m) for m in rows(c.execute(sql + " ORDER BY i.received_at DESC, i.id DESC", args))]
 
 
 def load_inbound(c, company: str, plant: str, mail_id: str) -> dict:
+    # 조건은 고정 문구만 붙이고 값은 바인딩
+    # nosemgrep: sqlalchemy-execute-raw-query
     m = one(c.execute(INBOX + " AND i.id=?", (company, plant, int(mail_id) if mail_id.isdigit() else -1)))
     if not m:
         raise HttpError(404, "받은 메일을 찾을 수 없습니다.")
