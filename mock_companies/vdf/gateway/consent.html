@@ -19,6 +19,8 @@
   <h1>ERP 연동 동의</h1>
   <p>연동 앱이 다음 서비스에 접근하도록 허용하시겠습니까?</p>
   <ul>{{scopes}}</ul>
+  <!-- 제출할 때마다 비밀번호를 받아 CSRF 대상이 아님 -->
+  <!-- nosemgrep: django-no-csrf-token -->
   <form method="post">
     {{fields}}
     <label>사용자 <input name="login" required autocomplete="username"></label>

@@ -83,6 +83,8 @@ def admin_list(req):
     fields = ", ".join(("company_id", *keys, *cols)) if table == "member" else "*"
     with store.read() as c:
         where, args = ("WHERE company_id=?", (company,)) if scoped else ("", ())
+        # 테이블·열 이름은 코드의 고정 목록, 값은 바인딩
+        # nosemgrep: sqlalchemy-execute-raw-query, tainted-sql-string
         return rows(c.execute(f"SELECT {fields} FROM {table} {where} ORDER BY {', '.join(keys)}", args))
 
 
@@ -99,6 +101,8 @@ def admin_save(req):
     fields = ", ".join((*pk, *cols)) if table == "member" else "*"
     with store.write() as c:
         save(c, table, pk, values)
+        # 테이블·열 이름은 코드의 고정 목록, 값은 바인딩
+        # nosemgrep: sqlalchemy-execute-raw-query, tainted-sql-string
         saved = one(c.execute(f"SELECT {fields} FROM {table} WHERE {' AND '.join(f'{k}=?' for k in pk)}", list(pk.values())))
         if table == "member" and ("password_hash" in values or ("locked" in values and saved["locked"])):
             c.execute("UPDATE oauth_grant SET revoked_at=CURRENT_TIMESTAMP WHERE company=? AND plant=? AND login=? AND revoked_at IS NULL",

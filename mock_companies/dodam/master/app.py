@@ -81,6 +81,8 @@ def admin_list(req):
     table, keys, cols = _admin(req)
     fields = ", ".join(("company_code", *keys, *cols, "api_key_version")) if table == "employee" else "*"
     with store.read() as c:
+        # 테이블·열 이름은 코드의 고정 목록, 값은 바인딩
+        # nosemgrep: sqlalchemy-execute-raw-query, tainted-sql-string
         return rows(c.execute(f"SELECT {fields} FROM {table} WHERE company_code=? ORDER BY {', '.join(keys)}", (COMPANY,)))
 
 
@@ -100,6 +102,8 @@ def admin_save(req):
             if "password" in d:
                 values["password_hash"] = hash_secret(d["password"])
         save(c, table, pk, values, insert_only=req.params["entity"] in INSERT_ONLY)
+        # 테이블·열 이름은 코드의 고정 목록, 값은 바인딩
+        # nosemgrep: sqlalchemy-execute-raw-query, tainted-sql-string
         return one(c.execute(f"SELECT {fields} FROM {table} WHERE {' AND '.join(f'{k}=?' for k in pk)}", list(pk.values())))
 
 

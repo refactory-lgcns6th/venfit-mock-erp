@@ -69,6 +69,8 @@ def zone(req):
     if req.json.get("COM_CODE") != COMPANY:
         return {"Status": "200", "Data": {"EMPTY_ZONE": True}}
     host = req.header("Host") or "127.0.0.1:8201"
+    # 요청한 쪽이 보낸 Host를 그 요청에만 돌려줌
+    # nosemgrep: tainted-url-host
     return {"Status": "200", "Data": {"ZONE": ZONE, "DOMAIN": "http://" + host,
                                      "COM_CODE": COMPANY}}
 

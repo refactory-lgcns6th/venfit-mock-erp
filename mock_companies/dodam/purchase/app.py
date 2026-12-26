@@ -51,6 +51,8 @@ def now() -> str:
 
 def next_no(c, table: str, col: str, prefix: str, site: str, day: str, sep: str = "") -> str:
     base = f"{prefix}{sep}{day.replace('-', '')}{sep}"
+    # 테이블·열 이름은 코드의 고정 목록, 값은 바인딩
+    # nosemgrep: sqlalchemy-execute-raw-query
     n = c.execute(f"SELECT count(DISTINCT {col}) FROM {table} WHERE company_code=? AND site_code=? AND {col} LIKE ?", (COMPANY, site, base + "%")).fetchone()[0]
     return f"{base}{n + 1:03d}"
 

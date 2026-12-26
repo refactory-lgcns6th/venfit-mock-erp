@@ -223,6 +223,8 @@ class Store:
                 c.executescript(self.schema + self.bootstrap)
                 if self.seed and os.environ.get(self.seed_env) == "1":
                     c.executescript(self.seed)
+                # 번호는 migration 파일 개수에서 나온 정수
+                # nosemgrep: sqlalchemy-execute-raw-query, formatted-sql-query
                 c.execute(f"PRAGMA user_version={len(self.migrations)}")
             else:
                 version = c.execute("PRAGMA user_version").fetchone()[0]
@@ -232,6 +234,8 @@ class Store:
                         c.executescript("BEGIN IMMEDIATE;\n" + path.read_text(encoding="utf-8"))
                         if c.execute("PRAGMA foreign_key_check").fetchone():
                             raise sqlite3.IntegrityError(f"DB 갱신 후 외래 키 오류: {path.name}")
+                        # 번호는 migration 파일 개수에서 나온 정수
+                        # nosemgrep: sqlalchemy-execute-raw-query, formatted-sql-query
                         c.execute(f"PRAGMA user_version={number}")
                         c.commit()
                     except BaseException:
