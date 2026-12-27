@@ -224,6 +224,10 @@ const dialog = (kind, title, body) => { shown.push(body.match(/PR-./)[0]); form.
     await Promise.all(both);
     assert.deepEqual([shown, form.dataset.pr], [["PR-B"], "PR-B"]);
   }
+  shown = [];
+  const first = approveDialog("approve", "PR-A"), late = answer["PR-A"], second = approveDialog("approve", "PR-A");
+  answer["PR-A"](); await second; late(); await first;
+  assert.deepEqual(shown, ["PR-A"]);  // 같은 요청을 두 번 눌러도 늦은 응답이 적던 의견을 지우지 않는다
 })().catch(e => { console.error(e); process.exit(1); });
 """
         subprocess.run(["node", "-"], input=screen[start_at:screen.index("// 안 보낸 공급사에", start_at)] + run, text=True, encoding="utf-8", check=True)

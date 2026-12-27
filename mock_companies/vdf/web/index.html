@@ -985,9 +985,9 @@ function dialog(kind, title, body, foot) {
   $("#dlg").showModal();
 }
 async function approveDialog(kind, key) {
-  const k = cache.approving = key || trail.at(-1).pr;
+  const k = key || trail.at(-1).pr, turn = cache.approving = {};
   const pr = !key && cache.pr?.request_key === k ? cache.pr : await api("GET", `/purchase/purchase-requests/${k}`);
-  if (cache.approving !== k) return;  // 기다리는 동안 다른 요청의 승인을 눌렀다
+  if (cache.approving !== turn) return;  // 기다리는 동안 승인을 다시 눌렀으면 마지막 것만 연다
   const lines = pr.lines.filter(l => !l.deleted), shown = lines.slice(0, 5), extra = lines.length - shown.length;
   dialog(kind, PR_STEPS.find(s => s[0] === (kind === "review" ? "20" : "30"))[1],
     `<p><b>${esc(prText(k))}</b> · ${esc(pr.title)}</p><ul class="apv-lines">${shown.map(l => `<li>${esc(l.item_name || l.item_code)} · ${l.requested} ${esc(l.uom)} · ${esc(l.need_by)}</li>`).join("")}${extra > 0 ? `<li class="muted">외 ${extra}건</li>` : ""}</ul>
