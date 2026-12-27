@@ -24,14 +24,15 @@ CREATE TABLE approval_request_line (
   -- 미등록 품목은 item_code 없이 품목명·규격·단위로 청구하고, 발주할 때 품목코드를 지정한다(자재지정 이력)
   item_name TEXT NOT NULL DEFAULT '', spec TEXT NOT NULL DEFAULT '', uom_code TEXT NOT NULL DEFAULT '',
   need_by TEXT, equipment TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
+  deleted_at TEXT, deleted_by TEXT, deletion_reason TEXT CHECK ((deleted_at IS NULL) = (deleted_by IS NULL) AND (deleted_at IS NULL) = (deletion_reason IS NULL)),
   PRIMARY KEY (company_code, site_code, request_no, line_no),
   FOREIGN KEY (company_code, site_code, request_no) REFERENCES approval_request(company_code, site_code, request_no),
   CHECK (item_code IS NOT NULL OR (item_name <> '' AND spec <> '' AND uom_code <> ''))
 ) STRICT;
--- 결재 이력: 작성·상신·승인·반려·종결·자재지정
+-- 결재 이력: 작성·상신·승인·반려·종결·자재지정·삭제
 CREATE TABLE approval_request_event (
   company_code TEXT NOT NULL, site_code TEXT NOT NULL, request_no TEXT NOT NULL, seq INTEGER NOT NULL CHECK (seq > 0),
-  action TEXT NOT NULL CHECK (action IN ('create', 'submit', 'approve', 'reject', 'close', 'assign')),
+  action TEXT NOT NULL CHECK (action IN ('create', 'submit', 'approve', 'reject', 'close', 'assign', 'delete')),
   emp TEXT NOT NULL, happened_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')), comment TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (company_code, site_code, request_no, seq),
   FOREIGN KEY (company_code, site_code, request_no) REFERENCES approval_request(company_code, site_code, request_no)

@@ -135,6 +135,8 @@ def create_draft(req):
     template_id = data.get("template", "RFQ")
     if order["state"] not in (("purchase",) if template_id == "PO" else ("draft", "sent")):
         raise HttpError(409, f"{order['state']} 상태 문서에는 {'발주서' if template_id == 'PO' else '견적요청'} 메일을 쓸 수 없습니다.")
+    if template_id == "RFQ" and not order["rfq_text"]:
+        raise HttpError(409, "구매요청 품목이 모두 삭제되어 견적요청 메일을 쓸 수 없습니다.")
     st, contact = master(f"/internal/contacts/{user.company}/{order['supplier']}/{order['contact']}")
     st2, plant = master(f"/internal/plants/{user.company}/{user.plant}")
     with store.write() as c:
