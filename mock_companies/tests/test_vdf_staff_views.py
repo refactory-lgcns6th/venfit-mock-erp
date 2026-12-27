@@ -207,6 +207,28 @@ const send = async deleted => {
                        text=True, encoding="utf-8", check=True)
 
     @unittest.skipUnless(shutil.which("node"), "화면 스크립트를 실행할 Node.js 필요")
+    def test_approve_dialog_keeps_the_last_clicked_request(self):
+        screen = (Path(__file__).resolve().parents[1] / "vdf/web/index.html").read_text(encoding="utf-8")
+        start_at = screen.index("async function approveDialog(")
+        run = r"""
+const assert = require("node:assert/strict");
+const cache = {}, trail = [{}], PR_STEPS = [["20", "1차 승인"], ["30", "2차 승인"]], esc = String, prText = String, form = { dataset: {} }, $ = () => form;
+const answer = {}, api = (method, path) => new Promise(done => answer[path.split("/").at(-1)] = () => done({ title: "", lines: [] }));
+let shown = [];
+const dialog = (kind, title, body) => { shown.push(body.match(/PR-./)[0]); form.dataset = {}; };
+(async () => {
+  for (const order of [["PR-B", "PR-A"], ["PR-A", "PR-B"]]) {  // 응답 순서와 상관없이 마지막에 누른 요청만 연다
+    shown = [];
+    const both = [approveDialog("approve", "PR-A"), approveDialog("approve", "PR-B")];
+    for (const k of order) { answer[k](); await new Promise(setImmediate); }
+    await Promise.all(both);
+    assert.deepEqual([shown, form.dataset.pr], [["PR-B"], "PR-B"]);
+  }
+})().catch(e => { console.error(e); process.exit(1); });
+"""
+        subprocess.run(["node", "-"], input=screen[start_at:screen.index("// 안 보낸 공급사에", start_at)] + run, text=True, encoding="utf-8", check=True)
+
+    @unittest.skipUnless(shutil.which("node"), "화면 스크립트를 실행할 Node.js 필요")
     def test_retype_restores_type_only_fields(self):
         screen = (Path(__file__).resolve().parents[1] / "vdf/web/index.html").read_text(encoding="utf-8")
         start_at = screen.index("async function retypeRfq(")

@@ -987,11 +987,13 @@ function dialog(kind, title, body, foot) {
 async function approveDialog(kind, key) {
   const k = cache.approving = key || trail.at(-1).pr;
   const pr = !key && cache.pr?.request_key === k ? cache.pr : await api("GET", `/purchase/purchase-requests/${k}`);
+  if (cache.approving !== k) return;  // 기다리는 동안 다른 요청의 승인을 눌렀다
   const lines = pr.lines.filter(l => !l.deleted), shown = lines.slice(0, 5), extra = lines.length - shown.length;
   dialog(kind, PR_STEPS.find(s => s[0] === (kind === "review" ? "20" : "30"))[1],
     `<p><b>${esc(prText(k))}</b> · ${esc(pr.title)}</p><ul class="apv-lines">${shown.map(l => `<li>${esc(l.item_name || l.item_code)} · ${l.requested} ${esc(l.uom)} · ${esc(l.need_by)}</li>`).join("")}${extra > 0 ? `<li class="muted">외 ${extra}건</li>` : ""}</ul>
     <label>의견 <input name="comment" maxlength="200" placeholder="${kind === "review" ? "요청 내용 확인, 승인합니다." : "구매 진행 가능"}"></label>
     <p class="muted">의견은 구매요청서의 승인 이력에 남습니다. 비우면 단계 이름이 남습니다.</p>`, `<button class="btn primary" type="submit">승인</button>`);
+  $("#dlg-form").dataset.pr = k;
 }
 // 안 보낸 공급사에 기본 견적요청 메일(견적요청서 본문)을 한 번에 보낸다. 내용을 고치려면 줄마다 [메일 보내기]
 const mailAllDialog = (title = "견적요청 메일 한 번에 보내기") => { const drafts = cache.rfq.suppliers.filter(s => s.state === "draft");
@@ -1326,7 +1328,7 @@ document.addEventListener("submit", e => {
   }
   if (f.id === "dlg-form" && kind === "sup" && !checked(f, "input[name=sup]").length) return f.querySelector("[role=alert]").textContent = "공급사를 하나 이상 고르세요.";
   if (f.id === "dlg-form" && (kind === "review" || kind === "approve"))
-    dlgAct(f, () => api("POST", `/purchase/purchase-requests/${cache.approving}/${kind}`, { comment: val("comment") }),
+    dlgAct(f, () => api("POST", `/purchase/purchase-requests/${f.dataset.pr}/${kind}`, { comment: val("comment") }),
       kind === "review" ? "1차 승인했습니다. 구매 담당 조직의 2차 승인을 기다립니다." : "2차 승인했습니다. 구매 담당자가 견적요청서를 만듭니다.");
   if (f.id === "dlg-form" && kind === "sup") {
     const sups = checked(f, "input[name=sup]").map(i => ({ supplier: i.value }));
