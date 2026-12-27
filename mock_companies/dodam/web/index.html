@@ -292,6 +292,12 @@ const openScreen = id => queue(async () => {
   cur = id; say("");
   if (!restore(id)) await render();
 });
+// 그 탭에 쓰던 양식(snap)이 있으면 버리지 않고 알린다
+function startNew(id, request) {
+  if (S_(id).snap) return say(`[${nameOf(id)}] 탭에 저장하지 않은 입력이 있습니다. 그 탭에서 저장하거나 [조회]로 버린 뒤 다시 누르세요.`, true);
+  Object.assign(S_(id), { sel: "new", prefill: { request } });
+  openScreen(id).catch(fail);
+}
 const closeScreen = id => queue(async () => {
   delete S_(id).snap;
   opened = opened.filter(x => x !== id);
@@ -815,14 +821,14 @@ document.addEventListener("click", e => {
     submit: () => run(() => api("POST", rq + "/submit", {}), "상신했습니다. 승인자의 결재를 기다립니다."),
     approve: () => run(() => api("POST", rq + "/approve", { comment: $("#apv-comment")?.value || "" }), "승인했습니다. 이제 견적요청하거나 [발주등록]에서 발주할 수 있습니다."),
     reject: () => run(() => api("POST", rq + "/reject", { comment: $("#apv-comment")?.value || "" }), "반려했습니다."),
-    "to-rfq": () => { Object.assign(S_("rfqReg"), { sel: "new", prefill: { request: s.sel }, snap: null }); openScreen("rfqReg").catch(fail); },
+    "to-rfq": () => startNew("rfqReg", s.sel),
     "rfq-vendors": () => vendorDialog(),
     "rfq-sent": () => run(() => api("POST", `/purchase${S()}/rfqs/${s.sel}/vendors/${d.vendor}/sent`, {}), `${d.vendor} 발송 처리했습니다.`),
     "fix-edit": () => { const tr = b.closest("tr"); tr.querySelectorAll("[data-edit]").forEach(x => x.hidden = false); tr.querySelectorAll("input:disabled").forEach(x => x.disabled = false); b.hidden = true; b.closest("form").dataset.dirty = "1"; },
     "close-req": () => closeDialog("req", s.sel),
     "delete-req": deleteReqDialog,
     "close-ord": () => closeDialog("ord", s.sel),
-    "to-order": () => { Object.assign(S_("ordReg"), { sel: "new", prefill: { request: s.sel }, snap: null }); openScreen("ordReg").catch(fail); },
+    "to-order": () => startNew("ordReg", s.sel),
     "po-print": () => { printPO(cache.order); window.print(); },
     inspect: () => run(() => api("POST", `/receiving${S()}/receipts/${no}/${line}/${d.rno}/inspection`,
       { accepted: +row.querySelector("[name=acc]").value, rejected: +row.querySelector("[name=rej]").value, reject_reason: row.querySelector("[name=why]").value }), "검사 결과를 등록했습니다."),
