@@ -4,8 +4,6 @@
 :root { --ink: #1d2433; --muted: #5d6677; --line: #d9dee7; --teal: #1f5f6b; --teal-l: #e7f1f3; --blue: #2f6db5; --blue-l: #e8f0fa; --amber: #b7791f; --amber-l: #fdf6e7; --red: #b42318;
   --accent: var(--teal); --accent-l: var(--teal-l); --cover: linear-gradient(160deg, #173f48 0%, #1f5f6b 55%, #2f6db5 100%); }
 /* ERP마다 표지와 강조색만 다르다 */
-body.erp-first { --accent: #1b2a4a; --accent-l: #eef2fa; --cover: linear-gradient(160deg, #0c1528 0%, #16233f 55%, #2b3d63 100%); }
-body.narugyeol { --accent: #1f5a43; --accent-l: #e9f3ee; --cover: linear-gradient(160deg, #142a21 0%, #1d3f31 55%, #3a6a52 100%); }
 * { box-sizing: border-box; }
 html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 body { margin: 0; font: 10pt/1.62 "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; color: var(--ink); word-break: keep-all; }

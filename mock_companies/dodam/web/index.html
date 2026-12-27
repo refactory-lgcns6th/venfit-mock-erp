@@ -7,7 +7,8 @@
 <!-- 배치: 뉴젠 K-ERP 공개 제안서(owensgroup.co.kr/imgs/solution/newzen/K-ERP.pdf)의 실제 화면 캡처.
      p.19 공통 화면(왼쪽 트리 메뉴, 위 열린 화면 탭 + 오른쪽 툴바 조회·신규·저장·인쇄·닫기, 회사·사업장 줄, 왼쪽 목록 + 오른쪽 상세 탭, 아래 안내 줄),
      p.17 구매 흐름(청구품의등록 → 청구품의승인 → 발주등록 → 입고처리), p.51 종결관리(종결일자·종결사유 창), p.48 그리드 모양.
-     청구품의 항목과 견적요청서는 Ven:Fit 가상 고객사 구매요청서 양식과 RFQ 작성 정책(purchase/policy.py)을 따른다.
+     청구품의 항목과 견적요청서는 가상 고객사(도담) 구매요청서 양식과 RFQ 작성 정책(purchase/policy.py)을 따른다.
+     견적접수비교의 단가확정과 발주등록의 확정 건 불러오기는 이카운트 단가요청 흐름([확정단가선택/수정] → [단가확정/저장] → 발주서입력 [단가요청])을 따른다.
      제품 이름·로고는 쓰지 않고 배치만 따른다. 근거와 화면 대응은 mock_companies/README.md "직원용 화면". -->
 <style>
   :root { --blue: #2f6db5; --navy: #2d3e50; --line: #c5cfdb; --head: #e4ecf5; --sel: #cfe2fa; --muted: #5a6575; --ok: #1d7a4c; --bad: #b42318; }
@@ -51,7 +52,8 @@
   table { width: 100%; border-collapse: collapse; background: #fff; }
   th, td { padding: 3px 6px; border: 1px solid var(--line); text-align: left; white-space: nowrap; }
   th { background: var(--head); font-weight: 600; text-align: center; }
-  td.num { text-align: right; font-variant-numeric: tabular-nums; } td.no { width: 34px; text-align: center; color: var(--muted); }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; } td.no { width: 34px; text-align: center; color: var(--muted); } td.fix { min-width: 200px; }
+  table.cmp :is(th, td) { white-space: normal; word-break: keep-all; overflow-wrap: anywhere; vertical-align: top; }  /* 견적 비교는 열이 많아 줄바꿈으로 폭 안에 맞춘다 */
   tr[data-pick] { cursor: pointer; } tr[data-pick]:hover td { background: #eef5fd; }
   tr[aria-selected="true"] td { background: var(--sel); }
   .grid-wrap { max-height: calc(100vh - 220px); overflow: auto; }
@@ -73,7 +75,6 @@
   .home .flow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 16px; }
   .home .flow button { min-width: 120px; padding: 10px 14px; border: 1px solid var(--blue); background: #fff; color: var(--blue); font-weight: 700; cursor: pointer; }
   .home .flow button:disabled { border-color: var(--line); color: var(--muted); cursor: default; }
-  .home .vf { padding: 10px 14px; border: 1px dashed var(--muted); color: var(--muted); }
   .status { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--line); background: #e9edf2; }
   .status b { padding: 3px 10px; background: var(--navy); color: #fff; font-weight: 400; }
   #msg { margin-left: 8px; } #msg.ok { color: var(--ok); } #msg.bad { color: var(--bad); font-weight: 700; }
@@ -107,26 +108,27 @@
 <div class="period">
   <b>[D01] 도담푸드</b>
   <label>사업장 <select id="site"></select></label>
-  <label>사원 <select id="emp"></select></label>
+  <button id="me" type="button" title="내 정보"></button>
+  <button id="logout" type="button">로그아웃</button>
   <div id="fn" aria-label="화면 기능"></div>
 </div>
 <div class="wrap">
   <nav class="tree" id="tree" aria-label="메뉴"></nav>
   <main id="screen" aria-live="polite"></main>
 </div>
-<footer class="status"><span><b>안내 ▸</b><span id="msg" role="status"></span></span><span id="me"></span></footer>
+<footer class="status"><span><b>안내 ▸</b><span id="msg" role="status"></span></span></footer>
 <dialog id="dlg" aria-labelledby="dlg-title"></dialog>
 <section id="print" aria-hidden="true"></section>
 
 <script>
-const MENUS = { PUR_REQ: "청구품의", RFQ: "견적요청", PUR_ORD: "발주", QT_IN: "추천견적", RCV: "입고", QC: "검사", MST: "기준정보" };
+const MENUS = { PUR_REQ: "청구품의", RFQ: "견적요청", PRC_FIX: "단가확정", PUR_ORD: "발주", RCV: "입고", QC: "검사", MST: "기준정보" };
 const ACTIONS = { read: "조회", create: "등록", approve: "승인", close: "종결", post: "재고반영", manage: "관리" };
 const STATE = { draft: "작성", submitted: "상신", approved: "승인", rejected: "반려" };
 const ORD = { issued: "발행", cancelled: "취소" };
 // 구매관리 화면: [이름, 메뉴, 필요한 행위]. K-ERP 제안서 p.17 구매 흐름 순서
-// 견적요청등록·견적접수비교는 Ven:Fit 가상 고객사 RFQ 작성 정책에 따라 2026-12-07 더했다
+// 견적요청등록·견적접수비교는 가상 고객사(도담) RFQ 작성 정책에 따라 2026-12-07 더했다. 단가확정(PRC_FIX)은 견적접수비교 안에서 한다
 const SCREENS = { reqReg: ["청구품의등록", "PUR_REQ", "read"], reqApv: ["청구품의승인", "PUR_REQ", "approve"], rfqReg: ["견적요청등록", "RFQ", "read"],
-  rfqCmp: ["견적접수비교", "RFQ", "read"], ordReg: ["발주등록", "PUR_ORD", "read"], inbox: ["추천견적접수", "QT_IN", "read"], rcv: ["입고처리", "RCV", "read"] };
+  rfqCmp: ["견적접수비교", "RFQ", "read"], ordReg: ["발주등록", "PUR_ORD", "read"], rcv: ["입고처리", "RCV", "read"] };
 const DOC_TYPES = { ZMNT: "설비 유지보수 자재", ZCON: "일반 소모품", ZCAP: "설비·자산", ZDEV: "신규 개발 부품" };
 const BASIS = { item: "공통 단가", vendor: "거래처 단가", last_item: "직전 품목", last_vendor: "직전 거래처", quote: "견적" };
 // 기준정보: [이름, 열 목록, 방식]. 열 옵션 key=키, ref=다른 기준정보에서 고름, opt=비워도 됨, bool=예/아니오, milli=1/1000 단위로 저장
@@ -135,7 +137,8 @@ const MASTER = {
   sites: ["사업장", [["site_code", "사업장코드", { key: 1 }], ["name", "사업장명"]]],
   policies: ["구매단계설정", [["site_code", "사업장", { key: 1, ref: "sites" }], ["policy_version", "버전", { key: 1, type: "number", opt: 1 }],
     ["advice_required", "입고의뢰 필수", { bool: 1 }], ["inspection_required", "입고검사 필수", { bool: 1, def: true }]], "append"],
-  employees: ["사원", [["employee_id", "사번", { key: 1 }], ["name", "성명"], ["dept", "부서"]]],
+  employees: ["사원", [["employee_id", "사번", { key: 1 }], ["name", "성명"], ["dept", "부서"], ["locked", "잠금", { bool: 1 }],
+    ["password", "새 비밀번호", { type: "password", opt: 1 }]]],
   permissions: ["권한", [["site_code", "사업장", { key: 1, ref: "sites" }], ["employee_id", "사번", { key: 1, ref: "employees" }],
     ["menu_code", "메뉴", { key: 1, options: MENUS }], ["action_code", "행위", { key: 1, options: ACTIONS }]], "grant"],
   items: ["품목", [["item_code", "품목코드", { key: 1 }], ["name", "품명"], ["spec", "규격", { opt: 1 }], ["uom_code", "단위", { def: "EA" }],
@@ -151,9 +154,12 @@ const REFKEY = { sites: "site_code", employees: "employee_id", items: "item_code
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const won = n => (n ?? 0).toLocaleString("ko-KR");
+const quoteAmount = (n, currency) => n == null ? "미확인" : currency === "KRW" ? won(n) + "원" : `${won(n)} ${esc(currency)} (최소 단위)`;
+// 발주는 통화 하나로만 낸다. 통화가 섞인 예전 발주는 더한 값이 뜻이 없어 금액을 보이지 않는다
+const orderAmount = o => new Set(o.lines.map(l => l.currency)).size > 1 ? "통화 혼합" : quoteAmount(o.supply_amount_minor, o.lines[0]?.currency ?? "KRW");
 const today = () => new Date().toISOString().slice(0, 10);
 const btn = (act, label, data = "") => `<button type="button" class="btn" data-act="${act}" ${data}>${label}</button>`;
-let accounts = { sites: [], employees: [] }, me = { permissions: [] }, opened = [], cur = "home", st = {}, cache = {};
+let accounts = { sites: [], employees: [] }, session, me = { permissions: [] }, opened = [], cur = "home", st = {}, cache = {}, fixing = false;
 
 const S = () => `/sites/${$("#site").value}`;
 const empName = id => { const e = accounts.employees.find(x => x.employee_id === id); return e ? `${e.name} (${id})` : id ?? ""; };
@@ -163,9 +169,10 @@ const nameOf = id => id === "home" ? "HOME" : id.startsWith("m-") ? MNAME[id.sli
 const S_ = id => st[id] ||= {};
 async function api(method, path, body) {
   const r = await fetch("/erp" + path, { method, body: body && JSON.stringify(body),
-    headers: { "X-Emp-No": $("#emp").value, ...(body ? { "Content-Type": "application/json" } : {}) } });
+    headers: method === "GET" ? {} : { "Content-Type": "application/json" } });
+  if (r.status === 401) location.replace("/");
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error?.message || `요청 실패 (${r.status})`);
+  if (!r.ok) throw Object.assign(new Error(data.error?.message || `요청 실패 (${r.status})`), { status: r.status });
   return data;
 }
 function say(text, bad) { $("#msg").textContent = text; $("#msg").className = bad ? "bad" : "ok"; }
@@ -196,22 +203,17 @@ const hint = text => `<p class="muted">${text}</p>`;
 // ---------- 계정·사업장 ----------
 async function loadAccounts() {
   accounts = await api("GET", "/master/accounts");
-  $("#emp").innerHTML = accounts.employees.map(e => `<option value="${esc(e.employee_id)}">${esc(e.employee_id)} ${esc(e.name)} (${esc(e.dept)})</option>`).join("");
-  const saved = localStorage.getItem("dodam-emp");
-  if (accounts.employees.some(e => e.employee_id === saved)) $("#emp").value = saved;
   fillSites();
 }
 function fillSites() {
-  const emp = accounts.employees.find(e => e.employee_id === $("#emp").value) || { sites: [] }, saved = localStorage.getItem("dodam-site");
+  const emp = accounts.employees.find(e => e.employee_id === session.emp_no) || { sites: [] }, saved = localStorage.getItem("dodam-site");
   $("#site").innerHTML = accounts.sites.filter(s => emp.sites.includes(s.site_code))
     .map(s => `<option value="${esc(s.site_code)}">${esc(s.site_code)} ${esc(s.name)}</option>`).join("") || `<option value="">권한 있는 사업장 없음</option>`;
   if (emp.sites.includes(saved)) $("#site").value = saved;
 }
-async function switchUser() {
-  localStorage.setItem("dodam-emp", $("#emp").value); localStorage.setItem("dodam-site", $("#site").value);
+async function switchSite() {
+  localStorage.setItem("dodam-site", $("#site").value);
   me = $("#site").value ? await api("GET", `/master${S()}/me`) : { permissions: [] };
-  const emp = accounts.employees.find(e => e.employee_id === $("#emp").value), site = accounts.sites.find(s => s.site_code === $("#site").value);
-  $("#me").textContent = `[${emp?.employee_id}] ${emp?.name} · ${site?.name || "-"}`;
   const purchase = Object.keys(SCREENS).filter(can), master = has("MST", "manage") ? Object.keys(MNAME) : [];
   const item = id => `<button type="button" data-open="${id}">${nameOf(id)}</button>`;
   $("#tree").innerHTML = (purchase.length ? `<details open><summary>구매관리</summary>${purchase.map(item).join("")}</details>` : "")
@@ -219,6 +221,37 @@ async function switchUser() {
     || `<p class="muted">이 사업장에서 쓸 수 있는 메뉴가 없습니다. 관리자에게 권한을 요청하세요.</p>`;
   st = {}; opened = opened.filter(can); if (!can(cur)) cur = "home";
   say(""); await draw();
+}
+
+function profile() {
+  const dialog = $("#dlg");
+  dialog.innerHTML = `<header><span id="dlg-title">내 정보</span><button type="button" data-x aria-label="닫기">✕</button></header>
+    <div class="body"><p>[${esc(session.emp_no)}] ${esc(session.name)} · ${esc(session.dept)}</p>
+      <label hidden id="key-label">API 인증키 <input id="api-key" readonly></label>
+      <p id="key-status" role="status"></p></div>
+    <footer><button type="button" id="issue-key" class="btn">API 인증키 발급·재발급</button></footer>`;
+  dialog.showModal();
+  const issue = $("#issue-key"), keyField = $("#api-key"), keyLabel = $("#key-label"), status = $("#key-status");
+  issue.addEventListener("click", async () => {
+    if (!confirm("새 키를 발급하면 이전 키는 즉시 사용할 수 없습니다. 계속하시겠습니까?")) return;
+    issue.disabled = true;
+    keyField.value = "";
+    keyLabel.hidden = true;
+    status.textContent = "";
+    try {
+      const key = await api("POST", "/session/api-key");
+      if (!dialog.open) return;
+      keyField.value = key.api_cert_key;
+      keyLabel.hidden = false;
+      keyField.select();
+      status.textContent = "새 키는 지금 한 번만 볼 수 있습니다. 복사해 보관하세요.";
+    } catch (err) {
+      status.textContent = err.message;
+    } finally {
+      issue.disabled = false;
+    }
+  });
+  dialog.addEventListener("close", () => { keyField.value = ""; keyLabel.hidden = true; }, { once: true });
 }
 
 // ---------- 화면 열기·그리기 ----------
@@ -231,7 +264,7 @@ async function draw() {
   document.querySelectorAll("#tree button[data-open]").forEach(b => b.setAttribute("aria-current", b.dataset.open === cur));
   $("#fn").innerHTML = "";
   try {
-    await (cur === "home" ? scrHome() : cur === "m-rfqpol" ? scrRfqPolicy() : cur.startsWith("m-") ? scrMaster(cur.slice(2)) : { reqReg: scrReq, reqApv: scrReq, rfqReg: scrRfq, rfqCmp: scrRfq, ordReg: scrOrd, inbox: scrInbox, rcv: scrRcv }[cur](cur));
+    await (cur === "home" ? scrHome() : cur === "m-rfqpol" ? scrRfqPolicy() : cur.startsWith("m-") ? scrMaster(cur.slice(2)) : { reqReg: scrReq, reqApv: scrReq, rfqReg: scrRfq, rfqCmp: scrRfq, ordReg: scrOrd, rcv: scrRcv }[cur](cur));
   } catch (e) { $("#screen").innerHTML = ""; fail(e); }
   const t = n => $(`.tools [data-tool=${n}]`);
   t("search").disabled = t("close").disabled = cur === "home";
@@ -246,10 +279,9 @@ async function run(fn, done) {
 function scrHome() {
   const box = id => `<button type="button" data-open="${id}" ${can(id) ? "" : "disabled title='권한 없음'"}>${nameOf(id)}</button>`;
   $("#screen").innerHTML = `<div class="pane home"><h2>구매관리 업무흐름</h2>
-    <div class="flow">${box("reqReg")}<span>→</span>${box("reqApv")}<span>→</span>${box("rfqReg")}<span>→</span>${box("rfqCmp")}<span>→</span>${box("ordReg")}<span>→</span>${box("rcv")}</div>
-    <div class="flow"><span class="vf">Ven:Fit (외부 API)</span><span>⇢</span>${box("inbox")}<span>⇢</span>${box("ordReg")}</div>
-    <p class="next">Ven:Fit은 외부 API로 청구품의를 등록·상신하고, 고른 견적을 [추천견적접수]로 보냅니다. 승인·견적요청·발주·입고는 이 ERP에서 담당자가 합니다.
-      단가표가 있는 품목은 견적요청 없이 바로 발주해도 됩니다.
+    <div class="flow">${box("reqReg")}<span>→</span>${box("reqApv")}<span>→</span>${box("rfqReg")}<span>→</span>${box("rfqCmp")}<span>→ 단가확정 →</span>${box("ordReg")}<span>→</span>${box("rcv")}</div>
+    <p class="next">견적은 [견적접수비교]에서 품목마다 거래처를 골라 단가확정하고, 확정 건은 [발주등록]에서 불러와 발주합니다. 단가표가 있는 품목은 견적요청 없이 바로 발주해도 됩니다.
+      외부 연계로 들어온 청구품의·견적·단가확정도 같은 화면에 보입니다. 처리자는 요청한 연동 사용자의 사번으로 남습니다.
       왼쪽 메뉴나 위 상자를 누르면 화면이 탭으로 열립니다.</p>
     ${has("MST", "manage") ? `<h2>기준정보 등록 순서</h2><div class="flow">${Object.keys(MNAME).map(e => box("m-" + e)).join("<span>→</span>")}</div>` : ""}</div>`;
 }
@@ -287,7 +319,7 @@ function reqNext(r) {
   const left = r.lines.reduce((a, l) => a + l.remaining, 0);
   return { draft: "작성 중입니다. 상신하면 승인자에게 결재가 올라갑니다.", submitted: "결재 대기 중입니다. [청구품의승인]에서 승인자가 승인 또는 반려합니다.",
     rejected: "반려되었습니다. 내용을 확인해 다시 상신할 수 있습니다.",
-    approved: left ? `승인되었습니다. 남은 수량 ${left}을(를) [견적요청등록]으로 거래처에 견적을 받아 발주하거나, 단가표로 [발주등록]에서 바로 발주합니다. Ven:Fit 추천 견적이 오면 [추천견적접수]에 쌓입니다.`
+    approved: left ? `승인되었습니다. 남은 수량 ${left}을(를) [견적요청등록]으로 거래처에 견적을 받아 [견적접수비교]에서 단가확정하고 [발주등록]에서 확정 건을 불러와 발주합니다. 단가표가 있는 품목은 [발주등록]에서 바로 발주해도 됩니다.`
       : "모든 수량을 발주했습니다." }[r.approval_state];
 }
 async function reqDetail(s, apv) {
@@ -320,22 +352,24 @@ async function scrOrd(id) {
   const s = S_(id), [orders, vendors, items] = await Promise.all([api("GET", `/purchase${S()}/purchase-orders`), names("vendors"), names("items")]);
   Object.assign(cache, { vendors, items, order: orders.find(o => o.order_no === s.sel) });
   const vname = c => vendors.find(v => v.vendor_code === c)?.name || "", rows = qf(orders, s, o => o.order_no), o = cache.order;
+  const seeFix = has("PRC_FIX", "read");  // 확정 번호·'견적(단가확정)'은 단가확정 조회 권한이 있을 때만. 없으면 '견적'으로 보인다
   let right = hint("왼쪽 목록에서 발주를 고르거나 툴바의 [신규]로 승인된 청구품의를 발주합니다.");
-  if (s.sel === "new") right = await orderForm(s);
+  if (s.sel === "new") right = await orderForm(s, orders);
   else if (o) {
     $("#fn").innerHTML = btn("po-print", "발주서 인쇄") + (o.order_state === "issued" && !o.closed && has("PUR_ORD", "close") ? btn("close-ord", "종결처리") : "");
     right = `<h2>발주 ${esc(o.order_no)}</h2>` + fields([["발주번호", esc(o.order_no)], ["발주일자", esc(o.ordered_on)], ["거래처", `${esc(o.vendor_code)} ${esc(vname(o.vendor_code))}`],
-      ["발주자", esc(o.ordered_by)], ["상태", ORD[o.order_state] || esc(o.order_state)], ["공급가액", won(o.supply_amount_minor) + "원"], ["구매단계설정", `v${o.policy_version}`],
+      ["발주자", esc(o.ordered_by)], ["상태", ORD[o.order_state] || esc(o.order_state)], ["공급가액", orderAmount(o)], ["구매단계설정", `v${o.policy_version}`],
       ["종결", o.closed ? `${esc(o.closed.at)} · ${esc(o.closed.reason)}` : ""]])
       + `<p class="next">${o.closed ? "종결된 발주입니다. 미입고 잔량은 조회로만 남고 더 입고할 수 없습니다." : o.order_state === "cancelled" ? "취소된 발주입니다."
         : "[발주서 인쇄]로 발주서를 뽑아 거래처에 보냅니다. 입고는 [입고처리]에서 하고, 남은 수량을 더 받지 않을 때는 [종결처리]합니다."}</p>`
       + dtabs([["품목", grid([["라인", l => l.line_no, "num"], ["청구품의", l => `${esc(l.source_request)}/${l.source_request_line}`], ["품목", l => esc(l.item_code)],
-        ["발주수량", l => l.ordered, "num"], ["재고반영", l => l.posted, "num"], ["단가출처", l => esc(BASIS[l.price_basis] || l.price_basis) + (l.quote ? ` <small>${esc(l.quote.rfq_no)}</small>` : "")], ["단가", l => won(l.unit_price_minor), "num"],
-        ["금액", l => won(l.amount_minor), "num"]], o.lines, l => l.line_no) + `<p class="muted">재고반영 수량은 입고 서비스가 보내는 재고 반영 이벤트로 갱신됩니다.</p>`]], s);
+        ["발주수량", l => l.ordered, "num"], ["재고반영", l => l.posted, "num"], ["단가출처", l => (seeFix && l.quote?.selection_no ? "견적(단가확정)" : esc(BASIS[l.price_basis] || l.price_basis))
+          + (l.quote ? ` <small>${[seeFix && l.quote.selection_no, l.quote.rfq_no].filter(Boolean).map(esc).join(" · ")}</small>` : "")], ["단가", l => quoteAmount(l.unit_price_minor, l.currency), "num"],
+        ["금액", l => quoteAmount(l.amount_minor, l.currency), "num"]], o.lines, l => l.line_no) + `<p class="muted">재고반영 수량은 입고 서비스가 보내는 재고 반영 이벤트로 갱신됩니다.</p>`]], s);
   }
   layout(qCond(s, "발주번호"), `<h2>발주 (${rows.length}건)</h2>` + grid([["발주번호", o => esc(o.order_no)], ["발주일자", o => esc(o.ordered_on)], ["거래처", o => esc(vname(o.vendor_code))],
     ["상태", o => `<span class="badge ${o.order_state}">${ORD[o.order_state] || esc(o.order_state)}</span>${o.closed ? " 종결" : ""}`],
-    ["공급가액", o => won(o.supply_amount_minor), "num"]], rows, o => o.order_no, true, s.sel, "발주가 없습니다."), right);
+    ["공급가액", orderAmount, "num"]], rows, o => o.order_no, true, s.sel, "발주가 없습니다."), right);
   const f = $("#ord-form");
   if (f) {  // 거래처를 바꾸면 그 거래처 단가부터 고른다
     const filter = () => f.querySelectorAll("select[name=price]").forEach(sel => {
@@ -345,24 +379,38 @@ async function scrOrd(id) {
     f.vendor.onchange = filter; filter();
   }
 }
-async function orderForm(s) {
+async function orderForm(s, orders) {
   const reqs = (await api("GET", `/purchase${S()}/approval-requests?state=approved`)).filter(r => !r.closed && r.lines.some(l => l.remaining > 0));
   if (!reqs.length) return `<h2>발주 신규</h2><p class="next">발주할 승인된 청구품의가 없습니다. [청구품의승인]에서 승인된 품의만 발주할 수 있습니다.</p>`;
-  const p0 = s.prefill || {}, hit = reqs.some(r => r.request_no === p0.request), p = hit ? p0 : {}, no = hit ? p0.request : reqs[0].request_no;
-  if (p0.request && !hit) say(`${p0.request}는 발주할 잔량이 없습니다(이미 발주했거나 종결). 발주 목록에서 확인하거나 다른 품의를 고르세요.`, true);
-  else if (p.vendor) say(`${no} 발주 작성: 추천 거래처 ${p.vendor}와 수량을 채웠습니다. 단가는 ERP 단가에서 고릅니다.`);
-  const r = await api("GET", `/purchase${S()}/approval-requests/${no}`), open = r.lines.filter(l => l.remaining > 0 && l.item_code), loose = r.lines.filter(l => l.remaining > 0 && !l.item_code);
-  const prices = await Promise.all(open.map(l => api("GET", `/master${S()}/prices?item=${encodeURIComponent(l.item_code)}&on=${today()}`)));
-  const q = p.request === no ? p.qty || {} : {};
+  const p = s.prefill || {}, hit = reqs.some(r => r.request_no === p.request), no = hit ? p.request : reqs[0].request_no;
+  if (p.request && !hit) say(`${p.request}는 발주할 잔량이 없습니다(이미 발주했거나 종결). 발주 목록에서 확인하거나 다른 품의를 고르세요.`, true);
+  const r = await api("GET", `/purchase${S()}/approval-requests/${no}`), rem = n => r.lines.find(l => l.line_no === n).remaining;
+  // 확정 건 불러오기(이카운트 발주서입력 [단가요청]). 서버는 정정되지 않은 확정만 주고, PRC_FIX/read 가 없으면 selections 를 빼고 준다
+  // 발주는 거래처 하나라 확정 건을 거래처별로 묶어 고른다. 줄마다 자기 확정 번호(selection_no)로 발주한다
+  // 발주 가능 = min(품의 잔량, 견적 수량 − 같은 견적행으로 이미 낸 발주). 서버 검사처럼 취소 발주는 빼고 종결 발주는 낸 만큼 센다. 다 쓴 확정은 고를 수 없다
+  const used = {}, k = (rid, line) => `${rid}/${line}`;
+  for (const o of orders) if (o.order_state === "issued") for (const l of o.lines) if (l.quote) used[k(l.quote.response_id, l.quote.line)] = (used[k(l.quote.response_id, l.quote.line)] || 0) + Math.round(l.ordered * 1000);
+  const quoteLeft = x => x.offered_qty_milli - (used[k(x.quote_response, x.quote_line)] || 0), avail = x => Math.min(Math.round(rem(x.request_line) * 1000), quoteLeft(x)) / 1000;
+  const fixes = {}, nums = xs => [...new Set(xs.map(x => x.selection_no))].join(", "), seeFix = has("PRC_FIX", "read") && r.selections;
+  for (const x of seeFix || []) if (avail(x) > 0) (fixes[x.vendor_code] ||= []).push(x);
+  const fix = hit && fixes[p.fix], byLine = Object.fromEntries((fix || []).map(x => [x.request_line, x]));
+  const open = r.lines.filter(l => l.remaining > 0 && (l.item_code || byLine[l.line_no])), loose = r.lines.filter(l => l.remaining > 0 && !l.item_code && !byLine[l.line_no]);
+  const prices = await Promise.all(open.map(l => byLine[l.line_no] ? [] : api("GET", `/master${S()}/prices?item=${encodeURIComponent(l.item_code)}&on=${today()}`)));
+  const line = (l, i) => { const x = byLine[l.line_no], q = x && avail(x);
+    return `<fieldset class="wide" data-line="${l.line_no}" ${x ? `data-fix="${esc(x.selection_no)}"` : ""}><legend>${l.line_no}. ${esc(l.item_code)} ${esc(l.item_name)} (${x ? `발주 가능 ${q} · 품의 잔량 ${l.remaining}` : `잔량 ${l.remaining}`})</legend>
+      <label>수량 <input name="qty" type="number" min="0" max="${x ? q : l.remaining}" step="any" value="${x ? q : fix ? 0 : l.remaining}" required></label>
+      ${x ? `<label>단가 <span>견적(단가확정) ${quoteAmount(x.unit_price_minor, x.currency)} <small>${esc(x.rfq_no)} ${x.revision}회차 · 견적 수량 ${x.offered_qty_milli / 1000} 중 남은 ${quoteLeft(x) / 1000}</small></span></label>`
+        + (l.item_code ? "" : `<label>품목코드 지정 <select name="item_code" required><option value="">품목 선택</option>${cache.items.map(i => `<option value="${esc(i.item_code)}">${esc(i.item_code)} ${esc(i.name)} ${esc(i.spec)} (${esc(i.uom_code)})</option>`).join("")}</select></label>`)
+      : `<label>단가 <select name="price">${prices[i].map(x => `<option value="${esc(x.price_id)}" data-vendor="${esc(x.vendor_code ?? "")}">${x.vendor_code ? `${esc(x.vendor_code)} 거래처 단가` : "공통 품목 단가"} ${quoteAmount(x.unit_price_minor, x.currency)} (${esc(x.price_id)})</option>`).join("")
+        || `<option value="">오늘 유효한 단가 없음</option>`}</select></label>`}</fieldset>`; };
   return `<h2>발주 신규</h2><form class="card save" id="ord-form" data-req="${esc(no)}">
     <label>청구품의 <select name="request" data-req-pick>${reqs.map(x => `<option value="${esc(x.request_no)}" ${x.request_no === no ? "selected" : ""}>${esc(x.request_no)} ${esc(x.reason)}</option>`).join("")}</select></label>
-    <label>거래처 <select name="vendor" required>${cache.vendors.map(v => `<option value="${esc(v.vendor_code)}" ${v.vendor_code === p.vendor ? "selected" : ""}>${esc(v.vendor_code)} ${esc(v.name)}</option>`).join("")}</select></label>
-    ${p.vendor && p.request === no ? `<p class="wide muted">Ven:Fit 추천 견적의 거래처와 수량을 채웠습니다. 단가는 ERP 단가에서 고릅니다.</p>` : ""}
-    ${loose.length ? `<p class="wide next">미등록 품목 ${loose.map(l => esc(l.item_name)).join(", ")}은(는) 단가표가 없어 여기서 발주하지 않습니다. [견적요청등록]으로 견적을 받아 [견적접수비교]에서 품목코드를 지정해 발주합니다.</p>` : ""}
-    ${open.map((l, i) => `<fieldset class="wide" data-line="${l.line_no}"><legend>${l.line_no}. ${esc(l.item_code)} ${esc(l.item_name)} (잔량 ${l.remaining})</legend>
-      <label>수량 <input name="qty" type="number" min="0" max="${l.remaining}" step="any" value="${q[l.line_no] ?? l.remaining}" required></label>
-      <label>단가 <select name="price">${prices[i].map(x => `<option value="${esc(x.price_id)}" data-vendor="${esc(x.vendor_code ?? "")}">${x.vendor_code ? `${esc(x.vendor_code)} 거래처 단가` : "공통 품목 단가"} ${won(x.unit_price_minor)}원 (${esc(x.price_id)})</option>`).join("")
-        || `<option value="">오늘 유효한 단가 없음</option>`}</select></label></fieldset>`).join("")}
+    ${seeFix ? `<label class="wide">확정 건 불러오기 <select name="fix" data-fix-pick><option value="">${Object.keys(fixes).length ? "불러오지 않음 (단가표로 발주)" : "불러올 단가확정 없음"}</option>${Object.entries(fixes).map(([v, xs]) =>
+      `<option value="${esc(v)}" ${v === p.fix ? "selected" : ""}>${esc(v)} ${esc(vendorName(v))} · ${esc(nums(xs))} · 품목행 ${xs.map(x => `${x.request_line}(가능 ${avail(x)})`).join(", ")}</option>`).join("")}</select></label>` : ""}
+    <label>거래처 <select name="vendor" required ${fix ? "disabled" : ""}>${cache.vendors.map(v => `<option value="${esc(v.vendor_code)}" ${v.vendor_code === p.fix ? "selected" : ""}>${esc(v.vendor_code)} ${esc(v.name)}</option>`).join("")}</select></label>
+    ${fix ? `<p class="wide muted">단가확정 ${esc(nums(fix))}을(를) 불러왔습니다. 거래처는 확정 거래처로 고정되고, 확정한 품목은 확정 단가로 발주합니다(단가출처: 견적(단가확정)).</p>` : ""}
+    ${loose.length ? `<p class="wide next">미등록 품목 ${loose.map(l => esc(l.item_name)).join(", ")}은(는) 단가표가 없어 단가확정 건으로만 발주합니다. [견적요청등록]으로 견적을 받아 [견적접수비교]에서 단가확정한 뒤, 여기서 불러와 품목코드를 지정합니다.</p>` : ""}
+    ${open.map(line).join("")}
     <div class="wide"><button class="btn" type="submit">발주 저장</button></div></form>`;
 }
 function printPO(o) {  // K-ERP 구매 흐름의 발주서 출력. 화면에는 숨겨 두고 인쇄할 때만 나온다
@@ -375,26 +423,11 @@ function printPO(o) {  // K-ERP 구매 흐름의 발주서 출력. 화면에는 
     <p>아래와 같이 발주합니다.</p>
     <table><tr><th>No</th><th>품목코드</th><th>품명</th><th>규격</th><th>단위</th><th>수량</th><th>단가</th><th>금액</th></tr>
     ${o.lines.map((l, i) => { const it = item(l.item_code); return `<tr><td>${i + 1}</td><td>${esc(l.item_code)}</td><td>${esc(it.name)}</td><td>${esc(it.spec)}</td><td>${esc(it.uom_code)}</td>
-      <td class="num">${l.ordered}</td><td class="num">${won(l.unit_price_minor)}</td><td class="num">${won(l.amount_minor)}</td></tr>`; }).join("")}
-    <tr><th colspan="7">공급가액 합계 (부가세 별도)</th><td class="num"><b>${won(o.supply_amount_minor)}원</b></td></tr></table>`;
+      <td class="num">${l.ordered}</td><td class="num">${quoteAmount(l.unit_price_minor, l.currency)}</td><td class="num">${quoteAmount(l.amount_minor, l.currency)}</td></tr>`; }).join("")}
+    <tr><th colspan="7">공급가액 합계 (부가세 별도)</th><td class="num"><b>${orderAmount(o)}</b></td></tr></table>`;
 }
 
-// ---------- 추천견적접수 ----------
-async function scrInbox(id) {
-  const s = S_(id), rows = qf(await api("GET", `/purchase${S()}/quote-inbox`), s, h => h.request_no), h = rows.find(x => x.handoff_key === s.sel);
-  cache.inbox = rows;
-  layout(qCond(s, "청구품의"), `<h2>추천견적 접수 (${rows.length}건)</h2>` + grid([["청구품의", h => esc(h.request_no)], ["접수일시", h => esc(h.received_at)],
-    ["보낸 사번", h => esc(h.sender_emp)], ["추천 거래처", h => h.offers.map(o => `${o.rank}. ${esc(o.vendor_code)}`).join(", ")]], rows, h => h.handoff_key, true, s.sel, "아직 받은 추천 견적이 없습니다."),
-    h ? `<h2>추천 견적 ${esc(h.handoff_key)}</h2>` + fields([["청구품의", esc(h.request_no)], ["보낸 사번", esc(h.sender_emp)], ["접수일시", esc(h.received_at)], ["선정 사유", esc(h.selection_reason)]])
-      + `<p class="next">Ven:Fit이 보낸 추천입니다. 받기만 하며, 발주는 담당자가 [발주등록]에서 작성합니다.</p>`
-      + h.offers.map(o => `<h2>${o.rank}순위 ${esc(o.vendor_code)} ${esc(o.vendor_name)} <small class="muted">${esc(o.source_ref)}</small>
-        ${has("PUR_ORD", "create") ? btn("from-offer", "이 거래처로 발주 작성", `data-rank="${o.rank}"`) : ""}</h2>`
-        + grid([["품의 라인", l => l.request_line, "num"], ["품목", l => esc(l.item_code)], ["수량", l => l.offered, "num"], ["단가", l => won(l.unit_price_minor), "num"],
-          ["납기", l => esc(l.delivery_on)]], o.lines, l => l.request_line)).join("")
-      : hint("왼쪽 목록에서 추천 견적을 고릅니다. Ven:Fit이 외부 API로 보낸 추천만 쌓입니다."));
-}
-
-// ---------- 견적요청등록 · 견적접수비교 (Ven:Fit 가상 고객사 RFQ 작성 정책, 정책 표는 서버의 /rfq-policy) ----------
+// ---------- 견적요청등록 · 견적접수비교 (가상 고객사(도담) RFQ 작성 정책, 정책 표는 서버의 /rfq-policy) ----------
 // 버전별로 캐시한다: 비우면 최신(새 견적요청서용), 견적요청서를 보거나 응답을 받을 때는 그 견적요청서를 만든 때의 버전
 const pol = async (v = "") => (cache.pol ||= {})[v] ||= await api("GET", `/purchase${S()}/rfq-policy${v ? `?version=${v}` : ""}`);
 // 유형별 항목 칸(정책 §7·§8.2). R 필수, O 선택, - 안 보임. C 는 입력이면 '해당 시 필수', 응답이면 RFQ 의 기준 항목이 있을 때 필수
@@ -419,7 +452,7 @@ async function scrRfq(id) {
   Object.assign(cache, { vendors, items });
   const rows = qf(rfqs, s, r => r.rfq_no + r.title);
   const right = s.sel === "new" ? await rfqForm(s, p) : s.sel ? await rfqDetail(s, p, cmp)
-    : hint(cmp ? "견적요청서를 고르면 공급사 응답을 등록하고 품목별로 비교해 발주합니다." : "왼쪽 목록에서 견적요청서를 고르거나 툴바의 [신규]로 승인된 청구품의 품목을 견적요청합니다.");
+    : hint(cmp ? "견적요청서를 고르면 공급사 응답을 등록하고 품목별로 비교해 단가확정합니다." : "왼쪽 목록에서 견적요청서를 고르거나 툴바의 [신규]로 승인된 청구품의 품목을 견적요청합니다.");
   layout(qCond(s, "RFQ번호·제목"), `<h2>견적요청서 (${rows.length}건)</h2>` + grid([["RFQ번호", r => esc(r.rfq_no) + (r.urgent ? ' <span class="badge rejected">긴급</span>' : "")],
     ["유형", r => esc(r.type_label)], ["제목", r => esc(r.title)], ["제출기한", r => esc(r.due_at)], ["청구품의", r => esc(r.request_nos.join(", "))],
     ["발송/응답", r => `${r.vendors.filter(v => v.sent_at).length}/${r.vendors.filter(v => v.revision).length} (${r.vendors.length}곳)`, "num"]],
@@ -476,22 +509,47 @@ async function rfqDetail(s, p, cmp) {
       ? "견적요청서를 거래처에 보낸 뒤 [발송 처리]로 보낸 일시를 남깁니다. 응답은 [견적접수·비교]에서 등록합니다." : "모든 거래처에 발송했습니다. 응답은 [견적접수·비교]에서 등록합니다."}</p>` + dtabs([
     ["품목", lineGrid],
     [`발송 대상 (${r.vendors.length})`, grid([["거래처", v => `${esc(v.vendor_code)} ${esc(vendorName(v.vendor_code))}`], ["발송일시", v => esc(v.sent_at)], ["처리자", v => esc(empName(v.sent_by))],
-      ["응답", v => v.response ? `${v.response.revision}회차 · ${won(v.response.supply_amount_minor)}원` : ""],
+      ["응답", v => v.response ? `${v.response.revision}회차 · ${quoteAmount(v.response.supply_amount_minor, v.response.currency)}` : ""],
       ["", v => !v.sent_at && mine ? btn("rfq-sent", "발송 처리", `data-vendor="${esc(v.vendor_code)}"`) : ""]], r.vendors, v => v.vendor_code, false, null, "발송 대상이 없습니다.")],
     [`첨부 (${r.attachments.length})`, files(r.attachments)],
     ["기타 견적 조건", `<p class="pre">${esc(r.remark) || "-"}</p>`]], s);
-  const cell = (ln, v) => { const x = v.response.lines.find(y => y.line_no === ln.line_no);
-    return x ? `${x.offered} × ${won(x.unit_price_minor)}<br><small>납기 ${esc(x.delivery_on)}${x.moq_milli ? ` · MOQ ${x.moq_milli / 1000}` : ""}${x.maker || x.model_no ? ` · ${esc([x.maker, x.model_no].filter(Boolean).join(" "))}` : ""}</small>`
-      + (x.is_substitute ? `<br><span class="badge submitted">대체품</span> ${esc(x.offered_product)}` : "") + (Object.keys(x.attrs).length ? `<br><small>${at(x.attrs)}</small>` : "") : '<span class="muted">공급 불가</span>'; };
-  const compare = got.length ? `<div class="grid-wrap"><table><thead><tr><th scope="col">품목</th>${got.map(v => `<th scope="col">${esc(v.vendor_code)} ${esc(vendorName(v.vendor_code))} <small>${esc(v.response.quote_no)} ${v.response.revision}회차</small></th>`).join("")}</tr></thead><tbody>
-    ${r.lines.map(ln => `<tr><th scope="row">${ln.line_no}. ${esc(ln.item_name)} <small>${ln.qty} ${esc(ln.uom_code)}</small></th>${got.map(v => `<td>${cell(ln, v)}</td>`).join("")}</tr>`).join("")}
-    <tr><th scope="row">공급가액</th>${got.map(v => `<td class="num">${won(v.response.supply_amount_minor)}</td>`).join("")}</tr>
-    <tr><th scope="row">배송비·부대비용</th>${got.map(v => `<td class="num">${won(v.response.charges_minor)}</td>`).join("")}</tr>
+  // 단가확정(이카운트 [확정단가선택/수정] → [단가확정/저장]): 품목행마다 거래처 한 곳과 사유. 확정 내용은 품의 상세에 PRC_FIX/read 가 있을 때만 온다(selections)
+  const reqs = got.length ? await Promise.all(r.request_nos.map(no => api("GET", `/purchase${S()}/approval-requests/${no}`).catch(() => ({})))) : [];
+  const seen = reqs.every(x => x.selections), fixer = has("PRC_FIX", "create"), key = ln => `${ln.source_request}/${ln.source_line}`;
+  const fixed = cache.fixed = Object.fromEntries(reqs.flatMap(x => (x.selections || []).map(y => [`${x.request_no}/${y.request_line}`, y])));
+  const pad = seen || fixer ? "<td></td>" : "";
+  // 저장하지 못한 묶음(실패·보내지 않음)의 거래처 선택과 사유는 다시 그려도 되살린다. 확정된 행의 정정이면 입력을 열어 둔다
+  const draft = s.fixDraft?.rfq === r.rfq_no ? s.fixDraft : {}, dr = ln => draft.lines?.[ln.line_no], shut = ln => fixed[key(ln)] && !dr(ln) ? "hidden" : "";
+  // 되살린 행은 처음 작업(새 확정이면 정정 대상 없음, 정정이면 그 번호)과 견적 응답 ID를 같이 갖고 있다. 재조회에서 이 값이 바뀌었으면
+  // 입력은 보여 주되 잠가서 저장 대상에서 뺀다. 사용자가 그 행의 [확정단가 수정]을 직접 열어야 최신 확정·견적으로 저장된다
+  const moved = ln => { const d = dr(ln); return !d ? "" : fixed[key(ln)]?.selection_no !== d.corrects ? "다른 담당자가 먼저 확정했습니다. 최신 확정을 확인하고 [확정단가 수정]으로 정정하세요."
+    : r.vendors.find(v => v.vendor_code === d.vendor)?.response?.response_id !== d.response ? "견적이 새 회차로 바뀌었습니다. 최신 견적을 확인하고 [확정단가 수정]으로 다시 고르세요." : ""; };
+  // 외부 연계 견적 등록만 원본 위치(source_ref)와 원 요청 수량(basis_qty_milli)을 남긴다. 직원 응답 등록은 둘 다 비어 있다
+  const linked = q => q.source_ref != null || q.lines.some(l => l.basis_qty_milli != null);
+  const cell = (ln, v) => { const x = v.response.lines.find(y => y.line_no === ln.line_no), cur = fixed[key(ln)];
+    return x ? `${x.offered} × ${quoteAmount(x.unit_price_minor, v.response.currency)}<br><small>납기 ${x.delivery_on ? esc(x.delivery_on) : x.lead_days != null ? `${x.lead_days}일` : "미확인"}${x.moq_milli ? ` · MOQ ${x.moq_milli / 1000}` : ""}${x.maker || x.model_no ? ` · ${esc([x.maker, x.model_no].filter(Boolean).join(" "))}` : ""}</small>`
+      + (x.is_substitute ? `<br><span class="badge submitted">대체품</span> ${esc(x.offered_product)}` : "") + (Object.keys(x.attrs).length ? `<br><small>${at(x.attrs)}</small>` : "")
+      + (cur?.quote_response === v.response.response_id && cur.quote_line === ln.line_no ? '<br><span class="badge approved">확정</span>' : "")
+      + (fixer ? `<br><label ${shut(ln)} data-edit><input type="radio" name="fix_${ln.line_no}" value="${esc(v.vendor_code)}" ${dr(ln)?.vendor === v.vendor_code ? "checked" : ""} ${moved(ln) ? "disabled" : ""}> 확정 선택</label>` : "") : '<span class="muted">공급 불가</span>'; };
+  const fixCell = ln => { const cur = fixed[key(ln)], warn = moved(ln), why = `<input name="why_${ln.line_no}" maxlength="200" placeholder="선정 사유" aria-label="${ln.line_no}번 선정 사유" value="${esc(dr(ln)?.reason)}" ${warn ? "disabled" : ""}>`;
+    const reopen = warn ? `<br><small class="req">${warn}</small><br>${btn("fix-edit", "확정단가 수정")}` : "";
+    if (!cur) return fixer ? why + reopen : '<span class="muted">미확정</span>';
+    return `<span class="badge approved">확정</span> ${esc(cur.selection_no)} · ${esc(cur.vendor_code)} ${quoteAmount(cur.unit_price_minor, cur.currency)}`
+      + `<br><small>${esc(cur.rfq_no)} ${cur.revision}회차 · ${esc(empName(cur.selected_by))} ${esc(cur.selected_at)}<br>사유: ${esc(cur.reason)}</small>`
+      + (fixer ? `<br>${warn ? "" : btn("fix-edit", "확정단가 수정", shut(ln) ? "" : "hidden")}<span ${shut(ln)} data-edit>${why}</span>${reopen}` : ""); };
+  // 조회 권한 없이 등록만 있으면 기존 확정이 보이지 않아 새 확정만 할 수 있다(이미 확정된 행이면 서버가 409 로 거절한다)
+  const blind = fixer && !has("PRC_FIX", "read") ? " 단가확정 조회 권한이 없어 이미 확정된 행인지 보이지 않습니다. 새 확정만 저장할 수 있습니다." : "";
+  const compare = got.length ? `<form id="fix-form">${draft.notes ? `<ul class="next">${draft.notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}<div class="grid-wrap"><table class="cmp"><thead><tr><th scope="col">품목</th>${got.map(v => `<th scope="col">${esc(v.vendor_code)} ${esc(vendorName(v.vendor_code))} <small>${esc(v.response.quote_no)} ${v.response.revision}회차</small>`
+      + `<br><small>처리 ${esc(empName(v.response.received_by))} · ${esc(v.response.received_at)}</small>`
+      + (linked(v.response) ? `<br><span class="badge submitted">연계 등록</span>${v.response.source_ref ? ` <small>원본 ${esc(v.response.source_ref)}</small>` : ""}` : "") + "</th>").join("")}${pad && '<th scope="col">단가확정</th>'}</tr></thead><tbody>
+    ${r.lines.map(ln => `<tr><th scope="row">${ln.line_no}. ${esc(ln.item_name)} <small>${ln.qty} ${esc(ln.uom_code)}</small></th>${got.map(v => `<td>${cell(ln, v)}</td>`).join("")}${pad && `<td class="fix">${fixCell(ln)}</td>`}</tr>`).join("")}
+    <tr><th scope="row">공급가액</th>${got.map(v => `<td class="num">${quoteAmount(v.response.supply_amount_minor, v.response.currency)}</td>`).join("")}${pad}</tr>
+    <tr><th scope="row">배송비·부대비용</th>${got.map(v => `<td class="num">${won(v.response.charges_minor)}</td>`).join("")}${pad}</tr>
     <tr><th scope="row">조건</th>${got.map(v => `<td><small>유효 ${esc(v.response.valid_till)}${v.response.payment_terms ? ` · ${esc(v.response.payment_terms)}` : ""}${v.response.tax_included ? " · 세금 포함으로 받음" : ""}</small>`
-      + (v.response.meets ? "" : `<br><span class="badge rejected">요구조건 미충족</span> ${esc(v.response.exceptions)}`) + (Object.keys(v.response.attrs).length ? `<br><small>${at(v.response.attrs)}</small>` : "") + "</td>").join("")}</tr>
-    ${has("PUR_ORD", "create") ? `<tr><th scope="row"></th>${got.map(v => `<td>${btn("quote-order", "이 견적으로 발주", `data-vendor="${esc(v.vendor_code)}"`)}</td>`).join("")}</tr>` : ""}</tbody></table></div>`
+      + (v.response.meets ? "" : `<br><span class="badge rejected">요구조건 미충족</span> ${esc(v.response.exceptions)}`) + (Object.keys(v.response.attrs).length ? `<br><small>${at(v.response.attrs)}</small>` : "") + "</td>").join("")}${pad}</tr></tbody></table></div>
+    ${fixer ? `<p><button class="btn" type="submit" ${fixing ? "disabled" : ""}>단가확정/저장</button> <small class="muted">품목마다 거래처 한 곳을 고르고 선정 사유를 적습니다.${blind || " 확정된 품목은 [확정단가 수정]으로 정정합니다."}</small></p>` : ""}</form>`
     : hint("아직 등록된 응답이 없습니다. [응답 등록] 탭에서 거래처가 보낸 견적을 등록합니다.");
-  return head + `<p class="next">거래처 응답을 등록하면 품목별로 나란히 비교됩니다. 응답하지 않은 품목은 공급 불가입니다. 고른 견적으로 바로 발주하면 단가출처가 '견적'으로 남습니다.</p>` + dtabs([
+  return head + `<p class="next">거래처 응답을 등록하면 품목별로 나란히 비교됩니다. 응답하지 않은 품목은 공급 불가입니다. 품목마다 거래처를 골라 [단가확정/저장]하고, 확정 건은 [발주등록]에서 불러와 발주합니다.</p>` + dtabs([
     [`견적 비교 (${got.length})`, compare],
     ["응답 등록", mine && r.vendors.length ? responseForm(r, p) : hint(r.vendors.length ? "응답 등록 권한이 없습니다." : "발송 대상 거래처가 없습니다. [견적요청등록]에서 거래처를 더합니다.")],
     ["품목", lineGrid]], s);
@@ -510,25 +568,41 @@ const responseForm = (r, p) => `<form class="card save" id="resp-form"><label>�
     <label>제조사 <input name="maker_${l.line_no}"></label><label>모델·부품번호 <input name="model_${l.line_no}"></label><label>비고 <input name="note_${l.line_no}"></label>
     ${typeFields(p, r.rfq_type, "respond", "line", `r${l.line_no}_`, l.attrs)}</fieldset>`).join("")}
   <div class="wide"><button class="btn" type="submit">응답 저장</button></div></form>`;
-async function quoteOrder(vendor) {
-  // 응답한 품목을 청구품의 잔량까지 발주한다. 미등록 품목은 품목코드를 지정해야 발주된다(발주·입고에는 품목코드가 필요)
-  const r = cache.rfq, resp = r.vendors.find(v => v.vendor_code === vendor).response;
-  const reqs = Object.fromEntries(await Promise.all([...new Set(resp.lines.map(l => l.source_request))].map(async no => [no, await api("GET", `/purchase${S()}/approval-requests/${no}`)])));
-  const lines = resp.lines.map(l => { const left = reqs[l.source_request].lines.find(x => x.line_no === l.source_line).remaining, q = r.lines.find(x => x.line_no === l.line_no);
-    return { source_request: l.source_request, source_line: l.source_line, qty: Math.min(l.offered, left), price_basis: "quote", quote_response: resp.response_id, quote_line: l.line_no, loose: !q.item_code, name: q.item_name }; })
-    .filter(l => l.qty > 0);
-  if (!lines.length) return say("이 견적의 품목은 모두 발주되어 남은 수량이 없습니다.", true);
-  cache.quoteOrder = { vendor, lines };
-  const loose = lines.filter(l => l.loose);
-  if (!loose.length) return placeQuoteOrder({});
-  dialog("award", "발주 · 미등록 품목 지정", `<p class="muted">미등록 품목은 기준정보의 품목코드를 지정해야 발주할 수 있습니다. 목록에 없으면 관리자에게 품목 등록을 요청하세요.</p>
-    ${loose.map(l => `<label>${esc(l.name)} <select name="code_${l.quote_line}" required><option value="">품목 선택</option>${cache.items.map(i => `<option value="${esc(i.item_code)}">${esc(i.item_code)} ${esc(i.name)} ${esc(i.spec)} (${esc(i.uom_code)})</option>`).join("")}</select></label>`).join("")}`,
-    `<button class="btn" type="submit">발주</button>`);
+// 고른 칸을 품의·거래처·정정 대상별로 묶어 차례로 저장한다(서버는 한 번에 품의 하나, 거래처 하나). 409·422 는 서버 메시지를 그대로 보인다
+// 저장을 시작할 때 사업장을 고정하고, 끝날 때까지 사업장 선택·로그아웃을 잠근다. 한 묶음이 실패하면 뒤 묶음은 보내지 않는다
+async function savePriceFix(f) {
+  if (fixing) return;
+  const r = cache.rfq, s = S_(cur), groups = {}, draft = {}, held = {};
+  for (const ln of r.lines) {
+    const box = f.querySelector(`input[name=fix_${ln.line_no}]:checked`);
+    // 재조회에서 확정·견적이 바뀌어 잠근 행은 [확정단가 수정]을 직접 열기 전에는 보내지 않고, 처음 작업과 입력을 그대로 들고 간다
+    if (box?.disabled) { held[ln.line_no] = s.fixDraft.lines[ln.line_no]; continue; }
+    if (!box) continue;
+    const vendor = box.value, reason = f.elements[`why_${ln.line_no}`].value.trim(), corrects = cache.fixed[`${ln.source_request}/${ln.source_line}`]?.selection_no;
+    const response = r.vendors.find(v => v.vendor_code === vendor).response.response_id;
+    if (!reason) return say(`${ln.line_no}. ${ln.item_name}: 선정 사유를 적어 주세요.`, true);
+    draft[ln.line_no] = { vendor, reason, corrects, response };
+    (groups[[ln.source_request, vendor, corrects]] ||= { no: ln.source_request, vendor, corrects, lines: [] }).lines.push(
+      { request_line: ln.source_line, quote_response: response, quote_line: ln.line_no, reason });
+  }
+  const list = Object.values(groups), site = $("#site").value, lock = [$("#site"), $("#logout"), f.querySelector("button[type=submit]")];
+  const skip = Object.keys(held).length ? ` ${Object.keys(held).join(", ")}번 품목은 확정이나 견적이 바뀌어 저장하지 않았습니다. 최신 내용을 확인하고 [확정단가 수정]으로 직접 정정하세요.` : "";
+  if (!list.length) return say(skip.trim() || "단가확정할 품목의 거래처를 고르세요.", true);
+  fixing = true; lock.forEach(x => x.disabled = true); say(`단가확정 ${list.length}건을 저장하는 중입니다.`);
+  try {
+    for (const g of list) {
+      try { g.saved = (await api("POST", `/purchase/sites/${site}/approval-requests/${g.no}/price-fixes${g.corrects ? `/${g.corrects}/corrections` : ""}`, { vendor_code: g.vendor, lines: g.lines })).selection_no; }
+      catch (e) { g.error = e.message + (e.status === 409 && !has("PRC_FIX", "read") ? " 이미 확정된 행일 수 있습니다. 단가확정 조회 권한이 있는 담당자에게 정정을 요청하세요." : ""); break; }
+    }
+  } finally { fixing = false; lock.forEach(x => x.disabled = false); }
+  const saved = list.filter(g => g.saved).map(g => g.saved), bad = list.find(g => g.error);
+  const label = g => `${g.no} · ${g.vendor} ${vendorName(g.vendor)}${g.corrects ? ` · ${g.corrects} 정정` : ""} · 품목 ${g.lines.map(x => x.quote_line).join(", ")}`;
+  s.fixDraft = (bad || skip) && { rfq: r.rfq_no, lines: { ...held, ...Object.fromEntries(list.filter(g => !g.saved).flatMap(g => g.lines.map(x => [x.quote_line, draft[x.quote_line]]))) },
+    notes: list.map(g => `${label(g)}: ${g.saved ? `저장됨 (${g.saved})` : g.error ? `실패 (${g.error})` : "보내지 않음"}`) };
+  await draw();
+  if (!bad) return say(`단가확정 ${saved.join(", ")}을(를) 저장했습니다. 확정 건은 [발주등록]에서 불러와 발주합니다.${skip}`);
+  say((list.length > 1 ? `${saved.length ? `${saved.join(", ")}은(는) 저장했습니다. ` : ""}${bad.no} ${bad.vendor}: ${bad.error} 저장하지 못한 묶음의 선택과 사유는 그대로 두었습니다.` : bad.error) + skip, true);
 }
-const placeQuoteOrder = codes => run(async () => {
-  const { vendor, lines } = cache.quoteOrder;
-  return api("POST", `/purchase${S()}/purchase-orders`, { vendor_code: vendor, lines: lines.map(({ loose, name, ...l }) => ({ ...l, ...(codes[l.quote_line] ? { item_code: codes[l.quote_line] } : {}) })) });
-}, o => `${o.order_no}로 발주했습니다(단가출처: 견적). [발주등록]에서 발주서를 인쇄하고, 입고는 [입고처리]에서 합니다.`);
 function dialog(kind, title, body, foot) {
   $("#dlg").innerHTML = `<form id="dlg-form" data-kind="${kind}"><header><span id="dlg-title">${title}</span><button type="button" data-x aria-label="닫기">✕</button></header>
     <div class="body">${body}</div><footer>${foot}<button class="btn" type="button" data-x>취소(Esc)</button></footer></form>`;
@@ -552,7 +626,7 @@ async function download(id) {
 
 // ---------- 입고처리 (입고의뢰·입고·입고검사·재고반영) ----------
 async function scrRcv(id) {
-  const s = S_(id), orders = qf(await api("GET", `/purchase${S()}/purchase-orders`), s, o => o.order_no).filter(o => o.order_state === "issued" && !o.closed);
+  const s = S_(id), orders = qf(await api("GET", `/purchase${S()}/receipt-orders`), s, o => o.order_no);
   const lines = await Promise.all(orders.flatMap(o => o.lines.map(l =>
     api("GET", `/receiving${S()}/orders/${o.order_no}/lines/${l.line_no}/status`).then(x => ({ ...x, vendor: o.vendor_code })))));
   const key = l => `${l.order_no}/${l.order_line}`, l = lines.find(x => key(x) === s.sel);
@@ -585,6 +659,7 @@ async function scrMaster(ent) {
   const rows = cache[ent], sel = !mode && s.sel ? rows.find(r => rowKey(ent, r) === s.sel) : null;
   const input = f => {
     const [col, name, o = {}] = f, lock = sel && o.key ? "disabled" : "";
+    if (!me.can_manage_employee_login && (col === "locked" || col === "password")) return "";
     if (o.bool) return `<label><span><input type="checkbox" name="${col}" ${(sel ? sel[col] : o.def) ? "checked" : ""}> ${name}</span></label>`;
     if (o.ref || o.options) {
       const opts = o.ref ? cache[o.ref].map(r => [r[REFKEY[o.ref]], `${r[REFKEY[o.ref]]} ${r.name}`]) : Object.entries(o.options).map(([k, v]) => [k, `${k} ${v}`]);
@@ -594,12 +669,12 @@ async function scrMaster(ent) {
     }
     const val = sel ? (o.milli ? shown(f, sel) : sel[col] ?? "") : typeof o.def === "function" ? o.def() : o.def ?? "";
     return `<label>${name} <input name="${col}" type="${o.milli ? "number" : o.type || "text"}" ${o.milli ? 'step="any" min="0"' : o.type === "number" ? 'min="0"' : ""} value="${esc(val)}" ${o.opt ? "" : "required"} ${lock}
-      ${col === "policy_version" ? 'placeholder="비우면 다음 버전"' : ""}></label>`;
+      ${col === "policy_version" ? 'placeholder="비우면 다음 버전"' : o.type === "password" ? 'autocomplete="new-password" placeholder="비우면 기존 유지"' : ""}></label>`;
   };
   const note = mode === "grant" ? "권한은 사업장 × 사번 × 메뉴 × 행위로 줍니다. 고치지 않고 부여하거나 회수합니다."
     : mode === "append" ? "구매단계설정은 발주·입고가 버전 번호로 다시 읽으므로 고치지 않고 새 버전을 만듭니다. 새 발주부터 새 버전을 씁니다."
     : "목록에서 줄을 고르면 고칠 수 있습니다. 지난 거래가 참조하므로 지우지 않습니다.";
-  layout("", `<h2>${label} (${rows.length}건)</h2>` + grid([...flds.map(f => [f[1], r => esc(shown(f, r)), f[2]?.type === "number" ? "num" : ""]),
+  layout("", `<h2>${label} (${rows.length}건)</h2>` + grid([...flds.filter(f => f[2]?.type !== "password").map(f => [f[1], r => esc(shown(f, r)), f[2]?.type === "number" ? "num" : ""]),
     ...(mode === "grant" ? [["", r => btn("revoke", "회수", `data-row="${rows.indexOf(r)}"`)]] : [])], rows, r => rowKey(ent, r), !mode, s.sel, "아직 없습니다. 오른쪽에서 등록하세요."),
     `<h2>${sel ? `${label} 수정 (키는 바꿀 수 없음)` : mode === "grant" ? "권한 부여" : mode === "append" ? "새 버전 등록" : `${label} 신규`}</h2><p class="next">${note}</p>
     <form class="card save" id="m-form">${flds.map(input).join("")}<div class="wide"><button class="btn" type="submit">저장</button></div></form>`);
@@ -663,15 +738,10 @@ document.addEventListener("click", e => {
     "to-rfq": () => { Object.assign(S_("rfqReg"), { sel: "new", prefill: { request: s.sel } }); openScreen("rfqReg").catch(fail); },
     "rfq-vendors": () => vendorDialog(),
     "rfq-sent": () => run(() => api("POST", `/purchase${S()}/rfqs/${s.sel}/vendors/${d.vendor}/sent`, {}), `${d.vendor} 발송 처리했습니다.`),
-    "quote-order": () => quoteOrder(d.vendor).catch(fail),
+    "fix-edit": () => { const tr = b.closest("tr"); tr.querySelectorAll("[data-edit]").forEach(x => x.hidden = false); tr.querySelectorAll("input:disabled").forEach(x => x.disabled = false); b.hidden = true; },
     "close-req": () => closeDialog("req", s.sel),
     "close-ord": () => closeDialog("ord", s.sel),
     "to-order": () => { Object.assign(S_("ordReg"), { sel: "new", prefill: { request: s.sel } }); openScreen("ordReg").catch(fail); },
-    "from-offer": () => {
-      const h = cache.inbox.find(x => x.handoff_key === s.sel), o = h.offers.find(x => x.rank === +d.rank);
-      Object.assign(S_("ordReg"), { sel: "new", prefill: { request: h.request_no, vendor: o.vendor_code, qty: Object.fromEntries(o.lines.map(l => [l.request_line, l.offered])) } });
-      openScreen("ordReg").catch(fail);
-    },
     "po-print": () => { printPO(cache.order); window.print(); },
     inspect: () => run(() => api("POST", `/receiving${S()}/receipts/${no}/${line}/${d.rno}/inspection`,
       { accepted: +row.querySelector("[name=acc]").value, rejected: +row.querySelector("[name=rej]").value, reject_reason: row.querySelector("[name=why]").value }), "검사 결과를 등록했습니다."),
@@ -690,12 +760,14 @@ document.addEventListener("change", e => {
   if (t.matches("[data-q]")) { s.q = t.value; draw(); }
   if (t.matches("[data-state]")) { s.state = t.value; draw(); }
   if (t.matches("[data-req-pick]")) { s.prefill = { request: t.value }; draw(); }
+  if (t.matches("[data-fix-pick]")) { s.prefill = { request: t.form.request.value, fix: t.value }; draw(); }
   if (t.matches("[data-rtype]")) { s.type = t.value; draw(); }
   if (t.matches("input[name=pick]")) t.closest("fieldset").disabled = !t.checked;  // 잠긴 칸은 필수 검사도 빠진다
   if (t.matches("[data-item-pick]")) t.closest("fieldset").querySelector(".loose").hidden = !!t.value;
 });
-$("#emp").addEventListener("change", () => { fillSites(); switchUser().catch(fail); });
-$("#site").addEventListener("change", () => switchUser().catch(fail));
+$("#me").addEventListener("click", profile);
+$("#logout").addEventListener("click", () => api("DELETE", "/session").then(() => location.replace("/")).catch(fail));
+$("#site").addEventListener("change", () => switchSite().catch(fail));
 document.addEventListener("submit", e => {
   e.preventDefault();
   const f = e.target, s = S_(cur);
@@ -741,9 +813,10 @@ document.addEventListener("submit", e => {
     }, x => `${x.vendor_code} 응답(${x.revision}회차)을 등록했습니다.`);
   }
   if (f.id === "ord-form") {
-    const lines = [...f.querySelectorAll("fieldset")].map(fs => { const p = fs.querySelector("[name=price]");
-      return { source_request: f.dataset.req, source_line: +fs.dataset.line, qty: +fs.querySelector("[name=qty]").value, price_id: p.value,
-        price_basis: p.selectedOptions[0]?.dataset.vendor ? "vendor" : "item" }; }).filter(l => l.qty > 0);
+    const lines = [...f.querySelectorAll("fieldset")].map(fs => { const p = fs.querySelector("[name=price]"), code = fs.querySelector("[name=item_code]");
+      return { source_request: f.dataset.req, source_line: +fs.dataset.line, qty: +fs.querySelector("[name=qty]").value,
+        ...(fs.dataset.fix ? { price_basis: "quote", selection_no: fs.dataset.fix, ...(code ? { item_code: code.value } : {}) }
+          : { price_id: p.value, price_basis: p.selectedOptions[0]?.dataset.vendor ? "vendor" : "item" }) }; }).filter(l => l.qty > 0);
     run(async () => { const o = await api("POST", `/purchase${S()}/purchase-orders`, { vendor_code: f.vendor.value, lines }); s.sel = o.order_no; s.prefill = null; return o; },
       o => `${o.order_no}로 발주했습니다. [발주서 인쇄]로 거래처에 보내고, 입고는 [입고처리]에서 합니다.`);
   }
@@ -758,10 +831,7 @@ document.addEventListener("submit", e => {
     $("#dlg").close(); s.tab = 1;
     return run(() => api("POST", `/purchase${S()}/rfqs/${s.sel}/vendors`, { vendors }), `거래처 ${vendors.length}곳을 발송 대상에 더했습니다.`);
   }
-  if (f.id === "dlg-form" && f.dataset.kind === "award") {
-    $("#dlg").close();
-    return placeQuoteOrder(Object.fromEntries([...f.querySelectorAll("select[name^=code_]")].map(x => [+x.name.slice(5), x.value])));
-  }
+  if (f.id === "fix-form") return savePriceFix(f).catch(fail);
   if (f.id === "dlg-form") {
     const path = f.dataset.kind === "req" ? "approval-requests" : "purchase-orders";
     $("#dlg").close();
@@ -778,6 +848,7 @@ document.addEventListener("submit", e => {
     for (const [col, , o = {}] of flds) {
       if (o.key && sel) { body[col] = sel[col]; continue; }
       const el = f.elements[col];
+      if (!el || (o.type === "password" && !el.value)) continue;
       body[col] = o.bool ? el.checked : o.milli ? (el.value === "" ? null : Math.round(+el.value * 1000)) : o.type === "number" ? (el.value === "" ? null : +el.value) : el.value || null;
     }
     if (ent === "policies" && body.policy_version == null)
@@ -785,11 +856,15 @@ document.addEventListener("submit", e => {
     run(async () => {
       const row = await api("PUT", `/master${S()}/admin/${ent}`, body);
       if (!mode) s.sel = rowKey(ent, row);
-      if (["employees", "permissions", "sites"].includes(ent)) { const emp = $("#emp").value, site = $("#site").value; await loadAccounts(); $("#emp").value = emp; fillSites(); $("#site").value = site; }
+      if (["employees", "permissions", "sites"].includes(ent)) await loadAccounts();
     }, `${label}을(를) 저장했습니다.`);
   }
 });
-loadAccounts().then(switchUser).catch(fail);
+api("GET", "/session").then(user => {
+  session = user;
+  $("#me").textContent = `[${user.emp_no}] ${user.name}`;
+  return loadAccounts();
+}).then(switchSite).catch(fail);
 </script>
 </body>
 </html>

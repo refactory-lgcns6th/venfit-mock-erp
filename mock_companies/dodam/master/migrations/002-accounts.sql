@@ -1,0 +1,4 @@
+ALTER TABLE employee ADD COLUMN password_hash TEXT;
+ALTER TABLE employee ADD COLUMN locked INTEGER NOT NULL DEFAULT 0 CHECK(locked IN (0,1));
+ALTER TABLE employee ADD COLUMN api_key_hash TEXT;
+ALTER TABLE employee ADD COLUMN api_key_version INTEGER NOT NULL DEFAULT 0;

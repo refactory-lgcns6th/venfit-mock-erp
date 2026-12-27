@@ -1,4 +1,4 @@
-"""VDF: PR 양식(문서유형·품목별 납기·미등록 자재·첨부·2단계 승인)과 RFQ 작성 정책(PR↔RFQ 다대다, 공급사별 응답, 부분·대체 견적).
+"""VDF: PR 양식(문서유형·품목별 납기·미등록 자재·첨부·2단계 승인)과 RFQ 작성 정책(PR별 RFQ 분리, 공급사별 응답, 부분·대체 견적).
 
 아산 제1공장(AS) 시연 데이터 위에서 돈다: 요청 M12345 김민준, 1차 승인 M10021 이성민(설비보전팀 팀장),
 2차 승인 P10007 박지현(구매팀), 구매 담당 P10031 박민수.
@@ -6,21 +6,20 @@
 import base64
 import unittest
 
-from tests.support import Client, later, start
+from tests.support import StaffClients, later, start
 
 
 class VdfRfqTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         env = start()
-        cls.api = Client(env["vdf"], {"X-Api-Key": "vdf-demo-key"})  # Ven:Fit 외부 API
-        cls.web = Client(env["vdf_web"], {})
+        cls.web = StaffClients(env["vdf_web"])
 
-    def as_(self, login, m, p, b=None, plant="AS"): return self.web(m, p, b, X_Erp_User=f"C01/{plant}/{login}")
+    def as_(self, login, m, p, b=None): return self.web[login](m, p, b)
     def buyer(self, *a): return self.as_("P10031", *a)
 
     def new_pr(self, lines, **extra):
-        st, pr = self.api("POST", "/purchase/purchase-requests", {"need_by": later(), "reason": "시험 요청", "lines": lines, **extra}, X_Erp_User="C01/AS/M12345")
+        st, pr = self.web["M12345"]("POST", "/purchase/purchase-requests", {"need_by": later(), "reason": "시험 요청", "lines": lines, **extra})
         self.assertEqual(st, 201, pr)
         return pr
 
@@ -51,7 +50,7 @@ class VdfRfqTest(unittest.TestCase):
         self.assertEqual([s["supplier"] for s in r["suppliers"]], ["V14", "V16", "V07"])
         st, f = self.buyer("GET", f"/purchase/attachments/{pr['attachments'][0]['id']}")
         self.assertTrue(base64.b64decode(f["content_base64"]).startswith(b"%PDF"))
-        self.assertEqual(self.web("GET", f"/purchase/attachments/{pr['attachments'][0]['id']}", X_Erp_User="C01/IC/park")[0], 404, "다른 사업장은 못 연다")
+        self.assertEqual(self.web["P20101"]("GET", f"/purchase/attachments/{pr['attachments'][0]['id']}")[0], 404, "다른 사업장은 못 연다")
 
     def test_pr_form_fields_and_two_step_approval(self):
         pr = self.new_pr([{"item_code": "MAT-100110", "qty": 2, "line_no": 10, "need_by": later(10), "equipment": "TFE 증착기 A"},
@@ -63,11 +62,9 @@ class VdfRfqTest(unittest.TestCase):
         big = base64.b64encode(b"0" * (4 * 1024 * 1024 + 1)).decode()
         for body, status in (({"attachments": [{"filename": "큰.bin", "mime_type": "application/octet-stream", "content_base64": big}]}, 413),
                              ({"doc_type": "ZZZZ"}, 400)):
-            st, _ = self.api("POST", "/purchase/purchase-requests", {"need_by": later(), "reason": "x", "lines": [{"item_code": "MAT-100110", "qty": 1}], **body},
-                             X_Erp_User="C01/AS/M12345")
+            st, _ = self.web["M12345"]("POST", "/purchase/purchase-requests", {"need_by": later(), "reason": "x", "lines": [{"item_code": "MAT-100110", "qty": 1}], **body})
             self.assertEqual(st, status, body)
-        self.assertEqual(self.api("POST", "/purchase/purchase-requests", {"need_by": later(), "reason": "x", "lines": [{"item_name": "규격 없음", "qty": 1}]},
-                                  X_Erp_User="C01/AS/M12345")[0], 400, "미등록 자재는 규격·단위가 있어야 한다")
+        self.assertEqual(self.web["M12345"]("POST", "/purchase/purchase-requests", {"need_by": later(), "reason": "x", "lines": [{"item_name": "규격 없음", "qty": 1}]})[0], 400, "미등록 자재는 규격·단위가 있어야 한다")
         # 1차 승인 = 요청 부서 팀장, 2차 승인 = 구매 담당 조직(P100)
         self.assertEqual(self.as_("P10007", "POST", f"/purchase/purchase-requests/{key}/review", {})[0], 403)
         st, got = self.as_("M10021", "POST", f"/purchase/purchase-requests/{key}/review", {"comment": "확인했습니다"})
@@ -76,41 +73,21 @@ class VdfRfqTest(unittest.TestCase):
         st, got = self.as_("P10007", "POST", f"/purchase/purchase-requests/{key}/approve", {})
         self.assertEqual([a["comment"] for a in got["approvals"]], ["확인했습니다", "2차 승인(구매팀)"])
 
-    def test_pr_and_rfq_are_many_to_many(self):
-        a = self.approved_pr([{"item_code": "MAT-100110", "qty": 4, "line_no": 10}, {"item_code": "MAT-300106", "qty": 2, "line_no": 20}])
+    def test_rfq_rejects_multiple_requisitions(self):
+        a = self.approved_pr([{"item_code": "MAT-100110", "qty": 4, "line_no": 10},
+                              {"item_code": "MAT-300106", "qty": 2, "line_no": 20}])
         b = self.approved_pr([{"item_code": "MAT-100110", "qty": 3, "line_no": 10}])
-        x = self.rfq({"rfq_type": "STANDARD", "lines": [{"request_key": a, "request_line": 10}, {"request_key": b, "request_line": 10}],
-                      "suppliers": [{"supplier": "V14"}]})  # 두 PR → RFQ 하나
-        y = self.rfq({"rfq_type": "STANDARD", "lines": [{"request_key": a, "request_line": 20}], "suppliers": [{"supplier": "V16"}]})  # PR 하나 → RFQ 둘
-        self.assertEqual(x["request_keys"], sorted([a, b]))
-        st, pa = self.buyer("GET", f"/purchase/purchase-requests/{a}")
-        self.assertEqual(sorted(r["name"] for r in pa["rfqs"]), sorted([x["name"], y["name"]]))
-        self.assertEqual(len(pa["documents"]), 2)
-        self.assertEqual(self.buyer("POST", "/purchase/rfqs", {"rfq_type": "STANDARD", "title": "t", "due_at": later(3),
-                                                                "lines": [{"request_key": a, "request_line": 10, "qty": 5}]})[0], 409, "PR 잔량보다 많이 요청 불가")
-
-        def offer(doc, lines):
-            st, o = self.buyer("POST", f"/purchase/purchase-orders/{doc['order_id']}/offers", {"external_number": "Q", "valid_till": later(30), "lines": [
-                {"order_line": n, "offered_qty": q, "unit_minor": 80000, "delivery_on": later(14)} for n, q in lines]})
-            self.assertEqual(st, 201, o)
-            return o
-        ox, oy = offer(x["documents"][0], [(10, 4), (20, 3)]), offer(y["documents"][0], [(10, 2)])
-        # Ven:Fit 은 PR 별로 본다: 묶인 RFQ 의 견적도 그 PR 품목만, 합계도 그 품목만
-        st, ca = self.api("GET", f"/purchase/purchase-requests/{a}/offers", X_Erp_User="C01/AS/P10031")
-        got = {o["offer_id"]: o for o in ca["offers"]}
-        self.assertEqual([ln["request_line"] for ln in got[ox["offer_id"]]["lines"]], [f"{a}/10"])
-        self.assertEqual(got[ox["offer_id"]]["total"]["net_minor"], 320000)
-        self.assertEqual(sorted(got[ox["offer_id"]]["request_keys"]), sorted([a, b]))
-        st, cb = self.api("GET", f"/purchase/purchase-requests/{b}/offers", X_Erp_User="C01/AS/P10031")
-        self.assertEqual([[ln["request_line"] for ln in o["lines"]] for o in cb["offers"]], [[f"{b}/10"]])
-        body = {"request_key": b, "approval_key": f"h-{b}", "selection_reason": "단가", "offer_ids": [oy["offer_id"]]}
-        self.assertEqual(self.api("POST", "/purchase/quote-handoffs", body, X_Erp_User="C01/AS/P10031")[0], 400, "다른 PR 견적은 거절")
-        st, h = self.api("POST", "/purchase/quote-handoffs", {**body, "offer_ids": [ox["offer_id"]]}, X_Erp_User="C01/AS/P10031")
-        self.assertEqual((st, [ln["request_line"] for ln in h["offers"][0]["lines"]]), (201, [f"{b}/10"]))
-        # 묶인 RFQ 로 발주하면 두 PR 잔량이 같이 준다
-        self.assertEqual(self.buyer("POST", f"/purchase/purchase-orders/{x['documents'][0]['order_id']}/award", {"offer_id": ox["offer_id"]})[0], 200)
-        rem = lambda k: [ln["remaining"] for ln in self.buyer("GET", f"/purchase/purchase-requests/{k}")[1]["lines"]]
-        self.assertEqual((rem(a), rem(b)), ([0, 2], [0]))
+        status, error = self.buyer("POST", "/purchase/rfqs", {
+            "rfq_type": "STANDARD", "title": "다중 PR", "due_at": later(3),
+            "lines": [{"request_key": a, "request_line": 10}, {"request_key": b, "request_line": 10}],
+            "suppliers": [{"supplier": "V14"}],
+        })
+        self.assertEqual((status, error["error"]["code"]), (422, "RFQ_INPUT_INVALID"))
+        for item, supplier in ((10, "V14"), (20, "V16")):
+            self.rfq({"rfq_type": "STANDARD", "lines": [{"request_key": a, "request_line": item}],
+                      "suppliers": [{"supplier": supplier}]})
+        self.assertEqual(len(self.buyer("GET", f"/purchase/purchase-requests/{a}")[1]["rfqs"]), 2)
+        self.assertEqual(self.buyer("GET", f"/purchase/purchase-requests/{b}")[1]["rfqs"], [])
 
     def test_responses_partial_substitute_and_unregistered_award(self):
         key = self.approved_pr([{"item_code": "MAT-100110", "qty": 2, "line_no": 10},
@@ -132,11 +109,10 @@ class VdfRfqTest(unittest.TestCase):
         st, err = award({})
         self.assertEqual(st, 409, err)
         self.assertIn("미등록 자재", err["error"]["message"])
-        self.assertEqual(self.web("PUT", "/master/admin/items", {"code": "MAT-500110", "name": "피라니 진공 게이지", "specification": "5×10⁻⁴~1,000 Torr, DC 24V, 0~10V", "uom_code": "EA"},
-                                  X_Erp_User="C01/HQ/admin")[0], 200)
+        self.assertEqual(self.web["admin"]("PUT", "/master/admin/items", {"code": "MAT-500110", "name": "피라니 진공 게이지", "specification": "5×10⁻⁴~1,000 Torr, DC 24V, 0~10V", "uom_code": "EA"})[0], 200)
         st, po = award({"lines": [{"order_line": 10}, {"order_line": 20, "item_code": "MAT-500110"}]})
         self.assertEqual((st, [ln["item_code"] for ln in po.get("lines", [])]), (200, ["MAT-100110", "MAT-500110"]), po)
-        self.assertIn("MAT-500110", [h["item_code"] for h in self.api("GET", "/purchase/purchase-history?supplier=V07", X_Erp_User="C01/AS/P10031")[1]])
+        self.assertIn("MAT-500110", [h["item_code"] for h in self.web["P10031"]("GET", "/purchase/purchase-history?supplier=V07")[1]])
 
     def test_capex_requirements_and_responses(self):
         key = self.approved_pr([{"item_code": "MAT-100110", "qty": 1, "line_no": 10}])
@@ -155,11 +131,15 @@ class VdfRfqTest(unittest.TestCase):
         self.assertEqual((st, err["error"].get("missing")), (400, ["설치비", "시운전 비용"]))
         st, o = post({"performance_ok": True, "warranty_period": "2년", "install_minor": 300000, "commissioning_minor": 200000})
         self.assertEqual((st, o["total"]["charges_minor"]), (201, 500000), o)
+        from vdf.common import doc_no  # 서비스 주소를 읽는 모듈이라 start() 뒤에 가져온다
+        history = [h["reason"] for h in self.buyer("GET", f"/purchase/purchase-orders/{doc}")[1]["history"]]
+        self.assertEqual(history[0], f"{doc_no('RFQ', doc)} 발송 건 생성 (V14)", "변경 기록에는 내부 이름 대신 SAP RFQ 번호")
 
     def test_rfq_mail_body_follows_policy_and_hides_pr_link(self):
-        st, mail = self.api("POST", "/mail/documents", {"order_id": 1}, X_Erp_User="C01/AS/P10031")
+        st, mail = self.web["P10031"]("POST", "/mail/documents", {"order_id": 1})
         self.assertEqual(st, 201, mail)
-        for text in ("RFQ-20261207-001 (일반 물품 견적)", "견적 제출 기한: 2026-12-10 18:00", "구매기업: VDF디스플레이", "30. 피라니 진공 게이지",
+        self.assertEqual(mail["subject"], "[VDF디스플레이] 견적 요청 7000000001", "내부 이름(RFQ-…-V14) 대신 SAP RFQ 번호")
+        for text in ("견적요청서 7000000001 (일반 물품 견적)", "견적 제출 기한: 2026-12-10 18:00", "구매기업: VDF디스플레이", "30. 피라니 진공 게이지",
                      "[회신 항목]", "- 배송비 및 부가가치세 포함 여부 명시"):
             self.assertIn(text, mail["body"])
         self.assertNotIn("PR-", mail["body"], "PR 연결은 공급사에게 보이지 않는다")

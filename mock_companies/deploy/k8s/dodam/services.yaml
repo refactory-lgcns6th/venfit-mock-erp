@@ -20,7 +20,7 @@ spec:
         - name: app
           image: mock-erp/dodam-master:dev
           imagePullPolicy: IfNotPresent
-          envFrom: [{configMapRef: {name: erp-env}}, {secretRef: {name: erp-secret}}]
+          envFrom: [{configMapRef: {name: erp-env}}]
           ports: [{containerPort: 8211}]
           readinessProbe: {httpGet: {path: /health, port: 8211}, periodSeconds: 5}
           livenessProbe: {httpGet: {path: /health, port: 8211}, periodSeconds: 20, failureThreshold: 6}
@@ -54,7 +54,7 @@ spec:
         - name: app
           image: mock-erp/dodam-purchase:dev
           imagePullPolicy: IfNotPresent
-          envFrom: [{configMapRef: {name: erp-env}}, {secretRef: {name: erp-secret}}]
+          envFrom: [{configMapRef: {name: erp-env}}]
           ports: [{containerPort: 8212}]
           readinessProbe: {httpGet: {path: /health, port: 8212}, periodSeconds: 5}
           livenessProbe: {httpGet: {path: /health, port: 8212}, periodSeconds: 20, failureThreshold: 6}
@@ -88,7 +88,7 @@ spec:
         - name: app
           image: mock-erp/dodam-receiving:dev
           imagePullPolicy: IfNotPresent
-          envFrom: [{configMapRef: {name: erp-env}}, {secretRef: {name: erp-secret}}]
+          envFrom: [{configMapRef: {name: erp-env}}]
           ports: [{containerPort: 8213}]
           readinessProbe: {httpGet: {path: /health, port: 8213}, periodSeconds: 5}
           livenessProbe: {httpGet: {path: /health, port: 8213}, periodSeconds: 20, failureThreshold: 6}
@@ -117,7 +117,7 @@ spec:
         - name: app
           image: mock-erp/dodam-gateway:dev
           imagePullPolicy: IfNotPresent
-          envFrom: [{configMapRef: {name: erp-env}}, {secretRef: {name: erp-secret}}]
+          envFrom: [{configMapRef: {name: erp-env}}]
           ports: [{containerPort: 8201}]
           readinessProbe: {httpGet: {path: /health, port: 8201}, periodSeconds: 5}
           livenessProbe: {httpGet: {path: /health, port: 8201}, periodSeconds: 20, failureThreshold: 6}
@@ -145,7 +145,7 @@ spec:
         - name: app
           image: mock-erp/dodam-web:dev
           imagePullPolicy: IfNotPresent
-          envFrom: [{configMapRef: {name: erp-env}}, {secretRef: {name: erp-secret}}]
+          envFrom: [{configMapRef: {name: erp-env}}]
           ports: [{containerPort: 8200}]
           readinessProbe: {httpGet: {path: /health, port: 8200}, periodSeconds: 5}
           livenessProbe: {httpGet: {path: /health, port: 8200}, periodSeconds: 20, failureThreshold: 6}
