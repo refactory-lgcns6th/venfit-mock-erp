@@ -74,6 +74,7 @@ curl -s -H "Authorization: Bearer $DODAM_TOKEN" 'http://127.0.0.1:8201/erp/purch
 
 - 토큰은 access token과 서비스에 묶인다. 쿠키는 없다. access token이 바뀌면 CSRF 토큰도 다시 받는다.
 - 서명 키 환경변수는 `VDF_CSRF_KEY`다. 비어 있으면 기동마다 새로 만든다.
+- 어댑터는 403과 `X-CSRF-Token: Required`를 함께 받으면 CSRF 토큰을 다시 받아 한 번만 재시도한다. 이 403은 업무 처리 전에 나므로 재시도해도 중복 등록되지 않는다.
 - 루트 GET 본문은 `{"d": {"EntitySets": [...]}}`다.
 - 근거 테스트: `tests/test_integration_auth.py`(`test_challenge_and_csrf_bound_to_token_and_service`).
 
