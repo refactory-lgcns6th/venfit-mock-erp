@@ -31,8 +31,8 @@ python -B mock_companies\run.py --reset --demo
   - `VDF_CSRF_KEY`: VDF CSRF 서명 키(선택). 비어 있으면 기동마다 새로 만듭니다.
   - 사설 인증서 검증이 필요하면 표준 `SSL_CERT_FILE`을 씁니다.
 - VDF 견적요청 메일 발송은 SMTP `127.0.0.1:1025`와 Mailpit API `http://127.0.0.1:8025`를 씁니다(`VDF_SMTP_HOST`·`VDF_SMTP_PORT`·`VDF_MAILPIT_URL`). 메일 서버를 띄우지 않으면 발송 결과가 `failed`입니다.
-  - Docker로 띄울 때는 컨테이너에서 닿는 주소를 환경변수로 줍니다. Docker Desktop에서 이 컴퓨터의 Mailpit을 쓰면 `VDF_SMTP_HOST=host.docker.internal`, `VDF_MAILPIT_URL=http://host.docker.internal:8025`입니다.
-  - k8s는 `deploy/k8s/vdf/kustomization.yaml`의 같은 값을 바꿉니다.
+  - Docker로 띄울 때는 컨테이너에서 닿는 주소를 환경변수로 줍니다. Docker Desktop에서 이 컴퓨터의 Mailpit을 쓰면 `VDF_SMTP_HOST=host.docker.internal`, `VDF_MAILPIT_URL=http://host.docker.internal:8025`입니다. Linux 서버에서는 이 이름이 통하지 않을 수 있으니 컨테이너에서 닿는 Mailpit 주소를 줍니다.
+  - k8s는 `deploy/k8s/vdf/kustomization.yaml`의 같은 값을 바꿔 push합니다. Argo CD는 로컬 파일이 아니라 원격 브랜치를 읽습니다.
 
 테스트는 서비스를 빈 포트에 띄워 시나리오를 돌립니다. 벤핏이 하는 단계는 연동 gateway로, ERP 직원이 하는 단계는 직원 화면 진입점으로 부릅니다.
 
@@ -114,7 +114,7 @@ python -B -c "import sqlite3; from getpass import getpass; from kit.auth import 
 python -B -c "import sqlite3; from getpass import getpass; from kit.auth import hash_secret; db=sqlite3.connect('data/dodam-master.sqlite3'); db.execute('UPDATE employee SET password_hash=? WHERE company_code=? AND employee_id=?', (hash_secret(getpass()), 'D01', 'E0001')); db.commit()"
 ```
 
-옛 시연 DB에는 연동에 쓰는 사번 계정(`M20101`, `P20101` 등)과 조회 계정(`VENFIT_COMM`, `E0900`)이 없어 연동 호출이 403입니다. `--reset --demo`로 DB를 다시 만들거나, 관리자로 로그인해 그 계정을 등록합니다.
+옛 시연 DB에는 연동에 쓰는 사번 계정(`M20101`, `P20101` 등)과 조회 계정(`VENFIT_COMM`, `E0900`)이 없어 연동 호출이 403입니다. `--reset --demo`로 DB를 다시 만들거나, 관리자로 로그인해 그 계정을 등록합니다. `VENFIT_COMM`의 역할은 `reader`입니다. `E0900`은 사원 등록만으로는 권한이 없으므로 연동할 사업장과 메뉴마다 조회(`read`) 권한도 줍니다.
 
 옛 VDF DB에 사업장만 다른 같은 로그인이 있으면 기준정보 서비스가 DB를 갱신하기 전에 멈추고 그 로그인을 알려 줍니다. 한쪽 로그인을 바꾸거나(구매·메일 DB의 요청자·작성자도 함께) `--reset`으로 DB를 새로 만듭니다.
 
