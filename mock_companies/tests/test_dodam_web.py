@@ -137,8 +137,8 @@ for (const [act, blocked, allowed] of [
     def test_advice_sent_once(self):
         self.node("""
 const s = { sel: "PO1/1" }, cur = "rcv", no = "PO1", line = "1", form = { qty: { value: "2" }, dataset: {} }, sent = [], said = [];
-let cache = {}, same = true, renders = 0, reply;
-const $ = () => form, S = () => "/AS", S_ = () => s, syncTools = () => {}, isSameForm = () => same, hasDraft = () => true;
+let cache = {}, same = true, draft = true, renders = 0, reply;
+const $ = () => form, S = () => "/AS", S_ = () => s, syncTools = () => {}, isSameForm = () => same, hasDraft = () => draft;
 const queue = async fn => fn(), render = async () => { renders++; }, say = m => said.push(m), fail = e => said.push(e.message);
 const api = (...a) => { sent.push(a); return new Promise((ok, no) => { reply = { ok, no }; }); };
 const tick = () => new Promise(r => setTimeout(r, 5));
@@ -154,6 +154,9 @@ const tick = () => new Promise(r => setTimeout(r, 5));
   assert.deepEqual(cache.advice, { sel: "PO1/1", no: "RA1", qty: "2" });
   assert.ok(said.pop().includes("RA1"));
   assert.equal(renders, 0);  // 새로 고른 라인의 입력은 건드리지 않는다
+  form.inert = draft = false; acts.advice();  // 응답 전에 [조회]로 양식이 새로 그려지고 쓰던 입력은 없다
+  reply.ok({ advice_no: "RA2" }); await tick();
+  assert.equal(renders, 1);  // 새 양식에 번호를 채우려고 다시 그린다
 })().catch(e => { console.error(e); process.exit(1); });
 """)
 

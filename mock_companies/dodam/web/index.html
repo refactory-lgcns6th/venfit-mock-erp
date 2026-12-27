@@ -381,7 +381,7 @@ async function run(fn, done, { form, after } = {}) {
       const same = isSameForm(id, form);
       if (same) { delete s.snap; delete s.notes; after?.(r, s); }
       say(typeof done === "function" ? done(r) : done);
-      if (same && cur === id) {
+      if (cur === id && (same || !hasDraft())) {  // 기다리는 동안 새로 그린 화면도 쓰던 입력이 없으면 저장 결과로 다시 그린다
         await render();
         setTimeout(() => queue(() => cur === id && !hasDraft() && render()), 800);
       }
