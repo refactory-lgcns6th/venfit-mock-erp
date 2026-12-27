@@ -4,6 +4,8 @@ FROM python:3.12-slim
 ARG COMPANY
 ARG SERVICE
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 MOCK_ERP_DATA=/data MOCK_ERP_SERVICE=${COMPANY}.${SERVICE}
+# 도담은 현지 시각을 시간대 표시 없이 보내고 ERP 어댑터는 한국 시간으로 읽는다
+ENV TZ=Asia/Seoul
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
