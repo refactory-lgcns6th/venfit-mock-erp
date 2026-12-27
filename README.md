@@ -33,7 +33,7 @@
 <td width="50%" valign="top">
 <a href="docs/images/dodam/d02-rfq-compare.png"><img src="docs/images/dodam/d02-rfq-compare.png" alt="도담푸드 견적접수비교"></a>
 <h3>도담푸드</h3>
-<b>mock 고객사 ERP · 이카운트형 구매·입고</b><br>
+<b>mock 고객사 ERP · 국산 ERP형 구매·입고</b><br>
 청구품의 → 결재 → 견적요청 → 견적접수비교·단가확정 → 발주 → 입고·검사·재고 반영. 사번 × 사업장 × 메뉴 × 행위 권한.<br>
 <sub>직원 화면 <code>:8200</code> · 연동 gateway <code>:8201</code>(Keycloak 토큰) · <a href="mock_companies/README.md#직원-화면">mock_companies</a></sub>
 </td>
@@ -42,7 +42,7 @@
 
 ## 무엇을 만들었나
 
-- **Ven:Fit이 붙을 고객사 ERP를 진짜처럼.** VDF(SAP S/4HANA형)과 도담(이카운트형)은 서로 모르는 두 회사입니다. DB, Kafka, 네트워크, 권한 모델이 모두 따로이고, 직원은 ERP 계정으로 로그인해 실제 ERP 화면 배치를 따른 화면을 씁니다.
+- **Ven:Fit이 붙을 고객사 ERP를 진짜처럼.** VDF(SAP S/4HANA형)과 도담(국산 ERP형)은 서로 모르는 두 회사입니다. DB, Kafka, 네트워크, 권한 모델이 모두 따로이고, 직원은 ERP 계정으로 로그인해 실제 ERP 화면 배치를 따른 화면을 씁니다.
 - **Ven:Fit 전용 연동 gateway 하나.** 회사마다 gateway가 허용 목록에 있는 경로만 엽니다. Ven:Fit은 Keycloak이 발급한 ERP용 토큰(`Authorization: Bearer`)으로 그 직원의 권한만 씁니다. Ven:Fit이 쓰는 일은 구매요청 등록, 견적요청 메일(VDF), 공급사 견적 기록, 업체 선정(VDF 낙찰·도담 단가확정), 조회입니다. 승인·발주·입고는 회사 직원이 합니다. 같은 외부 참조로 다시 보내면 한 번만 처리합니다.
 - **마이크로서비스와 이벤트.** 서비스 10개(회사마다 기준정보·구매·메일/입고·gateway·web)가 각자 DB를 갖고, 조회는 내부 API로, 상태 변화는 트랜잭셔널 아웃박스를 거친 Kafka 이벤트로 알립니다. 같은 이벤트가 두 번 와도 한 번만 반영합니다.
 - **GitOps 배포.** kind 클러스터에 Argo CD가 회사별 네임스페이스로 배포하고, NetworkPolicy로 회사끼리 막습니다. 로컬에서도 `pip install -r mock_companies/requirements.txt`만 설치하면 같은 주소에 뜹니다.

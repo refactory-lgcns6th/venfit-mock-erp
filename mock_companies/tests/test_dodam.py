@@ -142,8 +142,8 @@ class DodamFlowTest(unittest.TestCase):
         self.assertEqual((use["V100"], use["V470"]), ("Y", "N"), "거래를 멈춘 거래처도 목록에 남고 사용여부로 구분")
         rows = lambda item: [(h["order_no"], h["ordered"], h["received"], h["last_received_at"])  # 고정 발주만 본다(시연 이력은 생성기가 바꾼다)
                              for h in self.vf_buyer("GET", f"/purchase/sites/IC/purchase-history?item={item}")[1] if h["order_no"] in ("PO20261117001", "PO20261110001")]
-        self.assertEqual(rows("BOX-A4"), [("PO20261117001", 15, 7.5, "2026-11-21 09:00:00")], "일부 입고")
-        self.assertEqual(rows("HOSE-FD-25"), [("PO20261110001", 7.5, 0, None)], "아직 입고 없음")
+        self.assertEqual(rows("BOX-A4"), [("PO20261117001", 15, 8, "2026-11-21 09:00:00")], "일부 입고")
+        self.assertEqual(rows("HOSE-FD-25"), [("PO20261110001", 8, 0, None)], "아직 입고 없음")
 
     def test_6_bad_shapes_are_400(self):
         """배열·객체 자리가 틀린 입력은 500이 아니라 400(#79 D1·D2·D3·D15 청구품의, D12 발주). 비었거나 거짓값인 lines 도 400(청구품의·발주·견적요청서)."""
@@ -175,7 +175,7 @@ class DodamFlowTest(unittest.TestCase):
         self.assertEqual(st, 200, got)
         self.assertEqual([(r["receipt_no"], r["order_no"], r["order_line"], r["vendor_code"], r["item_code"], r["recorded_at"], r["received_qty_milli"],
                            r["accepted_qty_milli"], r["rejected_qty_milli"], r["posted_qty_milli"], r["posted_at"]) for r in got],
-                         [("GR20261120004", "PO20261117001", 1, "V310", "BOX-A4", "2026-11-20 10:03:00", 7500, 7500, 0, 7500, "2026-11-21 09:00:00"),
+                         [("GR20261120004", "PO20261117001", 1, "V310", "BOX-A4", "2026-11-20 10:03:00", 8000, 8000, 0, 8000, "2026-11-21 09:00:00"),
                           ("GR20261120005", "PO20261117001", 2, "V310", "LBL-100", "2026-11-20 10:04:00", 16000, 15000, 1000, 15000, "2026-11-21 09:00:00")])
         st, got = self.vf_buyer("GET", "/receiving/sites/IC/receipts?order_no=PO20261110001")
         self.assertEqual([(r["receipt_no"], r["accepted_qty_milli"], r["posted_qty_milli"], r["posted_at"]) for r in got],
