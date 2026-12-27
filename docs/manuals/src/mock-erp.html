@@ -164,25 +164,25 @@ kind delete cluster --name mock-erp  <span class="c"># 지우기 (DB도 같이 �
 
 <section>
   <h2><span class="no">4</span>VDF디스플레이 화면</h2>
-  <p>SAP Fiori 배치를 따랐습니다: 셸 바, Launchpad 타일 홈, 목록(필터 바·표 툴바), 객체 페이지(머리·진행 단계·탭·변경 기록, 폭 1534px 이상이면 기록이 오른쪽). 메뉴는 구매 요청 관리(F2229), 견적 요청 관리(F2049), 공급사 견적 관리(F1991), 구매 오더 관리(F0842A), 메일함, 연동 메시지, 기준정보입니다. 문서번호는 10자리이고 화면에는 앞 0 없이 보입니다.</p>
+  <p>SAP Fiori 배치를 따랐습니다: 셸 바, Launchpad 타일 홈, 목록(필터 바·표 툴바), 객체 페이지(머리·진행 단계·탭·변경 기록, 폭 1534px 이상이면 기록이 오른쪽). 메뉴는 구매 요청 관리(F2229), 견적 요청 관리(F2049), 공급사 견적 관리(F1991), 구매 오더 관리(F0842A), 메일함, 연동 메시지, 기준정보입니다. 문서번호는 10자리이고 화면에는 앞 0 없이 보입니다. 상태는 SAP 영문 이름 뒤에 작은 한글 설명을 붙입니다.</p>
   <ol class="steps">
     <li>요청자가 구매요청을 등록합니다. 요청 부서 팀장이 1차 승인, 사업장 구매팀이 2차 승인합니다. 요청자 본인은 승인 뒤라도 발주 전이면 사유를 적어 품목을 삭제할 수 있습니다(발주·삭제된 행은 409).</li>
     <li>구매 담당자가 견적요청 메일을 승인·발송하면 RFQ가 발행됩니다.</li>
-    <li>공급사 견적을 기록하고 비교한 뒤 낙찰합니다. 낙찰은 구매 오더를 만들지 않습니다. 구매 오더는 구매 담당자가 따로 만듭니다.</li>
+    <li>공급사 견적을 기록하고 비교한 뒤 낙찰합니다. 비교표에는 배송비를 더한 총액, 요구 납기보다 늦은 견적의 <b>납기 초과</b>, 비교할 수 있는 견적이 2개 이상일 때 <b>최저가</b>가 보입니다. 낙찰은 구매 오더를 만들지 않습니다. 구매 오더는 구매 담당자가 따로 만듭니다.</li>
   </ol>
-  <figure><div class="crop" style="aspect-ratio:1440/900"><img src="../../images/vdf/v02-launchpad.png" alt="VDF Launchpad"></div><figcaption><b>그림 4-1</b> Launchpad. 앱 타일 아래에 영문 앱 이름과 F-코드.</figcaption></figure>
+  <figure><div class="crop" style="aspect-ratio:1440/900"><img src="../../images/vdf/v02-launchpad.png" alt="VDF Launchpad"></div><figcaption><b>그림 4-1</b> Launchpad. 앱 타일에 영문 앱 이름과 F-코드, 역할에 맞는 할 일 건수.</figcaption></figure>
 </section>
 
 <section>
-  <figure><div class="crop" style="aspect-ratio:1440/900"><img src="../../images/vdf/v03-pr-list.png" alt="VDF 구매 요청 관리 목록"></div><figcaption><b>그림 4-2</b> 구매 요청 관리 목록. 위 필터 바, 아래 표.</figcaption></figure>
+  <figure><div class="crop" style="aspect-ratio:1440/900"><img src="../../images/vdf/v03-pr-list.png" alt="VDF 구매 요청 관리 목록"></div><figcaption><b>그림 4-2</b> 구매 요청 관리 목록. 위 필터 바, 아래 표. 필요 납기가 지난 미완료 요청은 날짜가 빨간색입니다.</figcaption></figure>
   <figure><div class="crop" style="aspect-ratio:1440/900"><img src="../../images/vdf/v04-pr-detail.png" alt="VDF 구매요청 상세"></div><figcaption><b>그림 4-3</b> 구매요청 상세. 머리의 진행 단계, 탭 섹션, 승인 이력.</figcaption></figure>
 </section>
 
 <section>
   <h2><span class="no">5</span>도담푸드 화면</h2>
-  <p>왼쪽 트리 메뉴, 위의 열린 화면 탭과 툴바, 조회조건, 왼쪽 목록 + 오른쪽 상세를 따랐습니다. 구매 메뉴는 <b>청구품의등록 → 청구품의승인 → 견적요청등록 → 견적접수비교 → 발주등록 → 입고처리</b>입니다. 청구품의는 <code>PUR_REQ create</code> 권한이 있는 작성자 본인이 승인 뒤라도 발주 전이면 사유를 적어 품목을 삭제할 수 있습니다(발주·삭제된 행과 종결 품의는 409).</p>
+  <p>왼쪽 트리 메뉴, 위의 열린 화면 탭과 툴바, 조회조건, 왼쪽 목록 + 오른쪽 상세를 따랐습니다. 구매 메뉴는 <b>청구품의등록 → 청구품의승인 → 견적요청등록 → 견적접수비교 → 발주등록 → 입고처리</b>입니다. 청구품의는 <code>PUR_REQ create</code> 권한이 있는 작성자 본인이 승인 뒤라도 발주 전이면 사유를 적어 품목을 삭제할 수 있습니다(발주·삭제된 행과 종결 품의는 409). 쓰던 양식은 다른 화면 탭에 다녀와도 남고, 툴바의 [저장]은 지금 보이는 양식만 저장합니다.</p>
   <ol class="steps">
-    <li>구매팀(<code>E2001</code>)이 <b>견적접수비교</b>에서 공급사 응답을 등록하고 품목별로 비교합니다.</li>
+    <li>구매팀(<code>E2001</code>)이 <b>견적접수비교</b>에서 공급사 응답을 등록하고 품목별로 비교합니다. 요구 납기보다 늦으면 <b>납기 초과</b>가 보입니다.</li>
     <li>고른 견적으로 <b>단가확정</b>합니다. 품의 품목마다 유효한 확정은 하나이고, 바꾸면 이전 확정은 기록으로 남습니다.</li>
     <li><b>발주등록</b>에서 확정 건을 불러와 발주합니다. 단가확정은 발주를 만들지 않습니다.</li>
   </ol>

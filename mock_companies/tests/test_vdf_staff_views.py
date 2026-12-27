@@ -53,6 +53,89 @@ msgList({q: "0010001042"}).then(() => {
                        encoding="utf-8", check=True)
 
     @unittest.skipUnless(shutil.which("node"), "화면 스크립트를 실행할 Node.js 필요")
+    def test_staff_screen_helpers_badges_totals_lowest_and_mail_retry(self):
+        screen = (Path(__file__).resolve().parents[1] / "vdf/web/index.html").read_text(encoding="utf-8")
+        self.assertNotIn("@keyframes live", screen)
+        self.assertNotIn("const ongoing", screen)
+        script = screen[screen.index("<script>") + 8:screen.rindex("</script>")]
+        slice_a = script[script.index("const NO = "):script.index("const ROLES = ")]
+        slice_b = script[script.index("const esc = "):script.index("const files = ")]
+        slice_c = script[script.index("const prOverdue = "):script.index("async function prList(")]
+        slice_d = script[script.index("const grandTotal = "):script.index("async function rfqForm(")]
+        slice_e = script[script.index("async function sendMail("):script.index("async function dlgAct(")]
+        run = r"""
+const assert = require("node:assert/strict");
+let me = {}, accounts = [], suppliers = [{ code: "V05", name: "청정필터텍" }], cache = {};
+const quoteAmount = (n, currency) => n == null ? "미확인" : currency === "KRW" ? won(n) : `${n.toLocaleString("ko-KR")} ${esc(currency)} (최소 단위)`;
+const prevDay = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
+// 1. 공급사명
+assert.equal(supName("V05"), "V05 청정필터텍");
+assert.equal(supName("V99"), "V99");
+// 2. 상태 배지 (SAP 영문 + 한글 설명, live 없음)
+assert.match(badge("pr", "10"), /Awaiting Approval.*<small>1차 승인 대기<\/small>/);
+assert.match(badge("pr", "20"), /Awaiting Approval.*<small>2차 승인 대기<\/small>/);
+assert.match(badge("pr", "30"), /Approved.*<small>승인 완료<\/small>/);
+assert.match(badge("pr", "done"), /Follow on Document Created.*<small>발주 완료<\/small>/);
+assert.match(badge("rfq", "draft"), /In Preparation.*<small>발송 전<\/small>/);
+assert.match(badge("rfq", "sent"), /Published.*<small>발송됨<\/small>/);
+assert.match(badge("rfq", "purchase"), /Completed.*<small>발주됨<\/small>/);
+assert.match(badge("rfq", "cancel"), /Deleted.*<small>취소<\/small>/);
+assert.match(badge("qt", "Submitted"), /Submitted.*<small>제출됨<\/small>/);
+assert.match(badge("qt", "Awarded"), /Awarded.*<small>낙찰<\/small>/);
+assert.match(badge("qt", "Cancelled"), /Completed.*<small>닫힘<\/small>/);
+assert.match(badge("po", "unsent"), /Not Yet Sent.*<small>발주서 미발송<\/small>/);
+assert.match(badge("po", "sent"), /Sent.*<small>발주서 발송<\/small>/);
+assert.match(badge("po", "cancel"), /Deleted.*<small>취소<\/small>/);
+assert.doesNotMatch(badge("pr", "10"), /\blive\b/);
+// 7. 비교표 총액 및 최저가
+assert.equal(grandTotal({ currency: "KRW", total: { gross_minor: 110000, net_minor: 100000, charges_minor: 5000 } }), "115,000원");
+assert.equal(grandTotal({ currency: "KRW", total: { gross_minor: null, net_minor: 100000, charges_minor: 5000 } }), "105,000원 <small>부가세 별도</small>");
+assert.equal(grandTotal({ currency: "KRW", total: { gross_minor: null, net_minor: null, charges_minor: 5000 } }), "미확인");
+assert.equal(grandTotal({ currency: "USD", total: { gross_minor: 1000, net_minor: 1000, charges_minor: 50 } }), "1,050 USD (최소 단위)");
+const ln = { line_no: 10, qty_milli: 10000 };
+const mk = (state, currency, offered_milli, is_substitute, net_minor) =>
+  ({ state, offer: { currency, lines: [{ order_line: 10, offered_milli, is_substitute, net_minor }] } });
+const tied = [mk("sent", "KRW", 10000, false, 50000), mk("sent", "KRW", 10000, false, 50000),
+  mk("sent", "KRW", 10000, true, 10000), mk("sent", "USD", 10000, false, 10000),
+  mk("sent", "KRW", 5000, false, 10000), mk("cancel", "KRW", 10000, false, 10000)];
+assert.equal(lowestNet(ln, tied), 50000);
+assert.deepEqual(tied.map(s => eligibleLine(ln, s, s.offer.lines[0]) && s.offer.lines[0].net_minor === 50000), [true, true, false, false, false, false]);
+assert.equal(lowestNet(ln, [tied[0], tied[2], tied[3]]), null);
+// 11. 납기 경과
+assert.equal(prOverdue({ deleted: false, status: { code: "10" }, lines: [{ remaining: 1 }], need_by: prevDay }), true);
+assert.equal(prOverdue({ deleted: false, status: { code: "30" }, lines: [{ remaining: 0 }], need_by: prevDay }), false);
+assert.equal(prOverdue({ deleted: true, status: { code: "10" }, lines: [{ remaining: 1 }], need_by: prevDay }), false);
+assert.equal(prOverdue({ deleted: false, status: { code: "10" }, lines: [{ remaining: 1 }], need_by: today() }), false);
+// 9. 메일 수정 후 승인·발송 실패 시 revision/state 재시도
+const calls = [];
+let failApprove = true, failDispatch = true;
+const api = async (m, p, b) => {
+  calls.push([m, p, b?.revision]);
+  if (m === "PUT") return { ...cache.mail, ...b, revision: b.revision + 1 };
+  if (p.endsWith("/approve")) { if (failApprove) { failApprove = false; throw new Error("approve fail"); } return { ...cache.mail, state: "queued" }; }
+  if (p.endsWith("/dispatch")) { if (failDispatch) { failDispatch = false; throw new Error("dispatch fail"); } return { ...cache.mail, state: "queued" }; }
+};
+const f = { recipient: { value: "a@b.c", disabled: false }, subject: { value: "새제목", disabled: false }, body: { value: "본문", disabled: false } };
+cache.mail = { id: 7, recipient: "a@b.c", subject: "구제목", body: "본문", revision: 1, state: "draft" };
+(async () => {
+  await assert.rejects(sendMail(f), /approve fail/);
+  assert.equal(cache.mail.revision, 2);
+  await assert.rejects(sendMail(f), /dispatch fail/);
+  assert.equal(cache.mail.state, "queued");
+  await sendMail(f);
+  assert.deepEqual(calls, [
+    ["PUT", "/mail/documents/7", 1],
+    ["POST", "/mail/documents/7/approve", 2],
+    ["POST", "/mail/documents/7/approve", 2],
+    ["POST", "/mail/documents/7/dispatch", undefined],
+    ["POST", "/mail/documents/7/dispatch", undefined],
+  ]);
+})().catch(e => { console.error(e); process.exit(1); });
+"""
+        subprocess.run(["node", "-"], input="\n".join((slice_a, slice_b, slice_c, slice_d, slice_e, run)), text=True,
+                       encoding="utf-8", check=True)
+
+    @unittest.skipUnless(shutil.which("node"), "화면 스크립트를 실행할 Node.js 필요")
     def test_send_all_skips_old_draft_when_line_deleted(self):
         screen = (Path(__file__).resolve().parents[1] / "vdf/web/index.html").read_text(encoding="utf-8")
         start_at = screen.index("async function sendAll(")
@@ -73,6 +156,32 @@ const send = async deleted => {
 })().catch(e => { console.error(e); process.exit(1); });
 """
         subprocess.run(["node", "-"], input=screen[start_at:screen.index("async function supDialog(", start_at)] + run,
+                       text=True, encoding="utf-8", check=True)
+
+    @unittest.skipUnless(shutil.which("node"), "화면 스크립트를 실행할 Node.js 필요")
+    def test_retype_restores_type_only_fields(self):
+        screen = (Path(__file__).resolve().parents[1] / "vdf/web/index.html").read_text(encoding="utf-8")
+        start_at = screen.index("async function retypeRfq(")
+        run = r"""
+const assert = require("node:assert/strict");
+const only = { STANDARD: "a_std", CUSTOM: "a_custom" }, trail = [{}], cache = { cand: ["쓰던 목록"] };
+let form;
+const make = type => {
+  const elements = ["title", only[type]].map(name => ({ name, type: "text", value: "" }));
+  for (const e of [...elements]) elements[e.name] = e;
+  return { elements };
+};
+const $ = () => form, render = async () => { assert.equal(trail[0].cand, cache.cand); form = make(trail[0].type); };
+const retype = value => retypeRfq({ form, value });
+(async () => {
+  form = make("STANDARD"); form.elements.title.value = "제목"; form.elements.a_std.value = "규격";
+  await retype("CUSTOM"); form.elements.a_custom.value = "도면"; form.elements.title.value = "새 제목";
+  await retype("STANDARD"); assert.deepEqual([form.elements.title.value, form.elements.a_std.value], ["새 제목", "규격"]);
+  await retype("CUSTOM"); assert.equal(form.elements.a_custom.value, "도면");
+  assert.equal("cand" in trail[0], false);  // 유형을 바꾸는 동안만 쓰던 목록을 씀
+})().catch(e => { console.error(e); process.exit(1); });
+"""
+        subprocess.run(["node", "-"], input=screen[start_at:screen.index('document.addEventListener("invalid"', start_at)] + run,
                        text=True, encoding="utf-8", check=True)
 
     def create_pr(self, ref):
