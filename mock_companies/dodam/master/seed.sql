@@ -160,10 +160,6 @@ UPDATE employee SET password_hash=CASE employee_id
  WHEN 'E9004' THEN 'pbkdf2_sha256$600000$478f7ba96fec505e8c4d7ea391593cf7$94ba1d94cd912c93034e3c44db3bc18101d538e9a773b7739cdcc75af2f83c1b'
  END WHERE company_code='D01';
 
-UPDATE employee SET api_key_version=1,
- api_key_hash='pbkdf2_sha256$1$257467d2c36d901c6ec2503edf118a08$7e09ae9ee17866b7dc072c35eb1df25e099b66d6d99a2b619ec6251addefc795'
-WHERE company_code='D01' AND employee_id='E0900';
-
 -- ===== 아래는 dodam/make_seed.py 생성분이다. 직접 고치지 말고 생성기를 고쳐 다시 만든다 =====
 INSERT INTO item(company_code,item_code,name,spec,uom_code,pack_uom_code,pack_qty_milli) VALUES
  ('D01','PK-POUCH-1K','스탠딩 지퍼 파우치','PET/AL/PE, 1kg용, 4도 인쇄','EA','BX',500000),

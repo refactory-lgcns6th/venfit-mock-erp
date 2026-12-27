@@ -11,4 +11,4 @@ configMapGenerator:
       - DODAM_RECEIVING_URL=http://receiving:8213
       - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
       - DODAM_SEED=0  # 빈 ERP 로 시작. 시연 데이터는 local-up.ps1 -Demo (Application 의 kustomize patch, PVC 가 비어 있을 때만 들어감)
-      - DODAM_SESSION_IDLE_MIN=30  # mock 가정: 기본 세션 유휴 시간(분)
+      - ERP_TOKEN_ISSUER=  # Keycloak 발급자 주소가 확정되면 채운다(비어 있으면 연동 호출 거절)

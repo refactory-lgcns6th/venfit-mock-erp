@@ -10,12 +10,15 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
-from base64 import b64encode
+import uuid
 from datetime import date, timedelta
 from functools import lru_cache
 from http.cookiejar import CookieJar
 from pathlib import Path
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import urlencode
+
+import jwt
+from cryptography.hazmat.primitives.asymmetric import rsa
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -27,6 +30,23 @@ def _free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+# Keycloak 대역: 테스트 안에서 만든 키로 서명하고 공개키 목록을 띄운다.
+ISSUER = "http://keycloak.test/realms/venfit"
+SIGNING_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+
+def jwks(**keys) -> dict:
+    return {"keys": [{**jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key(), as_dict=True), "kid": kid, "use": "sig", "alg": "RS256"}
+                     for kid, key in (keys or {"test": SIGNING_KEY}).items()]}
+
+
+def erp_token(emp, aud, scope="erp.write", key=None, kid="test", **claims) -> str:
+    """ERP용 토큰. 값이 None 인 클레임은 뺀다."""
+    now = int(time.time())
+    claims = {"iss": ISSUER, "aud": aud, "iat": now, "exp": now + 3600, "jti": str(uuid.uuid4()), "empNo": emp, "scope": scope, **claims}
+    return jwt.encode({k: v for k, v in claims.items() if v is not None}, key or SIGNING_KEY, "RS256", headers={"kid": kid})
 
 
 def start() -> dict:
@@ -44,7 +64,12 @@ def start() -> dict:
         if svc not in ("gateway", "web"):
             os.environ[f"{company.upper()}_{svc.upper()}_DB"] = str(data / f"{name}.sqlite3")
     import importlib
-    from kit.web import serve
+    from kit.web import App, serve
+    keycloak = App("keycloak")
+    keycloak.route("GET", "/certs")(lambda req: jwks())
+    certs = serve(keycloak, "127.0.0.1", 0, background=True)
+    os.environ["ERP_TOKEN_ISSUER"] = ISSUER
+    os.environ["ERP_TOKEN_JWKS_URL"] = f"http://127.0.0.1:{certs.server_port}/certs"
     for name, (module, _) in SERVICES.items():
         serve(importlib.import_module(module).app, "127.0.0.1", ports[name], background=True)
     # vdf/dodam = Ven:Fit 이 붙는 외부 API, *_web = 회사 직원용 진입점
@@ -121,10 +146,6 @@ class StaffClients:
         return self.clients[user]
 
 
-OAUTH = "/sap/bc/sec/oauth2"
-REDIRECT = "http://127.0.0.1:3000/erp/vdf/callback"
-
-
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
@@ -142,41 +163,6 @@ def raw_http(base, method, path, form=None, headers=None):
         response = exc
     with response:
         return response.code, response.read(), response.headers
-
-
-def basic_headers(login, password):
-    return {"Authorization": "Basic " + b64encode(f"{login}:{password}".encode()).decode()}
-
-
-def vdf_comm_headers():
-    return basic_headers("VENFIT_COMM", "Comm!2026")
-
-
-def authorize_vdf(base, login, scope, password=DEMO_PASSWORD, decision="allow"):
-    root = base.removesuffix("/api")
-    params = {"response_type": "code", "client_id": "VENFIT", "redirect_uri": REDIRECT,
-              "scope": scope, "state": "consent-test"}
-    status, _, _ = raw_http(root, "GET", OAUTH + "/authorize?" + urlencode(params))
-    assert status == 200, (status, params)
-    return raw_http(root, "POST", OAUTH + "/authorize",
-                    {**params, "decision": decision, "login": login, "password": password})
-
-
-def exchange_vdf(base, form):
-    status, data, _ = raw_http(base.removesuffix("/api"), "POST", OAUTH + "/token", form,
-                               basic_headers("VENFIT", "venfit-demo-secret"))
-    return status, json.loads(data)
-
-
-def vdf_tokens(base, login, scope):
-    status, data, headers = authorize_vdf(base, login, scope)
-    assert status == 302, (status, data)
-    query = parse_qs(urlsplit(headers["Location"]).query)
-    assert query["state"] == ["consent-test"], query
-    status, tokens = exchange_vdf(base, {"grant_type": "authorization_code", "code": query["code"][0],
-                                         "redirect_uri": REDIRECT})
-    assert status == 200, (status, tokens)
-    return tokens
 
 
 class VdfClient(Client):
@@ -198,45 +184,15 @@ class VdfClient(Client):
         return super().__call__(method, path, body, **headers)
 
 
+def bearer(token):
+    return {"Authorization": "Bearer " + token}
+
+
 @lru_cache
 def vdf_client(base, login):
-    from vdf.gateway.app import SCOPES
-    tokens = vdf_tokens(base, login, " ".join(sorted(SCOPES)))
-    return VdfClient(base, {"Authorization": "Bearer " + tokens["access_token"]})
-
-
-def dodam_api_key(emp):
-    status, key = Client(os.environ["DODAM_MASTER_URL"], {})("POST", f"/internal/auth/api-key/{emp}")
-    assert status == 200, (status, key)
-    return key["api_cert_key"]
-
-
-def dodam_login(base, emp, key):
-    api = Client(base.removesuffix("/erp"), {})
-    status, zone = api("POST", "/OAPI/V2/Zone", {"COM_CODE": "D01"})
-    assert status == 200, (status, zone)
-    data = zone["Data"]
-    return api("POST", "/OAPI/V2/OAPILogin",
-               {"COM_CODE": data["COM_CODE"], "USER_ID": emp, "API_CERT_KEY": key,
-                "LAN_TYPE": "ko-KR", "ZONE": data["ZONE"]})
-
-
-class DodamClient(Client):
-    def __init__(self, base, session_id):
-        super().__init__(base, {})
-        self.session_id = session_id
-
-    def __call__(self, method, path, body=None, **headers):
-        joiner = "&" if "?" in path else "?"
-        return super().__call__(method, path + joiner + urlencode({"SESSION_ID": self.session_id}), body, **headers)
-
-
-def dodam_session(base, emp, key):
-    status, login = dodam_login(base, emp, key)
-    assert status == 200, (status, login)
-    return DodamClient(base, login["Data"]["Datas"]["SESSION_ID"])
+    return VdfClient(base, bearer(erp_token(login, "erp-vdf")))
 
 
 @lru_cache
 def dodam_client(base, emp):
-    return dodam_session(base, emp, dodam_api_key(emp))
+    return Client(base, bearer(erp_token(emp, "erp-dodam")))

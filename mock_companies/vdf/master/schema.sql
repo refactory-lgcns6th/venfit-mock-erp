@@ -4,11 +4,6 @@ CREATE TABLE plant (company_id TEXT NOT NULL REFERENCES company(id), code TEXT N
 CREATE TABLE department (company_id TEXT NOT NULL, plant_code TEXT NOT NULL, code TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY(company_id,plant_code,code), FOREIGN KEY(company_id,plant_code) REFERENCES plant(company_id,code)) STRICT;
 CREATE TABLE member (company_id TEXT NOT NULL, plant_code TEXT NOT NULL, login TEXT NOT NULL, dept_code TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('requester','buyer','approver','admin','reader')), name TEXT NOT NULL DEFAULT '', password_hash TEXT, locked INTEGER NOT NULL DEFAULT 0 CHECK(locked IN (0,1)), PRIMARY KEY(company_id,plant_code,login), FOREIGN KEY(company_id,plant_code,dept_code) REFERENCES department(company_id,plant_code,code)) STRICT;
 CREATE UNIQUE INDEX member_login ON member(login);
-CREATE TABLE oauth_grant (
-  grant_id TEXT PRIMARY KEY, company TEXT NOT NULL, plant TEXT NOT NULL, login TEXT NOT NULL,
-  client_id TEXT NOT NULL, scope TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, revoked_at TEXT,
-  FOREIGN KEY(company, plant, login) REFERENCES member(company_id, plant_code, login)
-) STRICT;
 CREATE TABLE supplier (company_id TEXT NOT NULL REFERENCES company(id), code TEXT NOT NULL, name TEXT NOT NULL, active INTEGER NOT NULL CHECK(active IN (0,1)), tax_number TEXT CHECK(length(tax_number)=10 AND tax_number NOT GLOB '*[^0-9]*'), PRIMARY KEY(company_id,code)) STRICT;
 CREATE TABLE contact (company_id TEXT NOT NULL, vendor TEXT NOT NULL, code TEXT NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL CHECK(instr(email,'@')>1), PRIMARY KEY(company_id,vendor,code), FOREIGN KEY(company_id,vendor) REFERENCES supplier(company_id,code)) STRICT;
 CREATE TABLE uom (code TEXT PRIMARY KEY, label_ko TEXT NOT NULL) STRICT;
