@@ -441,6 +441,7 @@ def add_suppliers(req):
     (suppliers,) = need(req.json, "suppliers")
     with store.write() as c:
         r = load_rfq(c, user, req.params["rfq_id"])
+        require_live_line(c, user.company, r["id"])
         return 201, {"rfq_id": r["id"], "name": r["name"], "documents": [add_supplier(c, user, r, s) for s in suppliers]}
 
 
@@ -449,6 +450,11 @@ def rfq_lines(c, company: str, rfq_id: int) -> list[dict]:
         "SELECT r.*, p.deleted_at FROM rfq_line r JOIN purchase_request_line p "
         "ON p.company_id=r.company_id AND p.request_id=r.request_id AND p.line_no=r.request_idx "
         "WHERE r.company_id=? AND r.rfq_id=? ORDER BY r.line_no", (company, rfq_id)))
+
+
+def require_live_line(c, company: str, rfq_id: int):
+    if all(ln["deleted_at"] for ln in rfq_lines(c, company, rfq_id)):
+        raise HttpError(409, "모든 품목이 삭제된 견적요청서입니다.")
 
 
 def rfq_view(c, r: dict) -> dict:
@@ -586,6 +592,7 @@ def mark_sent(req):
     user = resolve_user(req)
     require_role(user, "buyer")
     with store.write() as c:
+        require_live_line(c, user.company, load_order(c, user, req.params["order_id"])["rfq_id"])
         return _sent(c, user, req.params["order_id"], "견적요청 발송 처리")
 
 
