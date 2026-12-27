@@ -114,6 +114,8 @@ python -B -c "import sqlite3; from getpass import getpass; from kit.auth import 
 python -B -c "import sqlite3; from getpass import getpass; from kit.auth import hash_secret; db=sqlite3.connect('data/dodam-master.sqlite3'); db.execute('UPDATE employee SET password_hash=? WHERE company_code=? AND employee_id=?', (hash_secret(getpass()), 'D01', 'E0001')); db.commit()"
 ```
 
+옛 시연 DB에는 연동에 쓰는 사번 계정(`M20101`, `P20101` 등)과 조회 계정(`VENFIT_COMM`, `E0900`)이 없어 연동 호출이 403입니다. `--reset --demo`로 DB를 다시 만들거나, 관리자로 로그인해 그 계정을 등록합니다.
+
 옛 VDF DB에 사업장만 다른 같은 로그인이 있으면 기준정보 서비스가 DB를 갱신하기 전에 멈추고 그 로그인을 알려 줍니다. 한쪽 로그인을 바꾸거나(구매·메일 DB의 요청자·작성자도 함께) `--reset`으로 DB를 새로 만듭니다.
 
 ## 직원 화면
