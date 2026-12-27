@@ -430,6 +430,11 @@ def rfq_lines(c, site: str, no: str) -> list[dict]:
         "WHERE r.company_code=? AND r.site_code=? AND r.rfq_no=? ORDER BY r.line_no", (COMPANY, site, no)))
 
 
+def require_live_line(c, site: str, no: str):
+    if all(ln["deleted_at"] for ln in rfq_lines(c, site, no)):
+        raise HttpError(409, "모든 품목이 삭제된 견적요청서입니다.")
+
+
 def response_view(c, rid: int) -> dict:
     h = one(c.execute("SELECT * FROM rfq_response WHERE response_id=?", (rid,)))
     lines = rows(c.execute("SELECT l.*, q.source_request, q.source_line, q.item_name FROM rfq_response_line l JOIN rfq_line q "
@@ -580,6 +585,7 @@ def post_vendors(req):
     (vendors,) = need(req.json, "vendors")
     with store.write() as c:
         r = load_rfq(c, site, req.params["no"])
+        require_live_line(c, site, r["rfq_no"])
         add_vendors(c, site, r["rfq_no"], vendors)
         return rfq_view(c, r)
 
@@ -591,6 +597,7 @@ def mark_sent(req):
     emp = authorize(req, RFQ, "create")
     with store.write() as c:
         r = load_rfq(c, site, req.params["no"])
+        require_live_line(c, site, r["rfq_no"])
         if not c.execute("UPDATE rfq_vendor SET sent_at=COALESCE(sent_at, ?), sent_by=COALESCE(sent_by, ?) WHERE company_code=? AND site_code=? AND rfq_no=? AND vendor_code=?",
                          (now(), emp, COMPANY, site, r["rfq_no"], vendor)).rowcount:
             raise HttpError(404, f"이 견적요청서의 발송 대상이 아닙니다: {vendor}")

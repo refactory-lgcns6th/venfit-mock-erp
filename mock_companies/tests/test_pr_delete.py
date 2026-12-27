@@ -164,6 +164,38 @@ class PurchaseDeleteTest(unittest.TestCase):
         self.call(200, owner, "POST", path + "/delete", REASON)
         self.call(409, buyer, "POST", "/mail/documents", draft)
 
+    def test_vdf_rfq_stops_when_every_line_is_deleted(self):
+        buyer, owner, path = self.vdf["P20101"], self.vdf["M20101"], self.vdf_approved()
+        rfq = self.call(201, buyer, "POST", "/purchase/rfqs",
+                        {"rfq_type": "STANDARD", "title": "전체 삭제 시험", "due_at": later(),
+                         "lines": [{"request_key": path.rsplit("/", 1)[-1], "request_line": n, "line_no": n} for n in (10, 20)],
+                         "suppliers": [{"supplier": "V01"}]})
+        suppliers = f"/purchase/rfqs/{rfq['id']}/suppliers"
+        self.call(200, owner, "POST", path + "/delete", DELETE_10)
+        added = self.call(201, buyer, "POST", suppliers, {"suppliers": [{"supplier": "V02"}]})["documents"][0]["order_id"]
+        self.call(200, buyer, "POST", f"/purchase/purchase-orders/{added}/sent", {})
+        self.call(200, owner, "POST", path + "/delete", REASON)
+        self.call(409, buyer, "POST", suppliers, {"suppliers": [{"supplier": "V01"}]})
+        order = f"/purchase/purchase-orders/{rfq['suppliers'][0]['order_id']}"
+        self.call(409, buyer, "POST", order + "/sent", {})
+        self.assertEqual(self.call(200, buyer, "GET", order)["state"], "draft")
+
+    def test_dodam_rfq_stops_when_every_line_is_deleted(self):
+        buyer, owner, path = self.dodam["E2001"], self.dodam["E1001"], self.dodam_request()
+        codes = [v["vendor_code"] for v in self.call(200, buyer, "GET", "/master/sites/IC/vendors")][:3]
+        rfq = self.call(201, buyer, "POST", SITE + "/rfqs",
+                        {"rfq_type": "STANDARD", "title": "전체 삭제 시험", "due_at": later(),
+                         "lines": [{"source_request": path.rsplit("/", 1)[-1], "source_line": n, "line_no": n} for n in (10, 20)], "vendors": codes[:1]})
+        vendors = f"{SITE}/rfqs/{rfq['rfq_no']}/vendors"
+        self.call(200, owner, "POST", path + "/delete", DELETE_10)
+        self.call(200, buyer, "POST", vendors, {"vendors": codes[1:2]})
+        self.call(200, buyer, "POST", f"{vendors}/{codes[1]}/sent", {})
+        self.call(200, owner, "POST", path + "/delete", REASON)
+        self.call(409, buyer, "POST", vendors, {"vendors": codes[2:]})
+        self.call(409, buyer, "POST", f"{vendors}/{codes[0]}/sent", {})
+        got = self.call(200, buyer, "GET", f"{SITE}/rfqs/{rfq['rfq_no']}")["vendors"]
+        self.assertEqual({v["vendor_code"]: bool(v["sent_at"]) for v in got}, {codes[0]: False, codes[1]: True})
+
     def test_vdf_partial_quote_confirm_and_cancel(self):
         buyer, owner = self.vdf["P20101"], self.vdf["M20101"]
         for action in ("offers", "confirm"):
