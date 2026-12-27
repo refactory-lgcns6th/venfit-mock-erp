@@ -31,8 +31,8 @@ python -B mock_companies\run.py --reset --demo
   - `VDF_CSRF_KEY`: VDF CSRF 서명 키(선택). 비어 있으면 기동마다 새로 만듭니다.
   - 사설 인증서 검증이 필요하면 표준 `SSL_CERT_FILE`을 씁니다.
 - VDF 견적요청 메일 발송은 SMTP `127.0.0.1:1025`와 Mailpit API `http://127.0.0.1:8025`를 씁니다(`VDF_SMTP_HOST`·`VDF_SMTP_PORT`·`VDF_MAILPIT_URL`). 메일 서버를 띄우지 않으면 발송 결과가 `failed`입니다.
-  - Docker로 띄울 때는 컨테이너에서 닿는 주소를 환경변수로 줍니다. Docker Desktop에서 이 컴퓨터의 Mailpit을 쓰면 `VDF_SMTP_HOST=host.docker.internal`, `VDF_MAILPIT_URL=http://host.docker.internal:8025`입니다.
-  - k8s는 `deploy/k8s/vdf/kustomization.yaml`의 같은 값을 바꿉니다.
+  - Docker로 띄울 때는 컨테이너에서 닿는 주소를 환경변수로 줍니다. Docker Desktop에서 이 컴퓨터의 Mailpit을 쓰면 `VDF_SMTP_HOST=host.docker.internal`, `VDF_MAILPIT_URL=http://host.docker.internal:8025`입니다. Linux 서버에서는 이 이름이 통하지 않을 수 있으니 컨테이너에서 닿는 Mailpit 주소를 줍니다.
+  - k8s는 `deploy/k8s/vdf/kustomization.yaml`의 같은 값을 바꿔 push합니다. Argo CD는 로컬 파일이 아니라 원격 브랜치를 읽습니다.
 
 테스트는 서비스를 빈 포트에 띄워 시나리오를 돌립니다. 벤핏이 하는 단계는 연동 gateway로, ERP 직원이 하는 단계는 직원 화면 진입점으로 부릅니다.
 
