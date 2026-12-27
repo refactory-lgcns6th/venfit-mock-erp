@@ -23,6 +23,10 @@ x-vdf: &vdf
     ERP_TOKEN_ISSUER: ${ERP_TOKEN_ISSUER:-}
     ERP_TOKEN_JWKS_URL: ${ERP_TOKEN_JWKS_URL:-}
     VDF_CSRF_KEY: ${VDF_CSRF_KEY:-}
+    # 컨테이너에서 닿는 메일 서버 주소를 준다. 127.0.0.1 은 컨테이너 자신이라 발송이 failed 가 된다
+    VDF_SMTP_HOST: ${VDF_SMTP_HOST:-127.0.0.1}
+    VDF_SMTP_PORT: ${VDF_SMTP_PORT:-1025}
+    VDF_MAILPIT_URL: ${VDF_MAILPIT_URL:-http://127.0.0.1:8025}
     VDF_SEED: ${MOCK_ERP_DEMO:-0}
     KAFKA_BOOTSTRAP_SERVERS: vdf-kafka:9092
 

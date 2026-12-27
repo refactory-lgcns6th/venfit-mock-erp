@@ -135,7 +135,7 @@ curl -s -H "Authorization: Bearer $DODAM_TOKEN" 'http://127.0.0.1:8201/erp/purch
 - Ven:Fit은 업체별 최종 유효 견적만 보내고 선정 결과는 보내지 않는다(API 명세 A-07).
 - "모두"는 잠기지 않은 사용자 전부다. reader는 통신 사용자다(2.3절).
 - 연결 확인은 `GET .../API_PRODUCT_SRV/A_Product?$top=1`로 한다. 현재 사용자 엔티티는 없다.
-- `A_PurchaseOrderHistory` 행마다 약속 납기 `AgreedDeliveryDate`와 입고 이력 `GoodsReceipts[]`(`PostingDate`, `Quantity`, `GoodsMovementType` 101·102, `IsReversal`)가 있다. 확정된 구매 오더만 나온다.
+- `A_PurchaseOrderHistory` 행마다 사업장 `Plant`, 약속 납기 `AgreedDeliveryDate`, 입고 이력 `GoodsReceipts[]`(`PostingDate`, `Quantity`, `GoodsMovementType` 101·102, `IsReversal`)가 있다. 확정된 구매 오더만 나온다.
 - 사업자등록번호로 거래처를 찾으려면 `A_BusinessPartnerTaxNumber?$filter=BPTaxNumber eq '0000001001'`을 부른다. 하이픈 없는 10자리이고, `BusinessPartner`가 거래처 코드(`Supplier`)다. 번호가 없는 거래처는 행이 없다. 도담 `biz_no`는 하이픈이 있으므로 숫자만 남겨 비교한다.
 - `A_SupplierQuotationItem.AwardedQuantity`는 낙찰 수량이다. 낙찰 전에는 `"0"`이다.
 
