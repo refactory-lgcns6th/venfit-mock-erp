@@ -381,7 +381,7 @@ async function run(fn, done, { form, after } = {}) {
       const same = isSameForm(id, form);
       if (same) { delete s.snap; delete s.notes; after?.(r, s); }
       say(typeof done === "function" ? done(r) : done);
-      if (same && cur === id) {
+      if (cur === id && (same || !hasDraft())) {  // 기다리는 동안 새로 그린 화면도 쓰던 입력이 없으면 저장 결과로 다시 그린다
         await render();
         setTimeout(() => queue(() => cur === id && !hasDraft() && render()), 800);
       }
@@ -966,8 +966,12 @@ document.addEventListener("click", e => {
     inspect: () => run(() => api("POST", `/receiving${S()}/receipts/${no}/${line}/${d.rno}/inspection`,
       { accepted: +row.querySelector("[name=acc]").value, rejected: +row.querySelector("[name=rej]").value, reject_reason: row.querySelector("[name=why]").value }), "검사 결과를 등록했습니다."),
     post: () => run(() => api("POST", `/receiving${S()}/receipts/${no}/${line}/${d.rno}/post`, {}), "재고에 반영했습니다."),
-    advice: () => { const qty = $("#rcv-form").qty.value, sel = s.sel; run(() => api("POST", `/receiving${S()}/advices`, { order_no: no, order_line: +line, qty: +qty }),
-      "입고의뢰를 등록했습니다. 입고의뢰번호를 채웠으니 입고를 등록하세요.", { after: a => { cache.advice = { sel, no: a.advice_no, qty }; } }); },
+    advice: () => {
+      const form = $("#rcv-form"), qty = form.qty.value, sel = s.sel;
+      run(() => api("POST", `/receiving${S()}/advices`, { order_no: no, order_line: +line, qty: +qty })
+        .then(a => (cache.advice = { sel, no: a.advice_no, qty })),  // 기다리는 동안 다른 라인을 골라도 번호를 잃지 않는다
+        a => `입고의뢰를 등록했습니다(${a.no}). 이 번호로 입고를 등록하세요.`, { form });
+    },
     revoke: () => {
       const r = cache.permissions[+d.row], q = new URLSearchParams(Object.fromEntries(keysOf("permissions").map(k => [k, r[k]])));
       run(() => api("DELETE", `/master${S()}/admin/permissions?${q}`), `${r.employee_id}의 ${r.site_code} ${MENUS[r.menu_code]} ${ACTIONS[r.action_code]} 권한을 회수했습니다.`);
