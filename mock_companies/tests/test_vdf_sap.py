@@ -428,6 +428,8 @@ class SapPurchaseTest(unittest.TestCase):
                        for row in output["d"]["results"]])
         st, output = vdf_client(self.url, "P10031")("GET", MOCK + "/A_PurchaseOrderHistory")
         ic = self.api("GET", MOCK + "/A_PurchaseOrderHistory")[1]["d"]["results"]
+        self.assertEqual({row["Plant"] for row in ic}, {"IC"})
+        self.assertEqual({row["Plant"] for row in output["d"]["results"]}, {"AS"})
         receipts = [row["GoodsReceipts"] for row in ic + output["d"]["results"]]
         self.assertTrue(any(any(rec["IsReversal"] and rec["GoodsMovementType"] == "102" for rec in group) for group in receipts))
         self.assertTrue(any(not group for group in receipts))
