@@ -241,7 +241,7 @@ def purchase_history(c, order):
         by_item.setdefault(receipt["line_no"], []).append(receipt)
     for ln in rows(c.execute("SELECT * FROM purchase_order_line WHERE order_id=? AND qty_milli>0 ORDER BY line_no", (order["id"],))):
         yield {"PurchaseOrder": doc_no("PO", order["id"]), "PurchaseOrderItem": number(ln["line_no"], 5),
-               "Supplier": order["partner_id"], "Material": ln["product_code"],
+               "Supplier": order["partner_id"], "Material": ln["product_code"], "Plant": order["plant_code"],
                "OrderDate": odata_date(order["confirmed_at"]), "OrderQuantity": units(ln["qty_milli"]),
                "OrderQuantityUnit": ln["uom_code"], "NetPriceAmount": units(ln["unit_minor"], money_scale(order["currency"])),
                "PriceBasisQuantity": units(ln["basis_qty_milli"]), "Currency": order["currency"],
