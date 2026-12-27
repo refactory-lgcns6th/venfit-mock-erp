@@ -22,6 +22,10 @@ x-vdf: &vdf
     VDF_OAUTH_CLIENT_SECRET: ${VDF_OAUTH_CLIENT_SECRET:-venfit-demo-secret}
     VDF_OAUTH_REDIRECT_URI: ${VDF_OAUTH_REDIRECT_URI:-http://127.0.0.1:3000/erp/vdf/callback}
     VDF_OAUTH_SIGNING_KEY: ${VDF_OAUTH_SIGNING_KEY:-}
+    # 컨테이너에서 닿는 메일 서버 주소를 준다. 127.0.0.1 은 컨테이너 자신이라 발송이 failed 가 된다
+    VDF_SMTP_HOST: ${VDF_SMTP_HOST:-127.0.0.1}
+    VDF_SMTP_PORT: ${VDF_SMTP_PORT:-1025}
+    VDF_MAILPIT_URL: ${VDF_MAILPIT_URL:-http://127.0.0.1:8025}
     VDF_SEED: ${MOCK_ERP_DEMO:-0}
     KAFKA_BOOTSTRAP_SERVERS: vdf-kafka:9092
 
