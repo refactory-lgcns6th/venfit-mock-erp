@@ -18,17 +18,12 @@
   min-height: var(--landing-header-height);
 }
 .enterprise-brand { display: inline-flex; align-items: center; gap: 9px; font-size: 21px; font-weight: 750; white-space: nowrap; }
-.enterprise-hero { position: relative; isolation: isolate; background: var(--enterprise-deep); color: var(--enterprise-on-deep); }
-.enterprise-hero::before {
-  position: absolute;
-  z-index: -1;
-  inset: 0 0 auto;
-  height: min(70%, 610px);
-  content: "";
+.enterprise-hero {
+  color: var(--enterprise-on-deep);
   background:
-    linear-gradient(0deg, var(--enterprise-deep), transparent 58%),
-    linear-gradient(92deg, var(--enterprise-deep) 10%, rgb(15 17 41 / 92%) 39%, rgb(15 17 41 / 54%) 100%),
-    url('/brand/landing/handoff.jpg') center 35% / cover no-repeat;
+    radial-gradient(ellipse 42% 65% at 50% 18%, #49418b 0%, transparent 78%),
+    radial-gradient(ellipse 58% 95% at 100% 0%, #233e70 0%, transparent 85%),
+    linear-gradient(165deg, #282256, var(--enterprise-deep) 78%);
 }
 .enterprise-hero-content { display: grid; align-items: center; min-height: min(68svh, 640px); padding-block: clamp(36px, 4.1vw, 66px) clamp(38px, 6vw, 74px); }
 .enterprise-intro { max-width: 940px; margin-inline: auto; text-align: center; }
@@ -36,7 +31,7 @@
 .enterprise-landing p.enterprise-kicker { margin-bottom: 10px; color: var(--accent-hover); font-size: clamp(13px, 1.65vw, 16px); font-weight: 750; }
 .enterprise-landing p.enterprise-install-tagline { margin: 0; color: var(--enterprise-signal); font-size: clamp(14px, 1.55vw, 18px); font-weight: 700; }
 .enterprise-landing .enterprise-hero h1 { font-size: clamp(31px, 5vw, 68px); line-height: 1.12; letter-spacing: -.055em; text-wrap: balance; }
-.enterprise-landing p.enterprise-lead { margin: 0; max-width: 60ch; font-size: clamp(16px, 1.7vw, 22px); color: var(--enterprise-on-deep-subtle); }
+.enterprise-landing p.enterprise-lead { margin: 0; max-width: 42em; text-wrap: balance; font-size: clamp(16px, 1.7vw, 22px); color: var(--enterprise-on-deep-subtle); }
 
 .enterprise-section { padding-block: var(--enterprise-section-gap); }
 .enterprise-section-intro > h2 + p { margin-top: 15px; max-width: 43ch; font-size: clamp(16px, 1.6vw, 20px); color: var(--ink-2); }
@@ -411,13 +406,8 @@
   .enterprise-header-inner { gap: 7px; }
   .enterprise-brand { font-size: 18px; gap: 6px; }
   .enterprise-brand img { width: 25px; height: 25px; }
-  .enterprise-hero-content { min-height: min(62svh, 520px); }
+  .enterprise-hero-content { min-height: min(62svh, 520px); padding-block: 44px; }
   .enterprise-landing .enterprise-hero h1 { font-size: clamp(25px, 7.4vw, 35px); }
-  .enterprise-hero::before {
-    background:
-      linear-gradient(0deg, var(--enterprise-deep), rgb(15 17 41 / 76%) 100%),
-      url('/brand/landing/handoff.jpg') center / cover no-repeat;
-  }
 }
 
 
