@@ -71,9 +71,9 @@ function EnterpriseFloatingInquiry() {
 }
 const footerTracks = [
   { Icon: IconPanel, labels: ['채팅으로 구매요청 접수', '빠진 규격 확인', 'ERP 품목 조회', '구매요청 등록', '구매팀 신규 요청 확인'] },
-  { Icon: IconPanel, labels: ['기존 거래처 검토', '신규 공급사 발굴', '공급사 후보 5곳 추천', '추천 근거 확인'] },
+  { Icon: IconPanel, labels: ['기존 거래처 검토', '신규 공급사 발굴', '공급사 후보 추천', '추천 근거 확인'] },
   { Icon: IconSend, labels: ['견적요청서 초안 작성', '품목과 수량 반영', '승인된 메일 발송', '견적 회신 정리', '단가와 납기 비교'] },
-  { Icon: IconErp, labels: ['최소주문수량 비교', '회신 기반 재추천', '희망 입고일 확인', '승인 결과 ERP 전달', 'ERP 접수 결과 확인'] },
+  { Icon: IconErp, labels: ['최소주문수량 비교', '회신 기반 재추천', '희망 입고일 확인', '업체별 최종 견적 ERP 전송', 'ERP 접수 결과 확인'] },
 ]
 
 function EnterpriseFooterStrips() {
@@ -135,7 +135,7 @@ export function LandingEnterprise() {
               <EnterpriseHeroMascot />
               <div className="enterprise-hero-copy">
                 <h1 id="enterprise-title">구매할 때마다 되풀이하던 일,<br className="enterprise-desktop-break" /> 이제 벤핏이 자동화해요.</h1>
-                <p className="enterprise-lead">채팅으로 구매요청을 받고, 공급사를 찾고, 돌아온 견적을 비교해요. 담당자가 승인한 결과는 지금 쓰는 ERP에 전달해요.</p>
+                <p className="enterprise-lead">채팅으로 구매요청을 받고, 공급사를 찾고, 돌아온 견적을 비교해요. 구매 담당자가 업체를 선정하고 승인하면, 벤핏은 업체별 최종 유효 견적을 ERP로 보내요. 선정 결과는 벤핏에 남아요.</p>
                 <p className="enterprise-install-tagline">고객사 클라우드에 설치하는 구매 Agentic AI, 벤핏.</p>
               </div>
             </div>
@@ -156,7 +156,7 @@ export function LandingEnterprise() {
               <h3><img src="/brand/logo/venfit-favicon-32.svg" width="26" height="26" alt="" />벤핏</h3>
             </div>
             <ul className="enterprise-install-links" aria-label="벤핏에 연결하는 시스템">
-              <li><h3>기존 ERP</h3><p>품목 조회, 구매요청 등록, 승인 결과 기록</p></li>
+              <li><h3>기존 ERP</h3><p>품목 조회, 구매요청 등록, 업체별 최종 견적 기록</p></li>
               <li><h3>기업 메일</h3><p>견적요청 발송, 공급사 회신 확인</p></li>
               <li><h3>사내 로그인</h3><p>기존 사내 계정으로 로그인</p></li>
             </ul>

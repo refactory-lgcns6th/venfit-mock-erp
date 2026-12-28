@@ -40,7 +40,7 @@ export const purchaseStages: Stage[] = [
   },
   {
     id: 'enterprise-suppliers', label: '공급사 추천', title: '견적 받을 업체를 찾는 일부터 덜어요.',
-    summary: '거래 이력과 품목 규격을 바탕으로 후보 5곳과 추천 이유를 보여줘요.',
+    summary: '거래 이력과 품목 규격을 바탕으로 후보와 추천 이유를 보여줘요.',
     messages: [
       { role: 'user', text: '이 필터 견적 받을 업체를 찾아줘.' },
       { role: 'assistant', text: '같은 규격을 납품한 거래처와 신규 후보를 합쳐 5곳을 찾았어요.' },
@@ -63,11 +63,11 @@ export const purchaseStages: Stage[] = [
     ],
   },
   {
-    id: 'enterprise-approval', label: '구매 담당자 승인', title: '어느 견적을 넘길지는 담당자가 결정해요.',
-    summary: '선정 근거와 거래 조건을 확인하고 승인하면, 결과가 기존 ERP로 이어져요.',
+    id: 'enterprise-approval', label: '구매 담당자 승인', title: '업체 선정과 견적 전송을 한 번에 승인해요.',
+    summary: '선정 결과와 이유는 벤핏에 남고, 전송 대상 업체별 최종 유효 견적은 ERP에 기록돼요.',
     messages: [
-      { role: 'user', text: 'C사 견적으로 진행할게. ERP에 넘길 내용을 보여줘.' },
-      { role: 'assistant', text: 'C사의 견적과 선정 이유를 묶었어요. 확인한 뒤 ERP 전달을 승인해 주세요.' },
+      { role: 'user', text: 'C사를 선택할게. ERP에 보낼 견적을 보여줘.' },
+      { role: 'assistant', text: 'A사와 C사의 최종 견적을 확인하고 전송을 승인해 주세요.' },
     ],
   },
 ]
@@ -138,17 +138,19 @@ export function PurchaseStageResult({ id, approved, onApprove }: {
       return <QuoteReviewResult />
     case 'enterprise-approval':
       return (
-        <Card title="ERP 전달 검토" meta={approved ? '시연 ERP 접수 완료' : '승인 대기'}>
+        <Card title="업체 선정 및 ERP 전송" meta={approved ? '시연 ERP 접수 완료' : '승인 대기'}>
           <div className="card-body">
-            <KV rows={[[ '선정 업체', quotes[1].name ], [ '단가와 납기', quotes[1].price + ' / ' + quotes[1].delivery ],
-              [ '선정 이유', '희망 입고일 충족' ], ...(approved ? [[ '시연 접수번호', 'QH-DEMO-001' ] as [string, string]] : [])]} />
+            <KV rows={[[ '벤핏 선정 기록', '공급사 C (희망 입고일 충족)' ]]} />
+            <p className="enterprise-quote-recommendation"><strong>ERP 전송 견적</strong> 업체별 단가와 납기</p>
+            <KV rows={quotes.map(({ name, price, delivery }) => [name, price + ' / ' + delivery])} />
+            {approved && <KV rows={[[ '시연 접수번호', 'A사 001 / C사 002' ]]} />}
           </div>
           <div className="enterprise-approval-controls">
             <button type="button" className="landing-secondary enterprise-approval-action" aria-disabled={approved}
               onClick={onApprove}>
-              {approved ? 'ERP 전달 승인 완료' : 'ERP 전달 승인'}
+              {approved ? '선정 및 전송 승인 완료' : '선정 및 전송 승인'}
             </button>
-            <p className="sr" role="status">{approved ? '시연 ERP 접수 완료, 접수번호 QH-DEMO-001' : ''}</p>
+            <p className="sr" role="status">{approved ? '시연 ERP 접수 완료, 공급사 A와 C의 견적 2건' : ''}</p>
           </div>
         </Card>
       )

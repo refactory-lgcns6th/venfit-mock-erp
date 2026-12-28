@@ -25,9 +25,9 @@ const steps = [
     text: '벤핏은 같은 요청 수량을 기준으로 견적을 나란히 보여줘요. 수량을 충족하는 업체만 골라 보거나, 비교표에서 회신 원본을 열 수 있어요.',
   },
   {
-    title: '승인한 견적을 ERP로 전달',
-    problem: '선정 견적에서 업체, 수량, 단가를 다시 찾아 ERP에 옮기고, 전달이 끝났는지도 별도로 확인해요.',
-    text: '구매 담당자가 벤핏에서 최종 견적 묶음을 검토하고 전송을 승인해요. ERP가 받은 결과를 확인한 뒤 구매 담당자가 ERP에서 발주를 확정해요.',
+    title: '업체별 최종 견적을 ERP로 전송',
+    problem: '업체마다 최종 견적을 찾아 수량과 단가를 ERP에 옮기고, 제대로 접수됐는지 하나씩 확인해요.',
+    text: '구매 담당자가 업체를 선정하면서 ERP 전송을 승인해요. 벤핏은 선정 결과를 보관하고, 전송 대상 업체마다 최종 유효 견적 한 건을 ERP로 보내요.',
   },
 ]
 
@@ -226,7 +226,8 @@ const previewCards: Record<number, Card> = {
   ] },
   1: { id: 'landing-mail', type: 'mail', title: '공급사 A 견적요청 메일 초안', vendor: '공급사 A', to: 'sales@supplier-a.example', subject: '[VDF] 글라스 리프트 핀 견적 요청', body: '글라스 리프트 핀 20 EA의 견적을 요청해요.\n희망 입고일은 1월 24일이에요. 단가, 납기, 최소주문수량을 회신해 주세요.', version: 1, kind: 'rfq', status: 'draft', actions: [] },
   3: { id: 'landing-receipt', type: 'result', title: 'ERP 전송 결과', tone: 'ok', rows: [
-    { label: '품목', value: '글라스 리프트 핀 20 EA' }, { label: '선정 견적', value: '공급사 A, 단가 98,000원' }, { label: '접수 상태', value: '승인 후 ERP 접수 완료' },
+    { label: '품목', value: '글라스 리프트 핀 20 EA' }, { label: '공급사 A', value: '단가 98,000원' },
+    { label: '공급사 B', value: '단가 101,000원' }, { label: '접수 상태', value: '두 업체의 견적 접수 완료' },
   ], note: '가상 접수 결과예요. 발주는 ERP에서 확정해요.' },
 }
 
@@ -308,7 +309,7 @@ const requestSteps = [
   },
   {
     title: '확인한 내용으로 ERP에 등록해요',
-    text: '요청자가 등록을 누르면 벤핏이 확인한 품목코드, 수량, 희망 입고일을 ERP에 전달해요. 발급된 구매요청 번호와 접수 상태는 채팅에 남아요.',
+    text: '요청자가 등록을 누르면 벤핏이 확인한 품목코드, 수량, 희망 입고일을 ERP에 전송해요. 발급된 구매요청 번호와 접수 상태는 채팅에 남아요.',
   },
 ]
 
@@ -480,10 +481,12 @@ function ErpHandoffDemo() {
     <div className="landing-erp-demo">
       <div className="landing-erp-step">
         <div>
-          <h4>1. 벤핏에서 승인한 견적 전달</h4>
-          <p>PR-EX01 / 공급사 A / 글라스 리프트 핀 20 EA / 단가 98,000원</p>
+          <h4>1. 업체 선정과 ERP 전송 승인</h4>
+          <p>PR-EX01 / 글라스 리프트 핀 20 EA</p>
+          <p>벤핏에 남길 선정 결과는 공급사 A예요. 요청 수량과 희망 입고일을 모두 맞춰요.</p>
+          <p>ERP로 보낼 견적은 공급사 A(98,000원)와 공급사 B(101,000원)의 최종 견적이에요.</p>
         </div>
-        {phase === 0 && <button type="button" className="landing-secondary" onClick={() => setPhase(1)}>검토하고 ERP로 보내기</button>}
+        {phase === 0 && <button type="button" className="landing-secondary" onClick={() => setPhase(1)}>선정 및 전송 승인</button>}
       </div>
       {phase >= 1 && <>
         <div ref={phase === 1 ? result : undefined} tabIndex={-1}>
@@ -492,9 +495,9 @@ function ErpHandoffDemo() {
         <div className="landing-erp-step">
           <div>
             <h4>2. VDF ERP에서 발주 확정</h4>
-            <p>구매요청서의 ‘Ven:Fit 추천’에서 접수된 견적을 확인하고, ‘견적 비교’에서 발주할 견적을 선택해요.</p>
+            <p>ERP에서 두 업체의 견적을 확인하고, ‘견적 비교’에서 발주할 업체를 선택해요.</p>
           </div>
-          {phase === 1 && <button type="button" className="landing-secondary" onClick={() => setPhase(2)}>이 견적으로 발주</button>}
+          {phase === 1 && <button type="button" className="landing-secondary" onClick={() => setPhase(2)}>공급사 A에 발주</button>}
         </div>
       </>}
       {phase === 2 && <div ref={result} tabIndex={-1} className="landing-erp-finish">
@@ -520,7 +523,7 @@ const demoFeatures = [
   { key: 'quotes', title: '견적 비교', outcome: '메일 두 통이 한 견적표로', text: '리프트 핀 20개에 대한 공급사 두 곳의 회신을 단가, 납기, 최소주문수량 기준으로 비교해요.' },
   { key: 'request', title: '구매요청 등록', outcome: '채팅에서 ERP 접수번호까지', text: '요청자가 확인한 품목과 수량으로 구매요청을 등록하고 결과를 채팅에서 확인해요.' },
   { key: 'suppliers', title: '공급사 추천', outcome: '추천 업체와 근거를 한곳에서', text: '공급 이력과 확인이 필요한 조건을 보고 견적을 요청할 업체를 골라요.' },
-  { key: 'handoff', title: 'ERP 전달', outcome: '견적을 보내고 ERP에서 발주 확정', text: '벤핏에서 접수 결과를 확인한 뒤 구매 담당자가 VDF ERP에서 발주해요.' },
+  { key: 'handoff', title: 'ERP 전송', outcome: '견적을 보내고 ERP에서 발주 확정', text: '벤핏에서 접수 결과를 확인한 뒤 구매 담당자가 VDF ERP에서 발주해요.' },
 ] as const
 
 type DemoFeature = (typeof demoFeatures)[number]
@@ -702,18 +705,31 @@ function LandingStory({ label, items, renderScreen }: {
   )
 }
 
+const landingModeKey = 'venfit.landing.mode'
+
 export function useLandingMode() {
-  const [mode, setMode] = useState<Mode>(() => savedMode() === 'team dark' ? 'team dark' : '')
+  const [mode, setMode] = useState<Mode>(() => {
+    const stored = localStorage.getItem(landingModeKey) ?? savedMode()
+    return stored === 'team dark' ? 'team dark' : ''
+  })
+  const mounted = useRef(false)
 
   useLayoutEffect(() => {
-    if (savedMode() !== 'team light') return
-    document.documentElement.dataset.theme = ''
-    return () => { document.documentElement.dataset.theme = savedMode() }
-  }, [])
+    mounted.current = true
+    document.documentElement.dataset.theme = mode
+    return () => {
+      mounted.current = false
+      document.documentElement.dataset.theme = savedMode()
+    }
+  }, [mode])
 
   const selectMode = (value: Mode, from: HTMLElement) => {
     if (mode === value) return
-    flowMode(value, from, () => flushSync(() => setMode(value)))
+    flowMode(value, from, (next) => {
+      if (!mounted.current) return
+      localStorage.setItem(landingModeKey, next)
+      flushSync(() => setMode(next))
+    })
   }
 
   return { mode, selectMode }
@@ -741,7 +757,7 @@ export function Landing() {
               </span>
               고객사 클라우드에 설치해요
             </h1>
-            <p>구매요청이 접수되면 벤핏이 공급사를 추천하고 회신 견적을 비교해요. 구매 담당자가 승인한 견적과 선정 결과는 기존 ERP에 기록해요.</p>
+            <p>구매요청이 접수되면 벤핏이 공급사를 추천하고 회신 견적을 비교해요. 구매 담당자가 업체를 선정하고 승인하면, 벤핏은 업체별 최종 유효 견적을 ERP로 보내요. 선정 결과는 벤핏에 남아요.</p>
           </div>
           <HeroChatDemo />
         </section>
@@ -783,7 +799,7 @@ export function Landing() {
             </div>
           </div>
           <div className="landing-wrap landing-flow">
-            <LandingStory label="벤핏 견적 비교와 ERP 전달" items={story.slice(-2)} renderScreen={(index) => <StoryScreen index={story.length - 2 + index} filter={{ eligible, setEligible }} />} />
+            <LandingStory label="벤핏 견적 비교와 ERP 전송" items={story.slice(-2)} renderScreen={(index) => <StoryScreen index={story.length - 2 + index} filter={{ eligible, setEligible }} />} />
           </div>
         </section>
         <section className="landing-trust landing-wrap">
@@ -794,7 +810,7 @@ export function Landing() {
           </details>
           <details>
             <summary>메일과 ERP 전송은 누가 승인하나요?</summary>
-            <p>구매 담당자가 공급사 메일과 견적·선정 결과의 ERP 전송을 승인해요. 발주는 고객사 ERP에서 확정해요.</p>
+            <p>구매 담당자가 메일 발송을 승인하고, 업체를 선정할 때 견적 전송도 함께 승인해요. 발주는 고객사 ERP에서 확정해요.</p>
           </details>
           <details>
             <summary>구매 데이터는 어디에 보관하나요?</summary>

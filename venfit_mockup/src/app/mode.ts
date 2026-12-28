@@ -20,11 +20,10 @@ export const applyMode = (m: Mode) => {
 }
 
 // 모드 바꾸기: 누른 버튼에서 새 색이 원으로 퍼져 나가며 화면을 덮음(View Transitions). 지원하지 않거나 움직임 줄이기면 바로 바꿈
-export const flowMode = (m: Mode, from: HTMLElement, onApply?: () => void) => {
+export const flowMode = (m: Mode, from: HTMLElement, apply: (mode: Mode) => void = applyMode) => {
   const doc = document as Document & { startViewTransition?: (cb: () => void) => { ready: Promise<void> } }
   const update = () => {
-    applyMode(m)
-    onApply?.()
+    apply(m)
   }
   if (!doc.startViewTransition || !document.documentElement.animate ||
       !CSS.supports('clip-path', 'circle(0px)') || matchMedia('(prefers-reduced-motion: reduce)').matches) {
