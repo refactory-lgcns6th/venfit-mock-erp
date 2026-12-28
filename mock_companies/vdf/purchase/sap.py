@@ -658,9 +658,9 @@ def view_prs(c, user, entity, single):
     if user.role == "requester":
         sql += " AND requested_by=?"
         args.append(user.login)
+    buyers = {}  # 사업장마다 한 번만 묻는다
     # 조건은 고정 문구만 붙이고 값은 바인딩
     # nosemgrep: sqlalchemy-execute-raw-query
-    buyers = {}  # 사업장마다 한 번만 묻는다
     for pr in rows(c.execute(sql + " ORDER BY id", args)):
         if (entity != "A_PurchaseRequisitionHeader" or single) and pr["plant_code"] not in buyers:
             buyers[pr["plant_code"]] = plant_buyer(user.company, pr["plant_code"])
