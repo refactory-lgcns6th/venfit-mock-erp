@@ -192,6 +192,16 @@ def request_view(c, r: dict, detail: bool, selections: bool = False) -> dict:
     return out
 
 
+def saved_view(site: str, no: str, selections: bool) -> dict:
+    """저장한 뒤의 상세 응답. 기준정보 조회가 실패해도 저장은 끝났으므로 오류 대신 등록 응답과 같은 기본 항목만 준다."""
+    with store.read() as c:
+        r = load_request(c, site, no)
+        try:
+            return request_view(c, r, detail=True, selections=selections)
+        except HttpError:
+            return request_view(c, r, detail=False)
+
+
 # ---------- 청구품의 ----------
 @app.route("POST", "/sites/{site}/approval-requests")
 def create_request(req):
@@ -302,7 +312,7 @@ def delete_request(req):
             "WHERE company_code=? AND site_code=? AND request_no=? AND line_no=?",
             [(at, emp, reason, COMPANY, site, no, n) for n in selected])
         log_event(c, site, no, "delete", emp, f"품목행 {', '.join(map(str, selected))} 삭제: {reason}")
-        return request_view(c, r, detail=True, selections=show)
+    return saved_view(site, no, show)
 
 
 def _move(req, action, frm, to, extra=""):
@@ -320,7 +330,7 @@ def _move(req, action, frm, to, extra=""):
         c.execute(f"UPDATE approval_request SET approval_state=?{extra} WHERE company_code=? AND site_code=? AND request_no=?",
                   (to, *((emp, now()) if extra else ()), COMPANY, site, r["request_no"]))
         log_event(c, site, r["request_no"], action, emp, str(req.json.get("comment", "")).strip())
-        return request_view(c, load_request(c, site, r["request_no"]), detail=True, selections=show)
+    return saved_view(site, r["request_no"], show)
 
 
 @app.route("POST", "/sites/{site}/approval-requests/{no}/submit")
@@ -354,7 +364,7 @@ def close_request(req):
         c.execute("UPDATE approval_request SET closed_at=?, closed_by=?, closure_reason=? WHERE company_code=? AND site_code=? AND request_no=?",
                   (now(), emp, reason, COMPANY, site, r["request_no"]))
         log_event(c, site, r["request_no"], "close", emp, reason)
-        return request_view(c, load_request(c, site, r["request_no"]), detail=True, selections=show)
+    return saved_view(site, r["request_no"], show)
 
 
 @app.route("GET", "/sites/{site}/attachments/{att_id}")
