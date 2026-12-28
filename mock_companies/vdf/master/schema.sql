@@ -1,6 +1,6 @@
--- VDF디스플레이(가상) 기준정보 서비스. plant.purchasing_dept = 그 사업장 구매요청의 구매 담당 조직(2차 승인 부서).
+-- VDF디스플레이(가상) 기준정보 서비스. plant.purchasing_dept = 그 사업장 구매요청의 구매 담당 조직(2차 승인 부서), buyer = 담당 구매자 로그인(없으면 NULL).
 CREATE TABLE company (id TEXT PRIMARY KEY, name TEXT NOT NULL, base_currency TEXT NOT NULL CHECK(length(base_currency)=3)) STRICT;
-CREATE TABLE plant (company_id TEXT NOT NULL REFERENCES company(id), code TEXT NOT NULL, name TEXT NOT NULL, ship_to TEXT NOT NULL, purchasing_dept TEXT NOT NULL DEFAULT 'PUR', PRIMARY KEY(company_id,code)) STRICT;
+CREATE TABLE plant (company_id TEXT NOT NULL REFERENCES company(id), code TEXT NOT NULL, name TEXT NOT NULL, ship_to TEXT NOT NULL, purchasing_dept TEXT NOT NULL DEFAULT 'PUR', buyer TEXT, PRIMARY KEY(company_id,code)) STRICT;
 CREATE TABLE department (company_id TEXT NOT NULL, plant_code TEXT NOT NULL, code TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY(company_id,plant_code,code), FOREIGN KEY(company_id,plant_code) REFERENCES plant(company_id,code)) STRICT;
 CREATE TABLE member (company_id TEXT NOT NULL, plant_code TEXT NOT NULL, login TEXT NOT NULL, dept_code TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('requester','buyer','approver','admin','reader')), name TEXT NOT NULL DEFAULT '', password_hash TEXT, locked INTEGER NOT NULL DEFAULT 0 CHECK(locked IN (0,1)), PRIMARY KEY(company_id,plant_code,login), FOREIGN KEY(company_id,plant_code,dept_code) REFERENCES department(company_id,plant_code,code)) STRICT;
 CREATE UNIQUE INDEX member_login ON member(login);

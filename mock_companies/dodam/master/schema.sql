@@ -1,5 +1,6 @@
 -- 도담푸드(가상) 기준정보 서비스. K-ERP 참고 모델의 기준정보 테이블.
-CREATE TABLE site (company_code TEXT NOT NULL, site_code TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY (company_code, site_code)) STRICT;
+-- 확장(2026-12-28): buyer_emp_no = 사업장의 담당 구매자 사번(없으면 NULL)
+CREATE TABLE site (company_code TEXT NOT NULL, site_code TEXT NOT NULL, name TEXT NOT NULL, buyer_emp_no TEXT, PRIMARY KEY (company_code, site_code)) STRICT;
 -- 확장: 사번 이름을 보여 주려고 추가 (K-ERP 참고 모델에는 사원 테이블이 없음)
 CREATE TABLE employee (company_code TEXT NOT NULL, employee_id TEXT NOT NULL, name TEXT NOT NULL, dept TEXT NOT NULL, password_hash TEXT, locked INTEGER NOT NULL DEFAULT 0 CHECK(locked IN (0,1)), PRIMARY KEY (company_code, employee_id)) STRICT;
 CREATE TABLE site_permission (company_code TEXT NOT NULL, site_code TEXT NOT NULL, employee_id TEXT NOT NULL, menu_code TEXT NOT NULL, action_code TEXT NOT NULL, PRIMARY KEY (company_code, site_code, employee_id, menu_code, action_code), FOREIGN KEY (company_code, site_code) REFERENCES site(company_code, site_code), FOREIGN KEY (company_code, employee_id) REFERENCES employee(company_code, employee_id)) STRICT;

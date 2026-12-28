@@ -32,7 +32,7 @@ def _guard(req):
 # ---- 기준정보 관리 (MST/manage 권한, 직원용 화면). 게이트웨이 허용 목록에 없어 Ven:Fit 은 못 부른다 ----
 # 경로 이름: (테이블, 키 열, 값 열). 기준정보는 회사 공통이고, 권한은 요청 경로의 사업장에서 본다.
 ADMIN = {
-    "sites": ("site", ("site_code",), ("name",)),
+    "sites": ("site", ("site_code",), ("name", "buyer_emp_no")),
     "employees": ("employee", ("employee_id",), ("name", "dept", "locked")),
     "permissions": ("site_permission", ("site_code", "employee_id", "menu_code", "action_code"), ()),
     "items": ("item", ("item_code",), ("name", "spec", "uom_code", "pack_uom_code", "pack_qty_milli")),
@@ -166,6 +166,15 @@ def internal_perm(req):
         if e and e["locked"]:
             raise HttpError(403, "잠긴 사원입니다.")
         return {"allowed": _allowed(c, p["site"], p["emp"], p["menu"], p["action"])}
+
+
+@app.route("GET", "/internal/sites/{site}")
+def internal_site(req):
+    with store.read() as c:
+        s = one(c.execute("SELECT * FROM site WHERE company_code=? AND site_code=?", (COMPANY, req.params["site"])))
+    if not s:
+        raise HttpError(404, "사업장 없음")
+    return s
 
 
 @app.route("GET", "/internal/items/{code}")

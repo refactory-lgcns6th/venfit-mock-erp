@@ -73,6 +73,7 @@ class PriceFixPermissionMigrationTest(unittest.TestCase):
             v3_schema = (master_dir / "schema.sql").read_text(encoding="utf-8") + """
 ALTER TABLE employee ADD COLUMN api_key_hash TEXT;
 ALTER TABLE employee ADD COLUMN api_key_version INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE site DROP COLUMN buyer_emp_no;
 INSERT INTO site VALUES ('D01','HQ','본사'),('D01','IC','인천 1공장');
 INSERT INTO employee(company_code,employee_id,name,dept,password_hash,locked,api_key_hash,api_key_version) VALUES
  ('D01','E0001','관리자','전산팀','hash-admin',0,'key-admin',2),

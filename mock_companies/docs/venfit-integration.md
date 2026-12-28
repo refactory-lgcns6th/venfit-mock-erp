@@ -138,6 +138,7 @@ curl -s -H "Authorization: Bearer $DODAM_TOKEN" 'http://127.0.0.1:8201/erp/purch
 - `A_PurchaseOrderHistory` 행마다 사업장 `Plant`, 약속 납기 `AgreedDeliveryDate`, 입고 이력 `GoodsReceipts[]`(`PostingDate`, `Quantity`, `GoodsMovementType` 101·102, `IsReversal`)가 있다. 확정된 구매 오더만 나온다.
 - 사업자등록번호로 거래처를 찾으려면 `A_BusinessPartnerTaxNumber?$filter=BPTaxNumber eq '0000001001'`을 부른다. 하이픈 없는 10자리이고, `BusinessPartner`가 거래처 코드(`Supplier`)다. 번호가 없는 거래처는 행이 없다. 도담 `biz_no`는 하이픈이 있으므로 숫자만 남겨 비교한다.
 - `A_SupplierQuotationItem.AwardedQuantity`는 낙찰 수량이다. 낙찰 전에는 `"0"`이다.
+- `A_PurchaseRequisitionItem.YY1_ResponsibleBuyer`는 그 사업장의 담당 구매자 로그인(사번)이다. 기준정보에 없으면 `null`이다.
 - `A_PurchaseRequisitionItem.IsDeleted`는 품목이 삭제되면 `"X"`, 아니면 `""`다. 삭제된 행도 목록·상세에 계속 나온다(404로 바꾸지 않음). `RequestedQuantity`는 원래 수량 그대로이므로 `"X"`면 남은 수량을 0으로 본다. 모든 행이 삭제되면 구매요청 전체가 삭제된 것이다(`tests/test_pr_delete.py` `test_vdf_delete_access_and_transitions`).
 
 메일(쓰기 buyer, GET buyer·reader)
@@ -179,7 +180,7 @@ curl -s -H "Authorization: Bearer $DODAM_TOKEN" 'http://127.0.0.1:8201/erp/purch
 | GET | `/master/sites/{site}/vendors` | MST/read | 거래처, 사용여부 `use_yn` |
 | GET | `/master/sites/{site}/prices?item=&vendor=&on=` | MST/read | 단가 이력. `vendor_code`가 없으면 공통 단가 |
 | GET | `/purchase/sites/{site}/approval-requests?state=&open=1&interface_key=` | PUR_REQ/read | 청구품의 목록 |
-| GET | `/purchase/sites/{site}/approval-requests/{no}` | PUR_REQ/read | 상세: 잔량, 발주, RFQ, 첨부, 이력. PRC_FIX/read가 있으면 `selections` |
+| GET | `/purchase/sites/{site}/approval-requests/{no}` | PUR_REQ/read | 상세: 잔량, 담당 구매자 사번 `buyer_emp_no`(없으면 `null`), 발주, RFQ, 첨부, 이력. PRC_FIX/read가 있으면 `selections` |
 | POST | `/purchase/sites/{site}/approval-requests` | PUR_REQ/create | 청구품의 등록. `submit: true`면 상신까지 |
 | POST | `/purchase/sites/{site}/approval-requests/{no}/quotes` | RFQ/create | 공급사 견적 기록 |
 | GET | `/purchase/sites/{site}/integration-documents/quote/{external_ref}` | RFQ/read | 견적 접수 조회 |
@@ -459,6 +460,7 @@ VDF OData:
 | VDF 사업자등록번호 | `A_BusinessPartnerTaxNumber`의 `BPTaxType`은 `KR2`, `BusinessPartner`는 거래처 코드와 같음 | 한국 사업자등록번호의 세금번호 유형 코드, 비즈니스 파트너 번호와 공급업체 번호의 관계 |
 | VDF CSRF 서명 키 | `VDF_CSRF_KEY`를 정하지 않으면 기동마다 새로 만듦 | — |
 | VDF `ZMOCK_PROCUREMENT_SRV` | 견적 기록·낙찰·접수 조회·견적 이력·발주 이력·담당자·단가 조건 | SAP 표준 OData에 없는 자리(10절) |
+| VDF 담당 구매자 | `A_PurchaseRequisitionItem.YY1_ResponsibleBuyer`(고객 확장 필드 이름 규칙) | 담당 구매자를 주는 표준 필드가 있는지 |
 | VDF 구매요청 품목 삭제 | `A_PurchaseRequisitionItem.IsDeleted`에 삭제 시 `"X"`, 아니면 `""` | 필드는 SAP API에 있으나 삭제 표시 값 `"X"` 여부 |
 | 도담 연동 권한 | 토큰 사번의 메뉴×행위 권한을 검사 | 실제 이카운트 API가 사용자 권한을 그대로 검사하는지 |
 | 도담 번호 | 5절 표 | 발주요청·수취 견적 번호 형식 |

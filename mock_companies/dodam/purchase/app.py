@@ -172,6 +172,10 @@ def request_view(c, r: dict, detail: bool, selections: bool = False) -> dict:
     else:
         out["deleted"] = None
     if detail:
+        status, found = master(f"/internal/sites/{site}")
+        if status != 200:
+            raise HttpError(502, "기준정보 서비스 응답 오류")
+        out["buyer_emp_no"] = found["buyer_emp_no"]
         out["orders"] = rows(c.execute(
             "SELECT DISTINCT h.order_no, h.vendor_code, h.order_state FROM purchase_order h JOIN purchase_order_line l "
             "ON l.company_code=h.company_code AND l.site_code=h.site_code AND l.order_no=h.order_no "

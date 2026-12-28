@@ -154,7 +154,7 @@ const BASIS = { item: "공통 단가", vendor: "거래처 단가", last_item: "�
 // 기준정보: [이름, 열 목록, 방식]. 열 옵션 key=키, ref=다른 기준정보에서 고름, opt=비워도 됨, bool=예/아니오, milli=1/1000 단위로 저장
 // 방식: grant=고치지 않고 부여·회수만(권한), append=고치지 않고 새 버전만(구매단계설정)
 const MASTER = {
-  sites: ["사업장", [["site_code", "사업장코드", { key: 1 }], ["name", "사업장명"]]],
+  sites: ["사업장", [["site_code", "사업장코드", { key: 1 }], ["name", "사업장명"], ["buyer_emp_no", "담당 구매자(사번)", { opt: 1 }]]],
   policies: ["구매단계설정", [["site_code", "사업장", { key: 1, ref: "sites" }], ["policy_version", "버전", { key: 1, type: "number", opt: 1 }],
     ["advice_required", "입고의뢰 필수", { bool: 1 }], ["inspection_required", "입고검사 필수", { bool: 1, def: true }]], "append"],
   employees: ["사원", [["employee_id", "사번", { key: 1 }], ["name", "성명"], ["dept", "부서"], ["locked", "잠금", { bool: 1 }],
