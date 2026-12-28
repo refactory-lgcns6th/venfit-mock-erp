@@ -65,7 +65,7 @@ msgList({q: "0010001042"}).then(() => {
         slice_e = script[script.index("async function sendMail("):script.index("async function dlgAct(")]
         run = r"""
 const assert = require("node:assert/strict");
-let me = {}, accounts = [], suppliers = [{ code: "V05", name: "청정필터텍" }], cache = {};
+let me = {}, accounts = [], suppliers = [{ code: "V05", name: "청정필터텍" }];
 const quoteAmount = (n, currency) => n == null ? "미확인" : currency === "KRW" ? won(n) : `${n.toLocaleString("ko-KR")} ${esc(currency)} (최소 단위)`;
 const prevDay = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
 // 1. 공급사명
@@ -111,17 +111,17 @@ const calls = [];
 let failApprove = true, failDispatch = true;
 const api = async (m, p, b) => {
   calls.push([m, p, b?.revision]);
-  if (m === "PUT") return { ...cache.mail, ...b, revision: b.revision + 1 };
-  if (p.endsWith("/approve")) { if (failApprove) { failApprove = false; throw new Error("approve fail"); } return { ...cache.mail, state: "queued" }; }
-  if (p.endsWith("/dispatch")) { if (failDispatch) { failDispatch = false; throw new Error("dispatch fail"); } return { ...cache.mail, state: "queued" }; }
+  if (m === "PUT") return { ...f.mail, ...b, revision: b.revision + 1 };
+  if (p.endsWith("/approve")) { if (failApprove) { failApprove = false; throw new Error("approve fail"); } return { ...f.mail, state: "queued" }; }
+  if (p.endsWith("/dispatch")) { if (failDispatch) { failDispatch = false; throw new Error("dispatch fail"); } return { ...f.mail, state: "queued" }; }
 };
-const f = { recipient: { value: "a@b.c", disabled: false }, subject: { value: "새제목", disabled: false }, body: { value: "본문", disabled: false } };
-cache.mail = { id: 7, recipient: "a@b.c", subject: "구제목", body: "본문", revision: 1, state: "draft" };
+const f = { recipient: { value: "a@b.c" }, subject: { value: "새제목" }, body: { value: "본문" },
+  mail: { id: 7, recipient: "a@b.c", subject: "구제목", body: "본문", revision: 1, state: "draft" } };
 (async () => {
   await assert.rejects(sendMail(f), /approve fail/);
-  assert.equal(cache.mail.revision, 2);
+  assert.equal(f.mail.revision, 2);
   await assert.rejects(sendMail(f), /dispatch fail/);
-  assert.equal(cache.mail.state, "queued");
+  assert.equal(f.mail.state, "queued");
   await sendMail(f);
   assert.deepEqual(calls, [
     ["PUT", "/mail/documents/7", 1],
@@ -134,6 +134,71 @@ cache.mail = { id: 7, recipient: "a@b.c", subject: "구제목", body: "본문", 
 """
         subprocess.run(["node", "-"], input="\n".join((slice_a, slice_b, slice_c, slice_d, slice_e, run)), text=True,
                        encoding="utf-8", check=True)
+
+    @unittest.skipUnless(shutil.which("node"), "화면 스크립트를 실행할 Node.js 필요")
+    def test_mail_composer_keeps_its_draft_after_another_dispatch(self):
+        screen = (Path(__file__).resolve().parents[1] / "vdf/web/index.html").read_text(encoding="utf-8")
+        compose = screen[screen.index("const compose = "):screen.index("// ---------- 기준정보 (관리자) ----------")]
+        submit_at = screen.index('  if (f.id === "dlg-form" && kind === "mail")')
+        submit = screen[submit_at:screen.index('  if (f.id === "m-form")', submit_at)]
+        run = r"""
+const assert = require("node:assert/strict");
+const esc = String, HANDLED = Symbol();
+const dlg = { open: false, dataset: {}, close() { this.open = false; } };
+let form;
+const $ = sel => sel === "#dlg" ? dlg : form;
+const dialog = kind => {
+  if (form) form.isConnected = false;
+  const button = { disabled: false }, alert = {};
+  form = { id: "dlg-form", isConnected: true, button, alert, querySelectorAll: () => [button], querySelector: () => alert };
+  dlg.dataset.kind = kind;
+  dlg.open = true;
+};
+const act = async fn => { try { await fn(); } catch (e) { if (e !== HANDLED) throw e; } };
+const a = { id: 142, template: "RFQ", state: "draft", revision: 1, recipient: "a@example.test", subject: "A", body: "A 본문" };
+let b = { ...a, id: 143, revision: 4, subject: "B" };
+let finishA, failApprove = true;
+const calls = [];
+const api = async (method, path, data) => {
+  calls.push([method, path, data.revision]);
+  if (path.endsWith("/142/dispatch") && !finishA) {
+    return new Promise(resolve => { finishA = () => resolve({ ...a, state: "queued" }); });
+  }
+  if (path.includes("/142/")) return { ...a, state: "queued" };
+  if (method === "PUT") return b = { ...b, ...data, revision: b.revision + 1 };
+  if (path.endsWith("/approve") && failApprove) { failApprove = false; throw new Error("승인 실패"); }
+  return b = { ...b, state: "queued" };
+};
+const openDraft = mail => {
+  compose(mail);
+  for (const k of ["recipient", "subject", "body"]) form[k] = { value: mail[k], readOnly: false };
+  return form;
+};
+const settled = () => new Promise(setImmediate);
+(async () => {
+  submit(openDraft(a)); await settled();
+  dlg.close();
+  const draft = openDraft(b);
+  draft.body.value = "B에 입력한 본문";
+  finishA(); await settled();
+  assert.equal(dlg.open, true);
+  assert.equal(draft.body.value, "B에 입력한 본문");
+  submit(draft); await settled();
+  assert.deepEqual(calls.slice(2), [["PUT", "/mail/documents/143", 4], ["POST", "/mail/documents/143/approve", 5]]);
+  assert.equal(dlg.open, true);
+  assert.equal(draft.alert.textContent, "승인 실패");
+  assert.equal(draft.button.disabled, false);
+  assert.equal(draft.body.readOnly, false);
+  assert.equal(draft.body.value, "B에 입력한 본문");
+  submit(draft); await settled();
+  assert.deepEqual(calls.slice(4), [["POST", "/mail/documents/143/approve", 5], ["POST", "/mail/documents/143/dispatch", undefined]]);
+  assert.equal(b.body, "B에 입력한 본문");
+  assert.equal(dlg.open, false);
+})().catch(e => { console.error(e); process.exit(1); });
+"""
+        handler = 'const submit = f => { const kind = $("#dlg").dataset.kind;\n' + submit + "}"
+        subprocess.run(["node", "-"], input="\n".join(("const cache = {};", compose, handler, run)),
+                       text=True, encoding="utf-8", check=True)
 
     @unittest.skipUnless(shutil.which("node"), "화면 스크립트를 실행할 Node.js 필요")
     def test_rfq_rows_counts_and_compare_summary(self):
