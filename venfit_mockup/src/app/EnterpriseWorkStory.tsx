@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { IconSend } from '../components/Icons'
+import { isChatVisible } from './enterprisePlayback'
 import { purchaseStages, PurchaseStageResult } from './EnterprisePurchaseFlow'
 
 const motionQuery = '(prefers-reduced-motion: reduce)'
@@ -29,8 +30,8 @@ function PurchaseChatScene({ scene, reduced }: { scene: PurchaseStage; reduced: 
     }
 
     const observer = new IntersectionObserver(([entry]) => {
-      setVisible(entry.isIntersecting && entry.intersectionRatio >= .5)
-    }, { threshold: .5, rootMargin: '-60px 0px -70px' })
+      setVisible(isChatVisible(entry))
+    }, { threshold: [.25, .5], rootMargin: '-60px 0px -70px' })
     observer.observe(element)
     return () => observer.disconnect()
   }, [reduced])
