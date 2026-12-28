@@ -39,6 +39,7 @@ function Login() {
           )
           : <button type="button" className="btn btn-pri btn-wide" onClick={pick}>회사 계정으로 로그인</button>}
         {error && <p role="alert" className="err">{error}</p>}
+        <a href="#/landing-enterprise">벤핏 서비스 소개</a>
       </section>
     </main>
   )

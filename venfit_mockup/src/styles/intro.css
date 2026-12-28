@@ -1,7 +1,15 @@
 /* 마스코트 인트로: 팀원 venfit-mascot-intro.html 기준, 배경·마스코트 색만 모드별 */
+:root {
+  --intro-s1: #8589F3; --intro-s2: #5E64DA; --intro-s3: #3434AC; --intro-ink: #292B82;
+}
+:root[data-theme~="light"] {
+  --intro-s1: #8FE1FE; --intro-s2: #2AB3E9; --intro-s3: #147FAE; --intro-ink: #14759D;
+}
+:root[data-theme~="dark"] {
+  --intro-s1: #F6F6F8; --intro-s2: #E5E6EB; --intro-s3: #BABDC7; --intro-ink: #ECECEE;
+}
 .intro {
   --intro-bg: #F5F6FA; --intro-glow: #E6E8FB; --intro-halo: #E4E7FB;
-  --intro-s1: #8589F3; --intro-s2: #5E64DA; --intro-s3: #3434AC; --intro-ink: #292B82;
   --intro-snow: #FFFFFF; --intro-snow-edge: rgba(52, 52, 172, 0.55);
   position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; pointer-events: none;
 }
@@ -26,12 +34,10 @@
 @keyframes app-enter { from { opacity: 0; transform: scale(.94); filter: blur(8px); } to { opacity: 1; transform: none; filter: none; } }
 [data-theme~="light"] .intro {
   --intro-bg: #EAF0F8; --intro-glow: #DDF1FB; --intro-halo: #DFE8F6;
-  --intro-s1: #8FE1FE; --intro-s2: #2AB3E9; --intro-s3: #147FAE; --intro-ink: #14759D;
   --intro-snow-edge: rgba(20, 117, 157, 0.55);
 }
 [data-theme~="dark"] .intro {
   --intro-bg: #17181B; --intro-glow: #23262E; --intro-halo: rgba(134, 168, 236, 0.14);
-  --intro-s1: #F6F6F8; --intro-s2: #E5E6EB; --intro-s3: #BABDC7; --intro-ink: #ECECEE;
   --intro-snow-edge: transparent;
 }
 .intro-stage { position: relative; display: grid; justify-items: center; }

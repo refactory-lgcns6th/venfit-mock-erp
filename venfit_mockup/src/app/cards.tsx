@@ -283,7 +283,7 @@ export function CardView(p: Props) {
 }
 
 // 상세 패널 제목·본문. 카드나 대상이 사라졌으면 null
-export function panelFor(card: CardData | undefined, key: string): { title: string; body: ReactNode } | null {
+export function panelFor(card: CardData | undefined, key: string, separator = ' · '): { title: string; body: ReactNode } | null {
   if (card?.type === 'vendors') {
     const r = card.rows.find((x) => x.code === key)
     if (!r) return null
@@ -305,7 +305,7 @@ export function panelFor(card: CardData | undefined, key: string): { title: stri
       title: '메일 전문',
       body: (
         <>
-          <div className="panel-sum"><b>{card.vendor} · 초안 v{card.version}</b><span>받는 사람 {card.to}</span></div>
+          <div className="panel-sum"><b>{card.vendor}{separator}초안 v{card.version}</b><span>받는 사람 {card.to}</span></div>
           <div className="doc"><p><b>{card.subject}</b></p><p style={{ whiteSpace: 'pre-line', marginTop: 10 }}>{card.body}</p></div>
         </>
       ),
