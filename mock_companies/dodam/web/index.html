@@ -275,7 +275,7 @@ async function loadAccounts() {
   if (shownSite !== null && $("#site").value !== shownSite) await switchSite();  // 보던 사업장이 목록에서 빠진 경우
 }
 function fillSites() {
-  const emp = accounts.employees.find(e => e.employee_id === session.emp_no) || { sites: [] }, saved = localStorage.getItem("dodam-site");
+  const emp = accounts.employees.find(e => e.employee_id === session.emp_no) || { sites: [] }, saved = $("#site").value || localStorage.getItem("dodam-site");
   $("#site").innerHTML = accounts.sites.filter(s => emp.sites.includes(s.site_code))
     .map(s => `<option value="${esc(s.site_code)}">${esc(s.site_code)} ${esc(s.name)}</option>`).join("") || `<option value="">권한 있는 사업장 없음</option>`;
   if (emp.sites.includes(saved)) $("#site").value = saved;
@@ -285,11 +285,11 @@ async function switchSite() {
   let nextMe;
   try { nextMe = next ? await api("GET", `/master/sites/${next}/me`) : { permissions: [] }; }
   catch (e) { if (shownSite !== null && $("#site").value === next) $("#site").value = shownSite; throw e; }
-  if ($("#site").value !== next) return;  // 기다리는 동안 다시 바꿨으면 마지막 것만 연다
   await queue(async () => {
+    if ($("#site").value !== next) return;  // 기다리는 동안 다시 바꿨으면 마지막 것만 연다
     localStorage.setItem("dodam-site", next);
     shownSite = next; me = nextMe; st = {}; opened = opened.filter(can); if (!can(cur)) cur = "home"; say("");
-    fnHome.append(fnEl); $("#screen").innerHTML = "";  // 새 화면을 그리는 동안 옛 양식이 새 사업장으로 저장되지 않게 먼저 지운다
+    fnHome.append(fnEl); $("#screen").innerHTML = ""; $("#dlg").close();  // 옛 양식과 창이 새 사업장으로 저장되지 않게 먼저 지운다
     siteMenu();
     await render();
   });

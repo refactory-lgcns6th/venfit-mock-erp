@@ -139,7 +139,8 @@ for (const [act, blocked, allowed] of [
 const site = { value: "IC" }, tools = {}, other = {}, fnEl = {}, fnHome = { append() {} }, layout = {}, checks = [];
 let forms = [], load, saved;
 const screen = { set innerHTML(_) { forms = []; } };
-const $ = s => s === "#site" ? site : s === "#screen" ? screen : s.startsWith(".tools") ? tools[s] ||= {} : other;
+const dlg = { open: false, close() { this.open = false; } };
+const $ = s => s === "#site" ? site : s === "#screen" ? screen : s === "#dlg" ? dlg : s.startsWith(".tools") ? tools[s] ||= {} : other;
 const document = { activeElement: null, querySelectorAll: s => s === "#screen form.save" ? forms : [] };
 const localStorage = { setItem: (_, v) => { saved = v; } };
 const SCREENS = { rcv: 1 }, MNAME = {}, NEW = {}, can = () => true, has = () => false, nameOf = x => x, say = () => {}, guide = () => {}, fail = assert.fail;
@@ -162,14 +163,20 @@ const change = to => { site.value = to; return switchSite(); };
   assert.deepEqual([site.value, S(), saved, forms.length, save.disabled], ["IC", "/sites/IC", "IC", 1, false]);
 
   let drawn; load = new Promise(r => { drawn = r; });
-  moving = change("AS"); checks.shift().ok(); await tick();
-  assert.deepEqual([S(), forms.length, save.disabled], ["/sites/AS", 0, true]);  // 그리는 동안 옛 양식이 남지 않는다
+  moving = change("AS"); dlg.open = true; checks.shift().ok(); await tick();
+  assert.deepEqual([S(), forms.length, save.disabled, dlg.open], ["/sites/AS", 0, true, false]);  // 그리는 동안 옛 양식과 창이 남지 않는다
   drawn(); await moving;
   assert.deepEqual([forms[0].drawn, saved, save.disabled], ["/sites/AS", "AS", false]);
 
   const slow = change("HQ"), last = change("IC"), [a, b] = checks.splice(0);
   b.ok(); await last; a.ok(); await slow;
   assert.deepEqual([S(), site.value, saved], ["/sites/IC", "IC", "IC"]);  // 늦게 온 앞 응답이 마지막 선택을 되돌리지 않는다
+
+  let free; queue(() => new Promise(r => { free = r; }));  // 앞 화면을 아직 그리는 중
+  const waits = change("AS"); checks.shift().ok(); await tick();
+  const fails = change("HQ"); checks.shift().no(new Error("조회 실패"));
+  await assert.rejects(fails, /조회 실패/); free(); await waits;
+  assert.deepEqual([S(), site.value], ["/sites/IC", "IC"]);  // 기다리던 전환이 되돌린 선택과 다른 사업장을 열지 않는다
 })().catch(e => { console.error(e); process.exit(1); });
 """)
 
