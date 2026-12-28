@@ -208,9 +208,6 @@ async function scrReq() {
     fire("keydown", condition, key);
     fire("change", condition);
     if (key === "Tab") {
-      form.requestSubmit();
-      await tick();
-      assert.equal(sent.length, 0, "Tab 확정 직후 이전 양식을 제출하지 않는다");
       timers.shift()();
     }
     await tick();

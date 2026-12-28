@@ -305,7 +305,7 @@ function syncTools() {
   const t = n => $(`.tools [data-tool=${n}]`), f = visibleSaveForm();
   t("search").disabled = t("close").disabled = cur === "home";
   t("new").disabled = !((cur.startsWith("m-") && cur !== "m-rfqpol") || NEW[cur]?.());
-  t("save").disabled = !f || !!f.inert || filterDraws > 0;
+  t("save").disabled = !f || !!f.inert || $("#screen").inert;
   t("print").disabled = !(cur === "ordReg" && cache.order);
 }
 function syncChrome() {
@@ -334,7 +334,7 @@ function restore(id) {
   syncChrome();
   return true;
 }
-let drawing = Promise.resolve(), filterDraws = 0;
+let drawing = Promise.resolve();
 const queue = fn => drawing = drawing.catch(() => {}).then(fn);
 const openScreen = id => queue(async () => {
   if (id === cur && hasDraft()) return;
@@ -361,8 +361,8 @@ async function render() {
   const on = document.activeElement?.closest(".cond :is(input, select, button)"), back = on && [...document.querySelectorAll(".cond :is(input, select, button)")].indexOf(on);
   const from = layout.last;
   fnHome.append(fnEl); fnEl.innerHTML = "";
+  $("#screen").inert = true; guide("");  // 다시 그리는 동안 저장도 잠근다
   syncChrome();
-  $("#screen").inert = true; guide("");
   try {
     await (cur === "home" ? scrHome() : cur === "m-rfqpol" ? scrRfqPolicy() : cur.startsWith("m-") ? scrMaster(cur.slice(2)) : { reqReg: scrReq, reqApv: scrReq, rfqReg: scrRfq, rfqCmp: scrRfq, ordReg: scrOrd, rcv: scrRcv }[cur](cur));
   } catch (e) { fnHome.append(fnEl); $("#screen").innerHTML = ""; fail(e); }
@@ -1010,17 +1010,7 @@ document.addEventListener("keydown", e => {
 // 조건 칸 바깥(목록·저장·탭)의 클릭은 잡아 두었다가 다시 그린 화면의 같은 단추에 넘긴다. 그대로 두면 바뀌기 전 조건의 목록으로 실행된다
 let moving = "", waiting = null, passing = false;  // passing: 클릭을 넘기려고 다시 그리는 중. 이때 들어온 클릭은 무시해 두 번 실행되지 않게 한다
 const takeWaiting = () => { const fn = waiting; waiting = null; moving = ""; return fn; };
-async function refreshFilter(tab) {
-  filterDraws++;
-  try {
-    syncTools();
-    await queue(async () => {
-      if (tab) await new Promise(resolve => setTimeout(resolve));
-      if (!hasDraft()) await render();
-    });
-  } finally { filterDraws--; syncTools(); }
-}
-const afterMove = () => { if (moving === "pointer") waiting = refreshFilter; else return refreshFilter(moving === "tab"); };
+const afterMove = fn => { if (moving === "pointer") waiting = fn; else if (moving === "tab") setTimeout(fn); else return fn(); };
 const formOf = b => b?.matches("[data-tool=save]") ? visibleSaveForm() : b?.form;  // 단추가 저장할 양식
 const place = () => [S(), cur, S_(cur).sel].join();  // 지금 보는 사업장·화면·문서
 const shape = b => formOf(b)?.innerHTML.replaceAll(' open=""', "");  // 접고 편 것은 내용이 바뀐 것이 아니다
@@ -1055,12 +1045,12 @@ function draftBlocks(t) {
   return true;
 }
 // 날짜는 숫자를 하나 칠 때마다 change 가 나므로 칸을 떠날 때 다시 조회한다
-document.addEventListener("focusout", e => { const s = S_(cur); if (s.dateDirty && e.target.matches("[type=date][data-c]")) { s.dateDirty = false; delete s.snap; afterMove(); } });
+document.addEventListener("focusout", e => { const s = S_(cur); if (s.dateDirty && e.target.matches("[type=date][data-c]")) { s.dateDirty = false; delete s.snap; afterMove(draw); } });
 document.addEventListener("change", e => {
   const s = S_(cur), t = e.target, cf = t.closest("#screen form");
   if (cf && !t.matches("[data-req-pick], [data-fix-pick], [data-rtype]")) cf.dataset.dirty = "1";
   if (t.matches("[data-q], [data-c], [data-state]") && draftBlocks(t)) return;
-  if (t.matches("[data-q]")) { delete s.snap; s.q = t.value; afterMove(); }
+  if (t.matches("[data-q]")) { delete s.snap; s.q = t.value; afterMove(draw); }
   if (t.matches("[data-check], [data-checkall]")) {
     const all = [...document.querySelectorAll("[data-check]")], head = $("[data-checkall]");
     if (t === head) all.forEach(x => x.checked = t.checked);
@@ -1070,9 +1060,9 @@ document.addEventListener("change", e => {
   }
   if (t.matches("[data-c]")) {
     (s.c ||= {})[t.dataset.c] = t.type === "checkbox" ? t.checked : t.value.trim();
-    if (t.type === "date") s.dateDirty = true; else { delete s.snap; afterMove(); }
+    if (t.type === "date") s.dateDirty = true; else { delete s.snap; afterMove(draw); }
   }
-  if (t.matches("[data-state]")) { delete s.snap; s.state = t.value; afterMove(); }
+  if (t.matches("[data-state]")) { delete s.snap; s.state = t.value; afterMove(draw); }
   if (t.matches("[data-req-pick]")) { delete s.snap; s.prefill = { request: t.value }; draw(); }
   if (t.matches("[data-fix-pick]")) { delete s.snap; s.prefill = { request: t.form.request.value, fix: t.value }; draw(); }
   if (t.matches("[data-rtype]")) {
@@ -1105,7 +1095,7 @@ $("#site").addEventListener("change", () => switchSite().catch(fail));
 document.addEventListener("submit", e => {
   e.preventDefault();
   const f = e.target, s = S_(cur);
-  if (f.inert || filterDraws) return;
+  if (f.inert) return;
   if (f.id === "dlg-form" && f.dataset.kind === "look") return [...f.querySelectorAll("tbody tr:not([hidden]) button")][0]?.click();
   if (f.id === "dlg-form" && f.dataset.kind === "bulk") {
     const site = S(), comment = f.comment.value;
