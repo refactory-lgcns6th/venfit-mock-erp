@@ -1,5 +1,5 @@
 -- 가상 데이터. 실제 회사·거래처와 관계없음. 사업자번호는 형식만 흉내 낸 가짜 값.
-INSERT INTO site VALUES ('D01','IC','인천 1공장'),('D01','AS','안성 2공장');
+INSERT INTO site(company_code,site_code,name,buyer_emp_no) VALUES ('D01','IC','인천 1공장','E2001'),('D01','AS','안성 2공장','E9001');
 INSERT INTO employee(company_code,employee_id,name,dept) VALUES
  ('D01','E1001','정생산','생산팀'),('D01','E2001','윤구매','구매팀'),('D01','E2002','오승인','구매팀'),
  ('D01','E3001','서자재','자재팀'),('D01','E3002','남품질','품질팀'),('D01','E9001','안구매','안성 구매팀');

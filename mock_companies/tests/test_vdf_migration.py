@@ -19,6 +19,7 @@ class VdfMasterMigrationTest(unittest.TestCase):
         account_sql = "SELECT * FROM member WHERE login='admin'"
         with closing(old.connect()) as c:
             c.executescript(old.schema + old.bootstrap + """
+                ALTER TABLE plant DROP COLUMN buyer;
                 CREATE TABLE oauth_grant (
                   grant_id TEXT PRIMARY KEY, company TEXT NOT NULL, plant TEXT NOT NULL, login TEXT NOT NULL,
                   client_id TEXT NOT NULL, scope TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, revoked_at TEXT,

@@ -95,7 +95,14 @@ def pr_summary(pr):
             "PurReqnDescription": pr["title"] or pr["reason"]}
 
 
-def pr_items(c, pr):
+def plant_buyer(company, plant):
+    status, found = master(f"/internal/plants/{company}/{plant}")
+    if status != 200:
+        raise HttpError(502, "기준정보 서비스 응답 오류")
+    return found["buyer"]
+
+
+def pr_items(c, pr, buyer):
     for ln in purchase.pr_lines(c, pr["company_id"], pr["id"]):
         # mock 가정: SAP 삭제 표시 IsDeleted는 삭제 시 "X", 그 외에는 빈 문자열이다.
         yield {"PurchaseRequisition": doc_no("PR", pr["id"]), "PurchaseRequisitionItem": number(ln["line_no"], 5),
@@ -106,6 +113,8 @@ def pr_items(c, pr):
                "DeliveryDate": odata_date(ln["need_by"] or pr["need_by"]),
                "PurReqnExternalReference": pr["external_id"], "PurReqnExternalSystemId": ln["external_system_id"],
                "PurReqnItemExternalReference": ln["item_external_ref"],
+               # mock 가정: 담당 구매자 사번은 표준 필드 대신 고객 확장 필드(YY1_)로 준다.
+               "YY1_ResponsibleBuyer": buyer,
                "ProcurementStatus": PR_STATUS[pr["pa_001"]]}
 
 
@@ -176,7 +185,7 @@ def create_pr(req, user):
         )
         purchase.audit(c, user, "purchase_request", purchase.pr_key(rid), None, "10", "구매요청 등록")
         pr = purchase.load_pr(c, user, str(rid))
-        return 201, {**pr_summary(pr), "to_PurchaseReqnItem": {"results": list(pr_items(c, pr))}}
+        return 201, {**pr_summary(pr), "to_PurchaseReqnItem": {"results": list(pr_items(c, pr, plant["buyer"]))}}
 
 
 def scoped_orders(c, user):
@@ -649,16 +658,20 @@ def view_prs(c, user, entity, single):
     if user.role == "requester":
         sql += " AND requested_by=?"
         args.append(user.login)
+    buyers = {}  # 사업장마다 한 번만 묻는다
     # 조건은 고정 문구만 붙이고 값은 바인딩
     # nosemgrep: sqlalchemy-execute-raw-query
     for pr in rows(c.execute(sql + " ORDER BY id", args)):
+        if (entity != "A_PurchaseRequisitionHeader" or single) and pr["plant_code"] not in buyers:
+            buyers[pr["plant_code"]] = plant_buyer(user.company, pr["plant_code"])
+        buyer = buyers.get(pr["plant_code"])
         if entity == "A_PurchaseRequisitionHeader":
             header = pr_summary(pr)
             if single:
-                header["to_PurchaseReqnItem"] = {"results": list(pr_items(c, pr))}
+                header["to_PurchaseReqnItem"] = {"results": list(pr_items(c, pr, buyer))}
             yield header
         else:
-            yield from pr_items(c, pr)
+            yield from pr_items(c, pr, buyer)
 
 
 def read(req):

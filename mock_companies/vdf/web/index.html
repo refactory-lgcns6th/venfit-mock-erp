@@ -300,7 +300,7 @@ const myTurn = pr => pr.deleted || me.role !== "approver" || pr.plant !== me.pla
 const approverName = (plant, dept) => accounts.filter(a => a.company === me.company_id && a.plant === plant && a.role === "approver" && a.dept_code === dept).map(a => a.name).join("·");
 // 기준정보: [열, 이름, 옵션]. key=키(수정 때 못 바꿈), ref=다른 기준정보에서 고름, milli=1/1000 단위로 저장, opt=비워도 됨, wo=쓰기 전용(목록에 안 보이고 읽어 오지 않음)
 const MASTER = {
-  plants: ["사업장", [["code", "사업장 코드", { key: 1 }], ["name", "이름"], ["ship_to", "납품 장소"], ["purchasing_dept", "구매 담당 조직(부서 코드)", { def: "PUR" }]]],
+  plants: ["사업장", [["code", "사업장 코드", { key: 1 }], ["name", "이름"], ["ship_to", "납품 장소"], ["purchasing_dept", "구매 담당 조직(부서 코드)", { def: "PUR" }], ["buyer", "담당 구매자(로그인 ID)", { opt: 1 }]]],
   departments: ["부서", [["plant_code", "사업장", { key: 1, ref: "plants" }], ["code", "부서 코드", { key: 1 }], ["name", "이름"]]],
   members: ["사용자", [["plant_code", "사업장", { key: 1, ref: "plants" }], ["login", "로그인 ID", { key: 1 }], ["name", "이름"],
     ["dept_code", "부서", { ref: "departments" }], ["role", "역할", { options: ROLES }],

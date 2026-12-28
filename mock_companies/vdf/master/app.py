@@ -53,7 +53,7 @@ def _scope(req) -> tuple[str, str]:
 # ---- 기준정보 관리 (관리자, 직원용 화면). 게이트웨이 허용 목록에 없어 Ven:Fit 은 못 부른다 ----
 # 경로 이름: (테이블, 키 열, 값 열, 회사별 여부). 회사 열은 관리자의 회사로 채운다.
 ADMIN = {
-    "plants": ("plant", ("code",), ("name", "ship_to", "purchasing_dept"), True),
+    "plants": ("plant", ("code",), ("name", "ship_to", "purchasing_dept", "buyer"), True),
     "departments": ("department", ("plant_code", "code"), ("name",), True),
     "members": ("member", ("plant_code", "login"), ("dept_code", "role", "name", "locked"), True),
     "units": ("uom", ("code",), ("label_ko",), False),

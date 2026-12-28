@@ -33,8 +33,8 @@ def insert(table, cols, rows_):
 
 
 # ---------------------------------------------------------------- 기준정보
-PLANTS = [("IC", "인천 OLED 1공장", "인천 1공장 자재창고", "PUR"), ("PT", "평택 모듈공장", "평택 공장 자재창고", "PUR"),
-          ("AS", "아산 제1공장", "아산 제1공장 자재창고", "P100")]
+PLANTS = [("IC", "인천 OLED 1공장", "인천 1공장 자재창고", "PUR", "P20101"), ("PT", "평택 모듈공장", "평택 공장 자재창고", "PUR", "P30101"),
+          ("AS", "아산 제1공장", "아산 제1공장 자재창고", "P100", "P10031")]
 DEPTS = [("IC", "FAC", "설비팀"), ("IC", "PRD", "OLED 생산팀"), ("IC", "QA", "패널 품질팀"), ("IC", "UTL", "유틸리티팀"), ("IC", "PUR", "구매팀"),
          ("PT", "FAC", "설비팀"), ("PT", "PRD", "모듈 생산팀"), ("PT", "PUR", "구매팀"),
          ("AS", "MNT", "설비보전팀"), ("AS", "P100", "구매팀")]
@@ -197,7 +197,7 @@ def master_sql():
     out = ["-- 가상 데이터. 실제 회사·거래처와 관계없음. C01 회사·본사·관리자·EA 단위는 bootstrap.sql 에 있다.",
            "-- 이 파일은 vdf/make_seed.py 로 만든 것이다. 직접 고치지 말고 생성기를 고쳐 다시 만든다. 품목은 OLED 패널 공장 설비 예비품·클린룸·공정 소모품·유틸리티 자재.",
            "INSERT INTO company VALUES ('C02','VDF소재','KRW');",
-           insert("plant", ["company_id", "code", "name", "ship_to", "purchasing_dept"], [("C01", *p) for p in PLANTS] + [("C02", "IC", "인천", "VDF소재 인천 창고", "PUR")]),
+           insert("plant", ["company_id", "code", "name", "ship_to", "purchasing_dept", "buyer"], [("C01", *p) for p in PLANTS] + [("C02", "IC", "인천", "VDF소재 인천 창고", "PUR", None)]),
            insert("department", ["company_id", "plant_code", "code", "name"], [("C01", *d) for d in DEPTS] + [("C02", "IC", "PUR", "구매팀")]),
            insert("member", ["company_id", "plant_code", "login", "dept_code", "role", "name", "password_hash"],
                   [(*m, demo_hash(m[2])) for m in members]),
