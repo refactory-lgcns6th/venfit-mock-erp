@@ -189,7 +189,8 @@ const hasReq = html => /\srequired(?=>|\s)/.test(html);
 const fnEl = $("#fn"), fnHome = fnEl.parentElement;
 let accounts = { sites: [], employees: [] }, session, me = { permissions: [] }, opened = [], cur = "home", st = {}, cache = {}, fixing = false;
 
-const S = () => `/sites/${$("#site").value}`;
+let siteTurn = 0, shownSite = null;  // 화면에 그려진 사업장. 선택 칸은 새 화면을 그리기 전에 먼저 바뀐다
+const S = () => `/sites/${shownSite}`;
 const empName = id => { const e = accounts.employees.find(x => x.employee_id === id); return e ? `${e.name} (${id})` : id ?? ""; };
 const has = (menu, action) => me.permissions.some(p => p.menu === menu && p.action === action);
 const can = id => id === "home" || (id.startsWith("m-") ? has("MST", "manage") : has(SCREENS[id][1], SCREENS[id][2]));
@@ -271,22 +272,35 @@ const hint = text => `<p class="muted">${text}</p>`;
 async function loadAccounts() {
   accounts = await api("GET", "/master/accounts");
   fillSites();
+  if (shownSite !== null && $("#site").value !== shownSite) await switchSite();  // 보던 사업장이 목록에서 빠진 경우
 }
 function fillSites() {
-  const emp = accounts.employees.find(e => e.employee_id === session.emp_no) || { sites: [] }, saved = localStorage.getItem("dodam-site");
+  const emp = accounts.employees.find(e => e.employee_id === session.emp_no) || { sites: [] }, saved = $("#site").value || localStorage.getItem("dodam-site");
   $("#site").innerHTML = accounts.sites.filter(s => emp.sites.includes(s.site_code))
     .map(s => `<option value="${esc(s.site_code)}">${esc(s.site_code)} ${esc(s.name)}</option>`).join("") || `<option value="">권한 있는 사업장 없음</option>`;
   if (emp.sites.includes(saved)) $("#site").value = saved;
 }
 async function switchSite() {
-  localStorage.setItem("dodam-site", $("#site").value);
-  me = $("#site").value ? await api("GET", `/master${S()}/me`) : { permissions: [] };
+  const next = $("#site").value, turn = ++siteTurn;
+  const latest = () => turn === siteTurn && $("#site").value === next;  // 같은 사업장을 다시 골라도 앞 요청과 구분한다
+  let nextMe;
+  try { nextMe = next ? await api("GET", `/master/sites/${next}/me`) : { permissions: [] }; }
+  catch (e) { if (shownSite !== null && latest()) $("#site").value = shownSite; throw e; }
+  await queue(async () => {
+    if (!latest()) return;  // 기다리는 동안 다시 바꿨으면 마지막 것만 연다
+    localStorage.setItem("dodam-site", next);
+    shownSite = next; me = nextMe; st = {}; opened = opened.filter(can); if (!can(cur)) cur = "home"; say("");
+    fnHome.append(fnEl); $("#screen").innerHTML = ""; $("#dlg").close();  // 옛 양식과 창이 새 사업장으로 저장되지 않게 먼저 지운다
+    siteMenu();
+    await render();
+  });
+}
+function siteMenu() {
   const purchase = Object.keys(SCREENS).filter(can), master = has("MST", "manage") ? Object.keys(MNAME) : [];
   const item = id => `<button type="button" data-open="${id}">${nameOf(id)}</button>`;
   $("#tree").innerHTML = (purchase.length ? `<details open><summary>구매관리</summary>${purchase.map(item).join("")}</details>` : "")
     + (master.length ? `<details open><summary>기준정보관리</summary>${master.map(e => item("m-" + e)).join("")}</details>` : "")
     || `<p class="muted">이 사업장에서 쓸 수 있는 메뉴가 없습니다. 관리자에게 권한을 요청하세요.</p>`;
-  await queue(async () => { st = {}; opened = opened.filter(can); if (!can(cur)) cur = "home"; say(""); await render(); });
 }
 
 function profile() {
@@ -572,7 +586,7 @@ async function orderForm(s, orders) {
 }
 function printPO(o) {  // K-ERP 구매 흐름의 발주서 출력. 화면에는 숨겨 두고 인쇄할 때만 나온다
   const v = cache.vendors.find(x => x.vendor_code === o.vendor_code) || {}, item = c => cache.items.find(i => i.item_code === c) || {};
-  const site = accounts.sites.find(x => x.site_code === $("#site").value) || {};
+  const site = accounts.sites.find(x => x.site_code === shownSite) || {};
   $("#print").innerHTML = `<h1>발주서</h1><table class="sign"><tr><th rowspan="2">결<br>재</th><th>담당</th><th>검토</th><th>승인</th></tr><tr><td></td><td></td><td></td></tr></table>
     <table><tr><th>발주번호</th><td>${esc(o.order_no)}</td><th>발주일자</th><td>${esc(o.ordered_on)}</td></tr>
     <tr><th>거래처</th><td>${esc(o.vendor_code)} ${esc(v.name)}</td><th>사업자번호</th><td>${esc(v.biz_no)}</td></tr>
@@ -751,7 +765,7 @@ async function savePriceFix(f) {
     (groups[[ln.source_request, vendor, corrects]] ||= { no: ln.source_request, vendor, corrects, lines: [] }).lines.push(
       { request_line: ln.source_line, quote_response: response, quote_line: ln.line_no, reason });
   }
-  const list = Object.values(groups), site = $("#site").value, lock = [$("#site"), $("#logout")];
+  const list = Object.values(groups), site = shownSite, lock = [$("#site"), $("#logout")];
   const skip = Object.keys(held).length ? ` ${Object.keys(held).join(", ")}번 품목은 확정이나 견적이 바뀌어 저장하지 않았습니다. 최신 내용을 확인하고 [확정단가 수정]으로 직접 정정하세요.` : "";
   if (!list.length) return say(skip.trim() || "단가확정할 품목의 거래처를 고르세요.", true);
   fixing = true; f.inert = true; f.dataset.saving = "1"; lock.forEach(x => x.disabled = true); syncTools();
