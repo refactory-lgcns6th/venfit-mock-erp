@@ -106,6 +106,11 @@ assert.equal(prOverdue({ deleted: false, status: { code: "10" }, lines: [{ remai
 assert.equal(prOverdue({ deleted: false, status: { code: "30" }, lines: [{ remaining: 0 }], need_by: prevDay }), false);
 assert.equal(prOverdue({ deleted: true, status: { code: "10" }, lines: [{ remaining: 1 }], need_by: prevDay }), false);
 assert.equal(prOverdue({ deleted: false, status: { code: "10" }, lines: [{ remaining: 1 }], need_by: today() }), false);
+// 견적 제출 기한: 연동 값은 한국 시각, 직원이 넣은 값은 그대로
+assert.equal(dueAt("2027-01-03T04:55:25.162017400Z"), "2027-01-03 13:55");
+assert.equal(dueAt("2027-01-03T20:00:00+09:00"), "2027-01-03 20:00");
+assert.equal(dueAt("2027-01-03 18:00"), "2027-01-03 18:00");
+assert.equal(dueAt("2027-01-03"), "2027-01-03");
 // 9. 메일 수정 후 승인·발송 실패 시 revision/state 재시도
 const calls = [];
 let failApprove = true, failDispatch = true;

@@ -5,9 +5,9 @@ import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from kit.web import Store
+from kit.web import HttpError, Store
 from tests import test_vdf_sap as sap
 from tests.support import StaffClients, dodam_client, later, start, vdf_client
 
@@ -179,6 +179,24 @@ class PurchaseDeleteTest(unittest.TestCase):
         order = f"/purchase/purchase-orders/{rfq['suppliers'][0]['order_id']}"
         self.call(409, buyer, "POST", order + "/sent", {})
         self.assertEqual(self.call(200, buyer, "GET", order)["state"], "draft")
+
+    def test_dodam_saves_even_if_site_lookup_fails(self):
+        from dodam.purchase import app as purchase
+        master, owner, approver = purchase.master, self.dodam["E1001"], self.dodam["E2002"]
+        steps = (("draft", owner, "submit", {}, lambda pr: pr["approval_state"] == "submitted"),
+                 ("submitted", approver, "approve", {}, lambda pr: pr["approval_state"] == "approved"),
+                 ("submitted", approver, "reject", {}, lambda pr: pr["approval_state"] == "rejected"),
+                 ("approved", approver, "close", REASON, lambda pr: pr["closed"]),
+                 ("approved", owner, "delete", DELETE_10, lambda pr: pr["lines"][0]["deleted"]))
+        failures = {502: {"return_value": (502, {})}, 503: {"side_effect": HttpError(503, "연결 실패")}}
+        for status, failure in failures.items():
+            for state, client, action, body, saved in steps:
+                with self.subTest(action=action, status=status):
+                    path, site = self.dodam_request(state), Mock(**failure)
+                    with patch.object(purchase, "master", lambda p: site() if p.startswith("/internal/sites/") else master(p)):
+                        self.assertTrue(saved(self.call(200, client, "POST", path + "/" + action, body)))
+                        self.call(status, client, "GET", path)
+                    self.assertTrue(saved(self.call(200, client, "GET", path)))
 
     def test_dodam_rfq_stops_when_every_line_is_deleted(self):
         buyer, owner, path = self.dodam["E2001"], self.dodam["E1001"], self.dodam_request()
