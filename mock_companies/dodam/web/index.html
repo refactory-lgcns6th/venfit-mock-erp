@@ -189,7 +189,7 @@ const hasReq = html => /\srequired(?=>|\s)/.test(html);
 const fnEl = $("#fn"), fnHome = fnEl.parentElement;
 let accounts = { sites: [], employees: [] }, session, me = { permissions: [] }, opened = [], cur = "home", st = {}, cache = {}, fixing = false;
 
-let shownSite = null;  // 화면에 그려진 사업장. 선택 칸은 새 화면을 그리기 전에 먼저 바뀐다
+let siteTurn = 0, shownSite = null;  // 화면에 그려진 사업장. 선택 칸은 새 화면을 그리기 전에 먼저 바뀐다
 const S = () => `/sites/${shownSite}`;
 const empName = id => { const e = accounts.employees.find(x => x.employee_id === id); return e ? `${e.name} (${id})` : id ?? ""; };
 const has = (menu, action) => me.permissions.some(p => p.menu === menu && p.action === action);
@@ -281,12 +281,13 @@ function fillSites() {
   if (emp.sites.includes(saved)) $("#site").value = saved;
 }
 async function switchSite() {
-  const next = $("#site").value;
+  const next = $("#site").value, turn = ++siteTurn;
+  const latest = () => turn === siteTurn && $("#site").value === next;  // 같은 사업장을 다시 골라도 앞 요청과 구분한다
   let nextMe;
   try { nextMe = next ? await api("GET", `/master/sites/${next}/me`) : { permissions: [] }; }
-  catch (e) { if (shownSite !== null && $("#site").value === next) $("#site").value = shownSite; throw e; }
+  catch (e) { if (shownSite !== null && latest()) $("#site").value = shownSite; throw e; }
   await queue(async () => {
-    if ($("#site").value !== next) return;  // 기다리는 동안 다시 바꿨으면 마지막 것만 연다
+    if (!latest()) return;  // 기다리는 동안 다시 바꿨으면 마지막 것만 연다
     localStorage.setItem("dodam-site", next);
     shownSite = next; me = nextMe; st = {}; opened = opened.filter(can); if (!can(cur)) cur = "home"; say("");
     fnHome.append(fnEl); $("#screen").innerHTML = ""; $("#dlg").close();  // 옛 양식과 창이 새 사업장으로 저장되지 않게 먼저 지운다

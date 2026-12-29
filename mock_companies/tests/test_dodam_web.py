@@ -147,7 +147,7 @@ const SCREENS = { rcv: 1 }, MNAME = {}, NEW = {}, can = () => true, has = () => 
 const api = (_, path) => new Promise((ok, no) => checks.push({ path, ok: () => ok({ permissions: [] }), no }));
 const scrRcv = async () => { await load; forms = [{ drawn: S(), closest: () => null }]; };
 const scrReq = null, scrRfq = null, scrOrd = null;
-""", "let me, st = {}, opened = [], cur = 'rcv', cache = {};", ("let shownSite = ", "const empName = "), ("async function switchSite(", "function profile("),
+""", "let me, st = {}, opened = [], cur = 'rcv', cache = {};", ("let siteTurn = ", "const empName = "), ("async function switchSite(", "function profile("),
                   ("const visibleSaveForm = ", "function stash("), ("let drawing = ", "const openScreen = "), ("async function render(", "async function run("), """
 const save = $(".tools [data-tool=save]"), tick = () => new Promise(r => setImmediate(r));
 const change = to => { site.value = to; return switchSite(); };
@@ -171,6 +171,16 @@ const change = to => { site.value = to; return switchSite(); };
   const slow = change("HQ"), last = change("IC"), [a, b] = checks.splice(0);
   b.ok(); await last; a.ok(); await slow;
   assert.deepEqual([S(), site.value, saved], ["/sites/IC", "IC", "IC"]);  // 늦게 온 앞 응답이 마지막 선택을 되돌리지 않는다
+
+  const early = change("AS"), back = change("IC"), again = change("AS"), [x, y, z] = checks.splice(0);
+  z.ok(); await again; forms[0].typed = "새 입력"; dlg.open = true;
+  x.ok(); y.ok(); await Promise.all([early, back]);
+  assert.deepEqual([S(), forms[0].typed, dlg.open], ["/sites/AS", "새 입력", true]);  // 같은 사업장의 늦은 앞 응답이 새 입력과 창을 지우지 않는다
+  const failed = change("IC"), middle = change("AS"), latest = change("IC"), [p, q, r] = checks.splice(0);
+  p.no(new Error("조회 실패")); await assert.rejects(failed, /조회 실패/);
+  assert.equal(site.value, "IC");  // 같은 사업장의 앞 실패가 마지막 선택을 되돌리지 않는다
+  q.ok(); r.ok(); await Promise.all([middle, latest]);
+  assert.deepEqual([S(), site.value], ["/sites/IC", "IC"]);
 
   let free; queue(() => new Promise(r => { free = r; }));  // 앞 화면을 아직 그리는 중
   const waits = change("AS"); checks.shift().ok(); await tick();
