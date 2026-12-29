@@ -1063,20 +1063,26 @@ const readFiles = input => Promise.all([...(input?.files || [])].map(file => new
   fr.onload = () => ok({ filename: file.name, mime_type: file.type || "application/octet-stream", content_base64: fr.result.split(",")[1] });
   fr.onerror = no; fr.readAsDataURL(file);
 })));
-const compose = m => { cache.mail = m;
+const compose = m => {
   dialog("mail", `${m.template === "PO" ? "발주서" : "견적요청"} 메일 작성`, `<label>받는 사람 <input name="recipient" type="email" required value="${esc(m.recipient)}"></label>
     <label>제목 <input name="subject" required value="${esc(m.subject)}"></label><label>본문 <textarea name="body" required>${esc(m.body)}</textarea></label>
     <p class="muted">[보내기]를 누르면 이 내용으로 발송을 승인하고 보냅니다. [취소]하면 초안으로 남아 기록에서 이어 쓸 수 있습니다.</p>`,
-    `<button class="btn primary" type="submit">보내기</button>`); };
+    `<button class="btn primary" type="submit">보내기</button>`);
+  $("#dlg-form").mail = m;
+};
 async function sendMail(f) {
-  let m = cache.mail;
+  let m = f.mail;
   if (m.state === "draft") {
-    const edit = Object.fromEntries(["recipient", "subject", "body"].map(k => [k, f[k].value]));
-    if (Object.keys(edit).some(k => edit[k] !== m[k].replace(/\r\n/g, "\n"))) m = cache.mail = await api("PUT", `/mail/documents/${m.id}`, { ...edit, revision: m.revision });
-    m = cache.mail = await api("POST", `/mail/documents/${m.id}/approve`, { approval_key: crypto.randomUUID(), revision: m.revision });
-    ["recipient", "subject", "body"].forEach(k => f[k].disabled = true);
+    const fields = ["recipient", "subject", "body"], edit = Object.fromEntries(fields.map(k => [k, f[k].value]));
+    fields.forEach(k => f[k].readOnly = true);
+    try {
+      if (fields.some(k => edit[k] !== m[k].replace(/\r\n/g, "\n"))) m = f.mail = await api("PUT", `/mail/documents/${m.id}`, { ...edit, revision: m.revision });
+      m = f.mail = await api("POST", `/mail/documents/${m.id}/approve`, { approval_key: crypto.randomUUID(), revision: m.revision });
+    } finally {
+      fields.forEach(k => f[k].readOnly = m.state !== "draft");
+    }
   }
-  return cache.mail = await api("POST", `/mail/documents/${m.id}/dispatch`, { outcome: "accepted" });
+  return f.mail = await api("POST", `/mail/documents/${m.id}/dispatch`, { outcome: "accepted" });
 }
 async function dlgAct(f, fn, done, refreshMail = false) {
   const btns = [...f.querySelectorAll("button[type=submit]")], alert = f.querySelector("[role=alert]");
@@ -1360,7 +1366,7 @@ document.addEventListener("submit", e => {
     act(sendAll, "견적요청 메일을 보냈습니다. 발송 건이 '발송됨'으로 바뀝니다.", true, true);
   }
   if (f.id === "dlg-form" && kind === "mail")
-    dlgAct(f, () => sendMail(f), cache.mail.template === "PO" ? "발주서 메일을 보냈습니다." : "견적요청 메일을 보냈습니다. 발송 건이 '발송됨'으로 바뀝니다.", true);
+    dlgAct(f, () => sendMail(f), f.mail.template === "PO" ? "발주서 메일을 보냈습니다." : "견적요청 메일을 보냈습니다. 발송 건이 '발송됨'으로 바뀝니다.", true);
   if (f.id === "m-form") {
     const [label, fields] = MASTER[v.ent], body = {};
     for (const [col, , o = {}] of fields) {
