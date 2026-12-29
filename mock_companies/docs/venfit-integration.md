@@ -73,7 +73,7 @@ curl -s -H "Authorization: Bearer $DODAM_TOKEN" 'http://127.0.0.1:8201/erp/purch
 3. 값이 없거나 틀리면 403, 헤더 `X-CSRF-Token: Required`, 본문 텍스트 `CSRF Token required`다. `erp.write`가 없어 나는 403에는 `X-CSRF-Token` 헤더가 없다.
 
 - 토큰은 access token과 서비스에 묶인다. 쿠키는 없다. access token이 바뀌면 CSRF 토큰도 다시 받는다.
-- 서명 키 환경변수는 `VDF_CSRF_KEY`다. 비어 있으면 기동마다 새로 만든다.
+- 서명 키 환경변수는 `VDF_CSRF_KEY`다. 비어 있으면 기동마다 새로 만들므로, k8s에서 파드가 재시작되면 전에 받은 CSRF 토큰은 아래 `Required` 403이 된다.
 - 어댑터는 403과 `X-CSRF-Token: Required`를 함께 받으면 CSRF 토큰을 다시 받아 한 번만 재시도한다. 이 403은 업무 처리 전에 나므로 재시도해도 중복 등록되지 않는다.
 - 루트 GET 본문은 `{"d": {"EntitySets": [...]}}`다.
 - 근거 테스트: `tests/test_integration_auth.py`(`test_challenge_and_csrf_bound_to_token_and_service`).
