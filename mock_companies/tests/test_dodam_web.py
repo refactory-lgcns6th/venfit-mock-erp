@@ -218,6 +218,86 @@ const tick = () => new Promise(r => setTimeout(r, 5));
 """)
 
     @unittest.skipUnless(shutil.which("node"), "화면 스크립트를 실행할 Node.js 필요")
+    def test_keyboard_filter_blocks_save_until_redraw_finishes(self):
+        self.node("""
+const handlers = {}, tools = {}, timers = [], sent = [], errors = [];
+const cur = "reqReg", s = { sel: "new" }, S_ = () => s, S = () => "/AS", cache = {};
+let form, detail, loading, reply;
+const screen = { contains: f => f === form };
+const document = {
+  querySelectorAll: () => form ? [form] : [],
+  addEventListener(type, fn, capture) { (handlers[type] ||= [[], []])[capture ? 0 : 1].push(fn); },
+};
+const fire = (type, target, key) => {
+  for (const fn of handlers[type].flat()) fn({ target, key, preventDefault() {} });
+};
+const $ = selector => {
+  if (selector === "#screen") return screen;
+  if (selector === "#dlg" || selector === ".top") return {};
+  if (selector.startsWith(".tools")) return tools[selector] ||= {};
+  if (selector.startsWith("#screen form[data-dirty]")) return form?.dataset.dirty || form?.dataset.saving;
+};
+const save = $(".tools [data-tool=save]");
+Object.assign(save, { dataset: { tool: "save" }, closest: q => q === "button[data-tool]" ? save : null,
+  click: () => { if (!save.disabled) fire("click", save); } });
+const condition = { value: "품의", closest: () => null, matches: q => q.includes("[data-q]") };
+const layout = {}, fnHome = { append() {} }, fnEl = {}, has = () => true, syncChrome = () => syncTools();
+const say = () => {}, guide = () => {}, fail = e => errors.push(e.message), readFiles = async () => [];
+const scrRfq = assert.fail, scrOrd = assert.fail, scrRcv = assert.fail;
+const setTimeout = fn => timers.push(fn), tick = () => new Promise(resolve => setImmediate(resolve));
+const api = (_, path, body) => { sent.push([path, body.title]); return new Promise((ok, no) => { reply = { ok, no }; }); };
+async function scrReq() {
+  await loading;
+  detail = s.sel;
+  form = detail === "new" ? { id: "req-form", dataset: {}, closest: () => null, querySelectorAll: () => [],
+    doc_type: {}, title: { value: "" }, need_by: {}, reason: {}, remark: {}, submit: {},
+    requestSubmit() { fire("submit", this); } } : null;
+}
+""", ("const visibleSaveForm =", "function syncChrome("), ("let drawing =", "const openScreen ="),
+                  ("const NEW =", "// 여러 건을"), ('document.addEventListener("click", e => {', '$("#me").addEventListener'),
+                  ('document.addEventListener("submit", e => {', 'api("GET", "/session").then'), """
+(async () => {
+  for (const key of ["Enter", "Tab"]) {
+    s.sel = "new";
+    await draw();
+    let finish;
+    loading = new Promise(resolve => { finish = resolve; });
+    fire("keydown", condition, key);
+    fire("change", condition);
+    if (key === "Tab") {
+      timers.shift()();
+    }
+    await tick();
+    assert.equal(screen.inert, true);
+    fire("keydown", condition, "F8");
+    save.click();
+    await tick();
+    assert.equal(sent.length, 0, `${key} 확정 뒤 다시 그리는 중에는 저장하지 않는다`);
+    finish();
+    await drawing;
+    await tick();
+
+    const title = `${key}로 조회한 뒤 작성한 제목`;
+    form.title.value = title;
+    form.dataset.dirty = "1";
+    save.click();
+    await tick();
+    reply.no(new Error("저장 실패"));
+    await tick();
+    assert.deepEqual([screen.inert, form.inert, save.disabled, form.title.value, errors.pop()],
+      [false, false, false, title, "저장 실패"]);
+    fire("keydown", condition, "F8");
+    await tick();
+    assert.deepEqual(sent.splice(0), [["/purchase/AS/approval-requests", title], ["/purchase/AS/approval-requests", title]]);
+    reply.ok({ request_no: "QP1" });
+    await tick();
+    assert.deepEqual([s.sel, detail, form], ["QP1", "QP1", null]);
+    timers.length = 0;
+  }
+})().catch(e => { console.error(e); process.exit(1); });
+""")
+
+    @unittest.skipUnless(shutil.which("node"), "화면 스크립트를 실행할 Node.js 필요")
     def test_batch_runs_one_by_one(self):
         self.node(("async function inOrder(", "// 처리하는 동안"), """
 const err = status => Object.assign(new Error("거절"), { status }), wait = () => new Promise(r => setTimeout(r, 5));
