@@ -319,7 +319,7 @@ function syncTools() {
   const t = n => $(`.tools [data-tool=${n}]`), f = visibleSaveForm();
   t("search").disabled = t("close").disabled = cur === "home";
   t("new").disabled = !((cur.startsWith("m-") && cur !== "m-rfqpol") || NEW[cur]?.());
-  t("save").disabled = !f || !!f.inert;
+  t("save").disabled = !f || !!f.inert || $("#screen").inert;
   t("print").disabled = !(cur === "ordReg" && cache.order);
 }
 function syncChrome() {
@@ -375,8 +375,8 @@ async function render() {
   const on = document.activeElement?.closest(".cond :is(input, select, button)"), back = on && [...document.querySelectorAll(".cond :is(input, select, button)")].indexOf(on);
   const from = layout.last;
   fnHome.append(fnEl); fnEl.innerHTML = "";
+  $("#screen").inert = true; guide("");  // 다시 그리는 동안 저장도 잠근다
   syncChrome();
-  $("#screen").inert = true; guide("");
   try {
     await (cur === "home" ? scrHome() : cur === "m-rfqpol" ? scrRfqPolicy() : cur.startsWith("m-") ? scrMaster(cur.slice(2)) : { reqReg: scrReq, reqApv: scrReq, rfqReg: scrRfq, rfqCmp: scrRfq, ordReg: scrOrd, rcv: scrRcv }[cur](cur));
   } catch (e) { fnHome.append(fnEl); $("#screen").innerHTML = ""; fail(e); }
