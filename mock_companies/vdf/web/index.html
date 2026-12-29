@@ -321,6 +321,8 @@ const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const won = n => (n ?? 0).toLocaleString("ko-KR") + "원";
 const today = () => new Date().toISOString().slice(0, 10);
+// 연동으로 받은 제출 기한은 시간대가 붙은 ISO 문자열이라 직원이 넣은 값과 같은 한국 시각 'YYYY-MM-DD HH:MM'으로 바꾼다
+const dueAt = s => /T.*(Z|[+-]\d\d:\d\d)$/.test(s) ? new Date(s).toLocaleString("sv-SE", { timeZone: "Asia/Seoul", dateStyle: "short", timeStyle: "short" }) : s;
 const sum = (ls, k) => ls.reduce((a, l) => a + l[k], 0);
 const match = (q, ...vals) => !q || vals.join(" ").toLowerCase().includes(q.toLowerCase());
 const stateLabel = s => s === "delete" ? "삭제" : Object.fromEntries(PR_STEPS)[s] || DOC[s] || s;
@@ -596,7 +598,7 @@ async function prForm(v) {
         ["규격", l => esc(l.specification)], ["수량", l => l.requested, "num"], ["단위", l => esc(l.uom)], ["요구 납기", l => esc(l.need_by), "nw"], ["대상 설비", l => esc(l.equipment)],
         ["비고", l => esc(l.note)], ["발주", l => l.ordered, "num"], ["잔량", l => `<b>${l.remaining}</b>`, "num"]], pr.lines)],
       [`견적요청서 (${pr.rfqs.length})`, pr.rfqs.length ? listTable([["제목", r => `<b>${esc(r.title)}</b>`], ["유형", r => esc(p.types[r.rfq_type])],
-        ["제출 기한", r => esc(r.due_at)]], pr.rfqs, r => `data-rfq="${r.id}"`)
+        ["제출 기한", r => esc(dueAt(r.due_at))]], pr.rfqs, r => `data-rfq="${r.id}"`)
         + `<p class="muted">공급사별 발송 건 ${docs.length}개 ${docs.map(d => `${esc(supName(d.supplier))} ${docBadge(d.state)}`).join(" ")}</p>`
         : `<p class="muted">아직 견적요청서가 없습니다.</p>`],
       [`견적 비교 (${quotes.length})`, quotes.length ? table([["공급사 견적", s => qtNo(s.offer)], ["공급사", s => esc(supName(s.supplier))], ["견적요청서", s => esc(s.rfq)], ["상태", qtBadge, "nw"],
@@ -634,7 +636,7 @@ async function newPR(v) {
 // ---------- 견적요청서(RFQ) ----------
 async function rfqList(v, purchases) {
   const rfqs = await (purchases || api("GET", "/purchase/rfqs")), all = rfqRows(rfqs), status = x => x.s?.state || "draft";
-  const rows = all.filter(x => (!v.state || inStage(v.state)(x)) && (!v.status || status(x) === v.status) && (!v.type || x.r.rfq_type === v.type) && (!v.sup || x.s?.supplier === v.sup) && within(x.r.due_at, v)
+  const rows = all.filter(x => (!v.state || inStage(v.state)(x)) && (!v.status || status(x) === v.status) && (!v.type || x.r.rfq_type === v.type) && (!v.sup || x.s?.supplier === v.sup) && within(dueAt(x.r.due_at), v)
     && match(v.q, x.r.title, ...x.r.request_keys.map(prText), x.s ? `${supName(x.s.supplier)} ${sapNo("rfq", x.s.order_id)}` : ""));
   searchBox(v, "RFQ 번호, 설명, 구매요청", pickField(v, "type", "RFQ 유형", [...new Map(rfqs.map(r => [r.rfq_type, r.type_label]))]) + pickField(v, "status", "상태", Object.keys(ST.rfq).map(c => [c, `${ST.rfq[c]} · ${ST_KO.rfq[c]}`]))
     + supField(v, all.filter(x => x.s).map(x => x.s.supplier)) + rangeField(v, "제출 기한"));
@@ -642,7 +644,7 @@ async function rfqList(v, purchases) {
     `<button type="button" data-tile="${s}" aria-pressed="${v.state === s}"><b>${all.filter(inStage(s)).length}</b>${l}</button>`).join("")}</div>`
     + report("rfq", "견적 요청", [["RFQ", ({ s }) => s ? `<b>${sapNo("rfq", s.order_id)}</b>` : '<span class="muted">번호 없음</span>', "nw"],
       ["설명", ({ r }) => `${esc(r.title)}${r.urgent ? ' <span class="badge urgent">긴급</span>' : ""}`], ["공급사", ({ s }) => s ? esc(supName(s.supplier)) : '<span class="muted">아직 없음</span>'], ["유형", ({ r }) => esc(r.type_label)],
-      ["구매요청", ({ r }) => esc(prText(r.request_keys.join(", ")))], ["제출 기한", ({ r }) => esc(r.due_at), "nw"], ["상태", x => docBadge(status(x)), "nw"]], rows, ({ r, s }) => `data-rfq="${r.id}" data-rfq-line="${s?.order_id ?? ""}" data-open="${v.state === "compare" ? 2 : v.state ? 1 : 0}"`,
+      ["구매요청", ({ r }) => esc(prText(r.request_keys.join(", ")))], ["제출 기한", ({ r }) => esc(dueAt(r.due_at)), "nw"], ["상태", x => docBadge(status(x)), "nw"]], rows, ({ r, s }) => `data-rfq="${r.id}" data-rfq-line="${s?.order_id ?? ""}" data-open="${v.state === "compare" ? 2 : v.state ? 1 : 0}"`,
       v.state || v.q || v.type || v.status || v.sup || v.from || v.to ? empty("조건에 맞는 견적 요청이 없습니다.") : empty("견적요청서가 없습니다. 2차 승인까지 끝난 구매요청에서 [견적요청서 작성]으로 만듭니다."), me.role === "buyer" ? btn("new-rfq", "신규", 1) : "");
 }
 // 유형별 항목 칸(정책 §7·§8.2). R 필수, O 선택, - 안 보임. C 는 입력이면 '해당 시 필수'(적으면 그 요구가 있다는 뜻), 응답이면 RFQ 의 기준 항목이 있을 때 필수
@@ -741,7 +743,7 @@ async function rfqForm(v) {
   const more = isBuyer && pending.length ? `<div class="alert">견적 미등록 ${pending.length}곳 · ${pending.map(s =>
     `<button class="link" data-register="${s.order_id}">${esc(supName(s.supplier))} 견적 등록</button>`).join(" · ")}</div>` : "";
   const sm = compareSummary(r, offers), invited = r.suppliers.filter(s => s.state !== "cancel").length;
-  const cmpHead = offers.length ? `<div class="cmp-sum"><div class="facts"><div><span>견적 제출 기한</span><b>${esc(r.due_at)}</b></div><div><span>응답 / 초대 공급사</span><b>${offers.length} / ${invited}</b></div>
+  const cmpHead = offers.length ? `<div class="cmp-sum"><div class="facts"><div><span>견적 제출 기한</span><b>${esc(dueAt(r.due_at))}</b></div><div><span>응답 / 초대 공급사</span><b>${offers.length} / ${invited}</b></div>
       <div><span>최저 총액(전 품목 견적 기준)</span><b>${sm.min == null ? "-" : won(sm.min)}</b></div></div>${sm.per.map(({ s, full, low, sum }) =>
       `<div><b>${esc(supName(s.supplier))}</b>${sum != null && sum === sm.min ? ' <span class="badge ok">최저 총액</span>' : ""}<dl><dt>총액</dt><dd>${grandTotal(s.offer)}</dd><dt>전체 수량 견적 품목</dt><dd>${full} / ${sm.lines}</dd><dt>최저가 품목</dt><dd>${offers.length > 1 ? low : "-"}</dd></dl></div>`).join("")}</div>` : "";
   const cmp = offers.length ? `<table class="cmp"><thead><tr><th scope="col">품목</th>${offers.map(s => `<th scope="col">${esc(supName(s.supplier))} ${qtBadge(s)}<br><small>견적 ${sapNo("qt", s.order_id)} · 공급사 견적번호 ${esc(s.offer.external_number)} · 견적판 ${s.offer.revision}</small></th>`).join("")}</tr></thead><tbody>
@@ -755,7 +757,7 @@ async function rfqForm(v) {
     <p class="muted">${r.lines.some(l => l.deleted) ? "합계에는 삭제된 품목을 넣지 않았습니다. " : ""}낙찰은 품목별 수량으로 합니다. 한 품목을 여러 공급사에 나눠 낙찰할 수 있고, 같은 구매요청 품목의 낙찰 합계는 요청 수량을 넘을 수 없습니다.</p>`
     : `<p class="muted">아직 공급사 견적이 없습니다. 공급사 회신은 메일함에서 확인하고 [공급사] 탭의 [견적 등록]으로 입력합니다.</p>`;
   $("#main").innerHTML = ohead(`견적요청서${r.urgent ? ' <span class="badge urgent">긴급</span>' : ""}`, esc(r.title), isBuyer ? [...(drafts.length ? [btn("mail-all", `안 보낸 ${drafts.length}곳에 메일 보내기`, 1)] : []), btn("add-sup", "공급사 추가", !r.suppliers.length)] : [],
-      [["유형", esc(r.type_label)], ["견적 제출 기한", esc(r.due_at)], ["공급사", `${r.suppliers.length}곳`], ["공급사 견적", `${offers.length}건`]])
+      [["유형", esc(r.type_label)], ["견적 제출 기한", esc(dueAt(r.due_at))], ["공급사", `${r.suppliers.length}곳`], ["공급사 견적", `${offers.length}건`]])
     + `<div><div class="sheet">
     ${grp([["구매 담당자", esc(r.contact)], ["요청일", esc(r.requested_on)], ["통화", esc(r.currency)],
       ["지급 조건", esc(r.payment_terms) || "-"], ["요구 견적 유효기간", r.valid_days ? `견적 제출일로부터 ${r.valid_days}일 이상` : "-"], ["납품 조건", esc(r.delivery_terms) || "-"],
@@ -837,7 +839,7 @@ async function orderForm(v) {
       ["RFQ 번호", sapNo("rfq", o.order_id)], ["공급사 견적", mine.length ? sapNo("qt", o.order_id) : "-"], ["합계", priced ? won(o.total.gross_minor) : "-"]], o.state === "cancel" ? [["cancel", "취소"]] : DOC_STEPS, o.state)
     + `<div class="form"><div><div class="sheet">
     ${grp([["공급사", `${esc(supName(o.supplier))} <small>담당 ${esc(o.contact)}</small>`], ["견적요청서", `<button type="button" class="link" data-rfq="${r.id}">${esc(r.title)}</button> <small>${esc(r.type_label)}</small>`],
-      ["통화", esc(o.currency)], o.state === "purchase" ? ["발주 일시", esc(o.confirmed_at)] : ["견적 제출 기한", esc(r.due_at)],
+      ["통화", esc(o.currency)], o.state === "purchase" ? ["발주 일시", esc(o.confirmed_at)] : ["견적 제출 기한", esc(dueAt(r.due_at))],
       ["참조", o.award ? `공급사 견적 ${sapNo("qt", o.order_id)}${mine[0] ? ` · 공급사 견적번호 ${esc(mine[0].external_number)}` : ""}` : o.state === "purchase" ? "거래처 단가표" : "-"]])}
     ${tabs([
       ["품목", table([["품목", l => `${esc(l.item_code || "")} ${esc(l.item_name)}`], ["구매요청 줄", l => esc(prText(l.request_line))], ["수량", l => `${l.qty} ${esc(l.uom_code)}`, "num"],
