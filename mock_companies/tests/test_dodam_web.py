@@ -134,6 +134,63 @@ for (const [act, blocked, allowed] of [
 """)
 
     @unittest.skipUnless(shutil.which("node"), "화면 스크립트를 실행할 Node.js 필요")
+    def test_site_switch_never_saves_the_old_form_to_the_new_site(self):
+        self.node("""
+const site = { value: "IC" }, tools = {}, other = {}, fnEl = {}, fnHome = { append() {} }, layout = {}, checks = [];
+let forms = [], load, saved;
+const screen = { set innerHTML(_) { forms = []; } };
+const dlg = { open: false, close() { this.open = false; } };
+const $ = s => s === "#site" ? site : s === "#screen" ? screen : s === "#dlg" ? dlg : s.startsWith(".tools") ? tools[s] ||= {} : other;
+const document = { activeElement: null, querySelectorAll: s => s === "#screen form.save" ? forms : [] };
+const localStorage = { setItem: (_, v) => { saved = v; } };
+const SCREENS = { rcv: 1 }, MNAME = {}, NEW = {}, can = () => true, has = () => false, nameOf = x => x, say = () => {}, guide = () => {}, fail = assert.fail;
+const api = (_, path) => new Promise((ok, no) => checks.push({ path, ok: () => ok({ permissions: [] }), no }));
+const scrRcv = async () => { await load; forms = [{ drawn: S(), closest: () => null }]; };
+const scrReq = null, scrRfq = null, scrOrd = null;
+""", "let me, st = {}, opened = [], cur = 'rcv', cache = {};", ("let siteTurn = ", "const empName = "), ("async function switchSite(", "function profile("),
+                  ("const visibleSaveForm = ", "function stash("), ("let drawing = ", "const openScreen = "), ("async function render(", "async function run("), """
+const save = $(".tools [data-tool=save]"), tick = () => new Promise(r => setImmediate(r));
+const change = to => { site.value = to; return switchSite(); };
+(async () => {
+  const first = switchSite(); checks.shift().ok(); await first;
+  assert.deepEqual([S(), forms[0].drawn, save.disabled], ["/sites/IC", "/sites/IC", false]);
+
+  let moving = change("AS");
+  assert.equal(checks[0].path, "/master/sites/AS/me");
+  assert.equal(S(), "/sites/IC");  // 권한을 묻는 동안 보이는 양식은 보이던 사업장으로 저장한다
+  checks.shift().no(new Error("조회 실패"));
+  await assert.rejects(moving, /조회 실패/);
+  assert.deepEqual([site.value, S(), saved, forms.length, save.disabled], ["IC", "/sites/IC", "IC", 1, false]);
+
+  let drawn; load = new Promise(r => { drawn = r; });
+  moving = change("AS"); dlg.open = true; checks.shift().ok(); await tick();
+  assert.deepEqual([S(), forms.length, save.disabled, dlg.open], ["/sites/AS", 0, true, false]);  // 그리는 동안 옛 양식과 창이 남지 않는다
+  drawn(); await moving;
+  assert.deepEqual([forms[0].drawn, saved, save.disabled], ["/sites/AS", "AS", false]);
+
+  const slow = change("HQ"), last = change("IC"), [a, b] = checks.splice(0);
+  b.ok(); await last; a.ok(); await slow;
+  assert.deepEqual([S(), site.value, saved], ["/sites/IC", "IC", "IC"]);  // 늦게 온 앞 응답이 마지막 선택을 되돌리지 않는다
+
+  const early = change("AS"), back = change("IC"), again = change("AS"), [x, y, z] = checks.splice(0);
+  z.ok(); await again; forms[0].typed = "새 입력"; dlg.open = true;
+  x.ok(); y.ok(); await Promise.all([early, back]);
+  assert.deepEqual([S(), forms[0].typed, dlg.open], ["/sites/AS", "새 입력", true]);  // 같은 사업장의 늦은 앞 응답이 새 입력과 창을 지우지 않는다
+  const failed = change("IC"), middle = change("AS"), latest = change("IC"), [p, q, r] = checks.splice(0);
+  p.no(new Error("조회 실패")); await assert.rejects(failed, /조회 실패/);
+  assert.equal(site.value, "IC");  // 같은 사업장의 앞 실패가 마지막 선택을 되돌리지 않는다
+  q.ok(); r.ok(); await Promise.all([middle, latest]);
+  assert.deepEqual([S(), site.value], ["/sites/IC", "IC"]);
+
+  let free; queue(() => new Promise(r => { free = r; }));  // 앞 화면을 아직 그리는 중
+  const waits = change("AS"); checks.shift().ok(); await tick();
+  const fails = change("HQ"); checks.shift().no(new Error("조회 실패"));
+  await assert.rejects(fails, /조회 실패/); free(); await waits;
+  assert.deepEqual([S(), site.value], ["/sites/IC", "IC"]);  // 기다리던 전환이 되돌린 선택과 다른 사업장을 열지 않는다
+})().catch(e => { console.error(e); process.exit(1); });
+""")
+
+    @unittest.skipUnless(shutil.which("node"), "화면 스크립트를 실행할 Node.js 필요")
     def test_advice_sent_once(self):
         self.node("""
 const s = { sel: "PO1/1" }, cur = "rcv", no = "PO1", line = "1", form = { qty: { value: "2" }, dataset: {} }, sent = [], said = [];
