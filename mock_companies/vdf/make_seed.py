@@ -187,6 +187,13 @@ def demo_hash(login):
     return hash_secret("Comm!2026" if login == "VENFIT_COMM" else "Demo!2026", salt)
 
 
+def tax_number(n):
+    """9자리 일련번호에 사업자등록번호의 검증 숫자를 붙인다. 틀리면 벤핏이 그 업체를 추천에서 뺀다."""
+    digits = f"{n:09d}"
+    total = sum(int(d) * w for d, w in zip(digits, (1, 3, 7, 1, 3, 7, 1, 3, 5))) + int(digits[8]) * 5 // 10
+    return f"{digits}{-total % 10}"
+
+
 def master_sql():
     members = [("C01", *m) for m in MEMBERS] + [
         ("C02", "IC", "P50101", "PUR", "buyer", "한소재"),
@@ -202,9 +209,9 @@ def master_sql():
            insert("member", ["company_id", "plant_code", "login", "dept_code", "role", "name", "password_hash"],
                   [(*m, demo_hash(m[2])) for m in members]),
            insert("uom", ["code", "label_ko"], UOMS),
-           # 가상 사업자등록번호: 실제 번호와 겹치지 않게 000-00 으로 시작한다. 도담 거래처 번호와도 다르다
-           insert("supplier", ["company_id", "code", "name", "active", "tax_number"], [("C01", c, n, 0 if c in INACTIVE else 1, f"{1000 + int(c[1:]):010d}") for c, n in SUPPLIERS]
-                  + [("C02", "V01", "소재상사", 1, "0000002001")]),
+           # 가상 사업자등록번호: 실제 번호와 겹치지 않게 000-00 으로 시작한다. 도담 거래처(3000번대)와도 다르다
+           insert("supplier", ["company_id", "code", "name", "active", "tax_number"], [("C01", c, n, 0 if c in INACTIVE else 1, tax_number(1000 + int(c[1:]))) for c, n in SUPPLIERS]
+                  + [("C02", "V01", "소재상사", 1, tax_number(2001))]),
            "INSERT INTO supplier_purchasing_org VALUES ('C01','V20','PUR',1),('C01','V20','P100',1);",
            insert("contact", ["company_id", "vendor", "code", "name", "email"],
                   [("C01", c, "S1", f"{n} 영업", EMAIL.get(c, f"sales@{c.lower()}.example")) for c, n in SUPPLIERS]
