@@ -47,6 +47,18 @@ class DemoSeed(unittest.TestCase):
         done = c.execute("SELECT count(DISTINCT l.request_id) FROM purchase_order_line l JOIN purchase_order h ON h.id=l.order_id WHERE h.state='purchase'").fetchone()[0]
         self.assertTrue(40 <= done <= 60, done)
 
+    def test_supplier_tax_numbers(self):
+        """벤핏은 검증 숫자가 틀린 사업자등록번호의 업체를 추천에서 뺀다."""
+        vdf, dodam = self.load("vdf", "master", "purchase"), self.load("dodam", "master", "purchase")
+        numbers = [n for c, sql in ((vdf, "SELECT tax_number FROM supplier"), (dodam, "SELECT replace(biz_no, '-', '') FROM vendor")) for n, in c.execute(sql)]
+        self.assertEqual(len(numbers), len(set(numbers)))
+        for number in numbers:
+            self.assertRegex(number, r"^00000\d{5}$")
+            self.assertNotEqual(number, "0000000000")  # 계산은 맞지만 백엔드가 거절한다
+            d = [int(x) for x in number]
+            total = sum(a * b for a, b in zip(d, (1, 3, 7, 1, 3, 7, 1, 3, 5))) + d[8] * 5 // 10
+            self.assertEqual((total + d[9]) % 10, 0, number)
+
     def test_dodam(self):
         c = self.load("dodam", "purchase", "receiving")
         both = lambda a, b: f"SELECT * FROM ({a} EXCEPT {b}) UNION ALL SELECT * FROM ({b} EXCEPT {a})"  # 양쪽 차집합
