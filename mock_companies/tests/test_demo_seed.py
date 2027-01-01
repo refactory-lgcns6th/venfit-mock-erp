@@ -54,6 +54,7 @@ class DemoSeed(unittest.TestCase):
         self.assertEqual(len(numbers), len(set(numbers)))
         for number in numbers:
             self.assertRegex(number, r"^00000\d{5}$")
+            self.assertNotEqual(number, "0000000000")  # 계산은 맞지만 백엔드가 거절한다
             d = [int(x) for x in number]
             total = sum(a * b for a, b in zip(d, (1, 3, 7, 1, 3, 7, 1, 3, 5))) + d[8] * 5 // 10
             self.assertEqual((total + d[9]) % 10, 0, number)
